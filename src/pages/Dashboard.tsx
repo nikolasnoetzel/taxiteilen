@@ -11,7 +11,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useProfile } from "@/hooks/use-profile";
 import { useMyRides, type MyRide } from "@/hooks/use-rides";
 import { useRoutes } from "@/hooks/use-routes";
-import { api } from "@/lib/api";
+import { api, rememberOnboardingReturn } from "@/lib/api";
 import { formatDepartureShort, formatEuro } from "@/lib/format";
 
 const membershipLabel: Record<string, { label: string; cls: string }> = {
@@ -45,8 +45,14 @@ const Dashboard = () => {
   const startOnboarding = async () => {
     try {
       const res = await api.connectOnboarding();
-      if (res.url) window.location.href = res.url;
-      else toast.success("Zahlungsempfang ist bereits eingerichtet.");
+      if (res.url) {
+        rememberOnboardingReturn("/dashboard");
+        window.location.href = res.url;
+      } else if (res.dashboard_url) {
+        window.open(res.dashboard_url, "_blank", "noopener");
+      } else {
+        toast.success("Zahlungsempfang ist bereits eingerichtet.");
+      }
     } catch (err) {
       toast.error((err as Error).message);
     }
@@ -114,13 +120,16 @@ const Dashboard = () => {
           {/* Connect status */}
           <div className="mt-8 rounded-2xl border border-border/70 bg-card p-5 shadow-lift">
             {connect?.onboarded ? (
-              <p className="flex items-center gap-2.5 text-sm">
-                <CheckCircle2 className="h-5 w-5 text-success" />
-                <span>
-                  <strong>Zahlungsempfang aktiv.</strong>{" "}
-                  <span className="text-muted-foreground">Auszahlungen laufen automatisch auf dein Konto.</span>
-                </span>
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="flex items-center gap-2.5 text-sm">
+                  <CheckCircle2 className="h-5 w-5 text-success" />
+                  <span>
+                    <strong>Zahlungsempfang aktiv.</strong>{" "}
+                    <span className="text-muted-foreground">Auszahlungen laufen automatisch auf dein Konto.</span>
+                  </span>
+                </p>
+                <Button size="sm" variant="outline" onClick={startOnboarding}>Auszahlungen ansehen</Button>
+              </div>
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="flex items-center gap-2.5 text-sm">

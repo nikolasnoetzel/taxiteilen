@@ -16,6 +16,7 @@ import AGB from "./pages/AGB.tsx";
 import Auth from "./pages/Auth.tsx";
 import StripeOnboarding from "./pages/StripeOnboarding.tsx";
 import ResetPassword from "./pages/ResetPassword.tsx";
+import AuthConfirm from "./pages/AuthConfirm.tsx";
 import NotFound from "./pages/NotFound.tsx";
 
 const queryClient = new QueryClient();
@@ -39,6 +40,7 @@ const App = () => (
             <Route path="/agb" element={<AGB />} />
             <Route path="/impressum" element={<Impressum />} />
             <Route path="/auth" element={<Auth />} />
+            <Route path="/auth/confirm" element={<AuthConfirm />} />
             <Route path="/stripe-onboarding" element={<StripeOnboarding />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="*" element={<NotFound />} />

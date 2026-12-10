@@ -42,13 +42,13 @@ serve(handler(async (req) => {
 
   if (payment && payment.status === "paid") {
     if (free) {
-      await refundPayment(admin, stripeClient(), payment as PaymentRow);
+      await refundPayment(admin, await stripeClient(), payment as PaymentRow);
     } else {
       await admin.from("payments").update({ status: "retained" }).eq("id", payment.id);
     }
   } else if (payment && payment.status === "requires_payment") {
     // Kill the in-flight checkout so it can't complete after the cancel
-    await expireCheckout(stripeClient(), payment as PaymentRow);
+    await expireCheckout(await stripeClient(), payment as PaymentRow);
   }
 
   await admin

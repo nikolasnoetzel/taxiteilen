@@ -25,6 +25,16 @@ const ERROR_MESSAGES: Record<string, string> = {
   payout_already_done: "Die Auszahlung ist bereits erfolgt.",
   dispute_not_found: "Dieser Fall ist bereits entschieden oder existiert nicht.",
   forbidden: "Dafür fehlt dir die Berechtigung.",
+  invalid_email: "Bitte gib eine gültige E-Mail-Adresse ein.",
+  weak_password: "Dein Passwort braucht mindestens 8 Zeichen.",
+  invalid_name: "Bitte gib deinen vollständigen Namen ein.",
+  terms_required: "Bitte akzeptiere AGB und Datenschutzerklärung.",
+  rate_limited: "Zu viele Versuche — bitte warte einen Moment.",
+  signup_failed: "Die Registrierung hat nicht geklappt. Bitte versuche es erneut.",
+  invalid_flight_number: "Bitte gib eine gültige Flugnummer ein, z. B. LH2042.",
+  not_an_airport_pickup: "Flugnummern gibt es nur bei Fahrten ab dem Flughafen.",
+  ride_closed: "Diese Fahrt ist bereits abgeschlossen.",
+  invalid_request: "Ungültige Anfrage.",
 };
 
 export interface AdminDispute {
@@ -73,6 +83,15 @@ async function invoke<T>(fn: string, body: Record<string, unknown>): Promise<T> 
   return data as T;
 }
 
+/** Stripe's return_url is fixed — remember where onboarding was started. */
+export function rememberOnboardingReturn(path: string) {
+  try {
+    sessionStorage.setItem("taxiteilen.onboarding.next", path);
+  } catch {
+    /* private mode: falls back to /fahrt-erstellen */
+  }
+}
+
 export const api = {
   createRide: (input: {
     route_id: string;
@@ -112,8 +131,26 @@ export const api = {
   }) => invoke<{ status: string }>("resolve-dispute", input),
 
   connectStatus: () =>
-    invoke<{ onboarded: boolean; has_account: boolean }>("stripe-connect-status", {}),
+    invoke<{
+      onboarded: boolean;
+      has_account: boolean;
+      details_submitted?: boolean;
+      payouts_enabled?: boolean;
+      requirements_due?: number;
+    }>("stripe-connect-status", {}),
 
   connectOnboarding: () =>
-    invoke<{ url?: string; already_complete?: boolean }>("stripe-connect-onboarding", {}),
+    invoke<{ url?: string; already_complete?: boolean; dashboard_url?: string }>("stripe-connect-onboarding", {}),
+
+  setFlight: (ride_group_id: string, flight_number: string | null) =>
+    invoke<{ ok: true; flight_number: string | null }>("set-flight", { ride_group_id, flight_number }),
+
+  // Account e-mails are sent by our own functions (Resend), not Supabase Auth
+  signUp: (input: { email: string; password: string; full_name: string; phone?: string; terms_accepted: boolean; next?: string }) =>
+    invoke<{ ok: true }>("auth-signup", input),
+
+  resendConfirmation: (email: string, password: string, next?: string) =>
+    invoke<{ ok: true }>("auth-signup", { email, password, resend: true, next }),
+
+  recoverPassword: (email: string) => invoke<{ ok: true }>("auth-recover", { email }),
 };

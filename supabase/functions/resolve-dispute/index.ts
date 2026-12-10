@@ -40,13 +40,13 @@ serve(handler(async (req) => {
       .eq("user_id", dispute.raised_by)
       .in("status", ["paid", "retained"]);
     for (const payment of (payments ?? []) as PaymentRow[]) {
-      await refundPayment(admin, stripeClient(), payment);
+      await refundPayment(admin, await stripeClient(), payment);
       refunds++;
     }
   }
 
   if (resolution === "resolved_dissolve") {
-    const refunded = await dissolveGroup(admin, stripeClient(), dispute.ride_group_id, "platform_dissolved");
+    const refunded = await dissolveGroup(admin, await stripeClient(), dispute.ride_group_id, "platform_dissolved");
     refunds = refunded.length;
     if (strike_initiator) {
       const { data: group } = await admin

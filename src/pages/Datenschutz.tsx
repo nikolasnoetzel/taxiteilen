@@ -34,7 +34,7 @@ const Datenschutz = () => {
                 <li><strong>Registrierungsdaten:</strong> Name, E-Mail-Adresse</li>
                 <li><strong>Nutzungsdaten:</strong> Flugnummer, Reiseroute, Mitfahrwunsch-Status, Initiator-Status</li>
                 <li><strong>Zahlungsdaten:</strong> TaxiTeilen speichert keine Kreditkartendaten. Die Zahlungsabwicklung erfolgt ausschließlich über Stripe Payments Europe Ltd. TaxiTeilen erhält von Stripe ausschließlich anonymisierte Transaktionsreferenzen (Token).</li>
-                <li><strong>Technische Daten:</strong> IP-Adresse, Browser-Typ, Gerätekennungen – erhoben durch Supabase (Lovable Cloud Infrastructure)</li>
+                <li><strong>Technische Daten:</strong> IP-Adresse, Browser-Typ, Gerätekennungen – erhoben durch unsere Hosting-Dienstleister Vercel und Supabase</li>
               </ul>
             </section>
 
@@ -54,8 +54,14 @@ const Datenschutz = () => {
                 <p><strong>Stripe Payments Europe Ltd.</strong> (Zahlungsabwicklung)<br />
                 Sitz: Dublin, Irland. Datenverarbeitungsvertrag nach Art. 28 DSGVO vorhanden.<br />
                 Stripe Privacy Policy: <a href="https://stripe.com/de/privacy" target="_blank" rel="noopener noreferrer" className="text-primary underline hover:text-primary/80">https://stripe.com/de/privacy</a></p>
-                <p><strong>Supabase Inc. / Lovable Cloud</strong> (Hosting & Datenbank)<br />
-                Verarbeitung in der EU soweit möglich. Auftragsverarbeitungsvertrag (AVV) abgeschlossen.</p>
+                <p><strong>Supabase Inc.</strong> (Datenbank, Anmeldung, Serverfunktionen)<br />
+                Serverstandort Frankfurt am Main (EU). Auftragsverarbeitung nach Art. 28 DSGVO.</p>
+                <p><strong>Vercel Inc.</strong> (Auslieferung der Website)<br />
+                Auftragsverarbeitung nach Art. 28 DSGVO; Übermittlung in die USA auf Grundlage der EU-Standardvertragsklauseln bzw. des EU-US Data Privacy Framework.</p>
+                <p><strong>Resend (Plus Five Five, Inc.)</strong> (Versand von E-Mails, z. B. Bestätigungen und Fahrt-Benachrichtigungen)<br />
+                Verarbeitet E-Mail-Adresse und Nachrichteninhalt. Auftragsverarbeitung nach Art. 28 DSGVO; Übermittlung in die USA auf Grundlage der EU-Standardvertragsklauseln.</p>
+                <p><strong>Flugdaten-Dienst</strong> (nur wenn du freiwillig eine Flugnummer hinterlegst)<br />
+                Wir übermitteln ausschließlich Flugnummer und Datum, um Verspätungen abzufragen — keine Namen oder Kontaktdaten.</p>
                 <p>Keine Datenweitergabe an Taxiunternehmen. TaxiTeilen ist kein Vertragspartner der Taxiunternehmen und übermittelt diesen keine personenbezogenen Nutzerdaten.</p>
                 <p>Keine Datenweitergabe zu Werbezwecken.</p>
               </div>

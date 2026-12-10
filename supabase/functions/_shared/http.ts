@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
+import { loadConfig } from "./config.ts";
 
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -54,6 +55,7 @@ export function handler(fn: (req: Request) => Promise<Response>) {
   return async (req: Request): Promise<Response> => {
     if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
     try {
+      await loadConfig();
       return await fn(req);
     } catch (err) {
       if (err instanceof ApiError) {

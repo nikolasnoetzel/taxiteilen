@@ -15,6 +15,7 @@ import GroupChat from "@/components/GroupChat";
 import { RoutePath } from "@/components/RoutePath";
 import { PriceBreakdown } from "@/components/PriceBreakdown";
 import { PolicyNote } from "@/components/PolicyNote";
+import { FlightLine, MyFlightCard } from "@/components/FlightStatus";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -191,6 +192,17 @@ const RideDetail = () => {
                       Fahrt übernehmen
                     </Button>
                   )}
+                  {myMembership?.status === "active" && myMembership.role === "rider" && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Zum Übernehmen brauchst du ein Auszahlungskonto —{" "}
+                      <Link
+                        to={`/stripe-onboarding?next=${encodeURIComponent(`/fahrt/${group.id}`)}`}
+                        className="font-semibold text-foreground underline underline-offset-2"
+                      >
+                        jetzt in 3 Minuten einrichten
+                      </Link>.
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -217,6 +229,7 @@ const RideDetail = () => {
                           {m.role === "initiator" ? "Initiator · bestellt das Taxi" : `${m.num_persons} ${m.num_persons === 1 ? "Person" : "Personen"}`}
                           {m.status === "pending_payment" && " · Zahlung ausstehend"}
                         </p>
+                        {group.direction === "from_hub" && <FlightLine flight={m} />}
                       </div>
                       {m.role === "initiator" && <Crown className="h-4 w-4 text-accent-foreground/60" />}
                       {isInitiator && departed && m.role === "rider" && m.status === "active" &&
@@ -258,6 +271,16 @@ const RideDetail = () => {
                   )}
                 </ul>
               </div>
+
+              {/* Own flight (airport pickups) → automatic delay alerts to the group */}
+              {group.direction === "from_hub" && myMembership?.status === "active" && !departed &&
+                ["open", "locked", "initiator_needed"].includes(group.status) && (
+                <MyFlightCard
+                  groupId={group.id}
+                  current={myMembership.flight_number ?? null}
+                  className={card}
+                />
+              )}
 
               {/* Taxi companies (visible to members; the initiator orders) */}
               {isActiveMember && (taxiCompanies?.length ?? 0) > 0 && (

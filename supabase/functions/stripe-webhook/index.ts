@@ -3,23 +3,35 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import type Stripe from "https://esm.sh/stripe@18.5.0";
 import { adminClient } from "../_shared/http.ts";
-import { stripeClient } from "../_shared/stripe.ts";
+import { connectReady, cryptoProvider, stripeClient } from "../_shared/stripe.ts";
+import { cfg } from "../_shared/config.ts";
 import { refundPayment, PaymentRow } from "../_shared/money.ts";
 import { loadGroup, loadProfiles, firstName } from "../_shared/rides.ts";
 import { enqueueEmail, templates } from "../_shared/emails.ts";
 
 serve(async (req) => {
-  const stripe = stripeClient();
-  const signingSecret = Deno.env.get("STRIPE_WEBHOOK_SIGNING_SECRET") || "";
+  const stripe = await stripeClient(); // also loads config
+  // Two endpoints feed this function: the platform endpoint (checkout, charge
+  // events) and the Connect endpoint (account.updated of connected accounts).
+  // Each has its own signing secret.
+  const secrets = [cfg("STRIPE_WEBHOOK_SIGNING_SECRET"), cfg("STRIPE_CONNECT_WEBHOOK_SIGNING_SECRET")]
+    .filter((s): s is string => !!s);
 
   const signature = req.headers.get("stripe-signature");
   if (!signature) return new Response("Missing signature", { status: 400 });
 
-  let event: Stripe.Event;
-  try {
-    event = await stripe.webhooks.constructEventAsync(await req.text(), signature, signingSecret);
-  } catch (err) {
-    console.error("Webhook signature verification failed:", (err as Error).message);
+  const body = await req.text();
+  let event: Stripe.Event | null = null;
+  for (const secret of secrets) {
+    try {
+      event = await stripe.webhooks.constructEventAsync(body, signature, secret, undefined, cryptoProvider);
+      break;
+    } catch {
+      // try the next endpoint secret
+    }
+  }
+  if (!event) {
+    console.error("Webhook signature verification failed for all configured secrets");
     return new Response("Invalid signature", { status: 400 });
   }
 
@@ -200,9 +212,7 @@ serve(async (req) => {
       // ----- Connect onboarding progress -----
       case "account.updated": {
         const account = event.data.object as Stripe.Account;
-        const complete = Boolean(
-          account.details_submitted && account.charges_enabled && account.payouts_enabled
-        );
+        const complete = connectReady(account);
         await admin
           .from("profiles")
           .update({ stripe_connect_onboarding_complete: complete })

@@ -1,5 +1,8 @@
-import { sendLovableEmail } from 'npm:@lovable.dev/email-js'
-import { createClient } from 'npm:@supabase/supabase-js@2'
+// Drains the pgmq e-mail queues and delivers via Resend (_shared/mailer.ts).
+// Invoked every minute by pg_cron through invoke_edge_function (x-cron-secret).
+import { createClient } from 'npm:@supabase/supabase-js@2.57.2'
+import { cfg, loadConfig } from '../_shared/config.ts'
+import { EmailSendError, sendEmail } from '../_shared/mailer.ts'
 
 const MAX_RETRIES = 5
 const DEFAULT_BATCH_SIZE = 10
@@ -7,69 +10,40 @@ const DEFAULT_SEND_DELAY_MS = 200
 const DEFAULT_AUTH_TTL_MINUTES = 15
 const DEFAULT_TRANSACTIONAL_TTL_MINUTES = 60
 
-// Check if an error is a rate-limit (429) response.
-// Uses EmailAPIError.status when available (email-js >=0.x with structured errors),
-// falls back to parsing the error message for older versions.
-function isRateLimited(error: unknown): boolean {
-  if (error && typeof error === 'object' && 'status' in error) {
-    return (error as { status: number }).status === 429
-  }
-  return error instanceof Error && error.message.includes('429')
-}
-
-// Extract Retry-After seconds from a structured EmailAPIError, or default to 60s.
-function getRetryAfterSeconds(error: unknown): number {
-  if (error && typeof error === 'object' && 'retryAfterSeconds' in error) {
-    return (error as { retryAfterSeconds: number | null }).retryAfterSeconds ?? 60
-  }
-  return 60
-}
+const jsonResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
 Deno.serve(async (req) => {
-  const apiKey = Deno.env.get('LOVABLE_API_KEY')
   const supabaseUrl = Deno.env.get('SUPABASE_URL')
   const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-
-  if (!apiKey || !supabaseUrl || !supabaseServiceKey) {
-    console.error('Missing required environment variables')
-    return new Response(
-      JSON.stringify({ error: 'Server configuration error' }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    )
+  if (!supabaseUrl || !supabaseServiceKey) {
+    console.error('Missing SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY')
+    return jsonResponse({ error: 'Server configuration error' }, 500)
   }
-
   const supabase = createClient(supabaseUrl, supabaseServiceKey)
 
-  // Auth: verify_jwt = false in config.toml, so the gateway lets everyone in.
-  // Accept (a) the service-role key as Bearer or (b) the pg_cron secret from
-  // app_settings (sent by invoke_edge_function as x-cron-secret).
-  // Functions deploy from git BEFORE migrations run: on a pre-v2 database
-  // app_settings does not exist yet — then we must NOT lock out the legacy
-  // invoker (auth emails would silently stop), so the guard arms itself only
-  // once the table is queryable. A missing/mismatched secret row on a v2
-  // database stays a hard 403.
+  // Auth (verify_jwt = false): service-role bearer or the pg_cron secret.
+  // Fail closed — a missing cron_secret row blocks the request.
   const authz = req.headers.get('Authorization') ?? ''
   let authorized = authz === `Bearer ${supabaseServiceKey}`
   if (!authorized) {
-    const { data: secretRow, error: secretError } = await supabase
+    const { data: secretRow } = await supabase
       .from('app_settings')
       .select('value')
       .eq('key', 'cron_secret')
       .maybeSingle()
-    if (secretError) {
-      console.warn('cron-secret guard not armable (pre-v2 schema?) — allowing request', secretError.message)
-      authorized = true
-    } else {
-      const expected = secretRow?.value as string | undefined
-      authorized = !!expected && req.headers.get('x-cron-secret') === expected
-    }
+    const expected = secretRow?.value as string | undefined
+    authorized = !!expected && req.headers.get('x-cron-secret') === expected
   }
   if (!authorized) {
     console.warn('process-email-queue: rejected caller without valid credentials')
-    return new Response(JSON.stringify({ error: 'Forbidden' }), {
-      status: 403,
-      headers: { 'Content-Type': 'application/json' },
-    })
+    return jsonResponse({ error: 'Forbidden' }, 403)
+  }
+
+  await loadConfig()
+  if (!cfg('RESEND_API_KEY')) {
+    // Leave messages queued until delivery is configured
+    return jsonResponse({ skipped: true, reason: 'resend_not_configured' })
   }
 
   // 1. Check rate-limit cooldown and read queue config
@@ -79,10 +53,7 @@ Deno.serve(async (req) => {
     .single()
 
   if (state?.retry_after_until && new Date(state.retry_after_until) > new Date()) {
-    return new Response(
-      JSON.stringify({ skipped: true, reason: 'rate_limited' }),
-      { headers: { 'Content-Type': 'application/json' } }
-    )
+    return jsonResponse({ skipped: true, reason: 'rate_limited' })
   }
 
   const batchSize = state?.batch_size ?? DEFAULT_BATCH_SIZE
@@ -193,26 +164,14 @@ Deno.serve(async (req) => {
       }
 
       try {
-        await sendLovableEmail(
-          {
-            run_id: payload.run_id,
-            to: payload.to,
-            from: payload.from,
-            sender_domain: payload.sender_domain,
-            subject: payload.subject,
-            html: payload.html,
-            text: payload.text,
-            purpose: payload.purpose,
-            label: payload.label,
-            external_id: payload.external_id,
-            idempotency_key: payload.idempotency_key,
-            unsubscribe_token: payload.unsubscribe_token,
-          },
-          // sendUrl is optional — when LOVABLE_SEND_URL is not set, the library
-          // falls back to the default Lovable API endpoint (https://api.lovable.dev).
-          // Set LOVABLE_SEND_URL as a Supabase secret to override (e.g. for local dev).
-          { apiKey, sendUrl: Deno.env.get('LOVABLE_SEND_URL') }
-        )
+        await sendEmail({
+          to: payload.to,
+          subject: payload.subject,
+          html: payload.html,
+          text: payload.text,
+          // Same message re-read after a VT expiry must not be sent twice
+          idempotencyKey: payload.idempotency_key ?? payload.message_id,
+        })
 
         // Log success
         await supabase.from('email_send_log').insert({
@@ -249,8 +208,8 @@ Deno.serve(async (req) => {
           error_message: errorMsg.slice(0, 1000),
         })
 
-        if (isRateLimited(error)) {
-          const retryAfterSecs = getRetryAfterSeconds(error)
+        if (error instanceof EmailSendError && error.status === 429) {
+          const retryAfterSecs = error.retryAfterSeconds ?? 60
           await supabase
             .from('email_send_state')
             .update({

@@ -3,6 +3,7 @@
 // initiator is paid out 48h after departure by cron-payout.
 // Called again by a rider whose checkout is still pending, it issues a fresh
 // Checkout session for the existing reservation instead of failing.
+import { trustedOrigin } from "../_shared/config.ts";
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { stripeClient } from "../_shared/stripe.ts";
@@ -14,7 +15,7 @@ serve(handler(async (req) => {
   const user = await requireUser(req);
   if (!user.email) throw new ApiError("not_authenticated", 401);
   const admin = adminClient();
-  const stripe = stripeClient();
+  const stripe = await stripeClient();
 
   const { ride_group_id, num_persons } = await req.json();
   if (!ride_group_id) throw new ApiError("missing_fields");
@@ -40,8 +41,14 @@ serve(handler(async (req) => {
   let amountCents: number;
   let productPersons: number;
 
-  if (existing && (existing.payments as { status?: string } | null)?.status === "requires_payment") {
-    const payment = existing.payments as { id: string; amount_cents: number; stripe_checkout_session_id: string | null };
+  // payments.membership_id is UNIQUE → PostgREST embeds an object; normalise
+  // defensively in case it is ever returned as a one-element array.
+  type PendingPayment = { id: string; status: string; amount_cents: number; stripe_checkout_session_id: string | null };
+  const rawPayment = existing?.payments as unknown as PendingPayment | PendingPayment[] | null | undefined;
+  const existingPayment = Array.isArray(rawPayment) ? rawPayment[0] : rawPayment;
+
+  if (existing && existingPayment?.status === "requires_payment") {
+    const payment = existingPayment;
     membershipId = existing.id;
     paymentId = payment.id;
     amountCents = payment.amount_cents;
@@ -109,7 +116,7 @@ serve(handler(async (req) => {
     await admin.from("profiles").update({ stripe_customer_id: customerId }).eq("user_id", user.id);
   }
 
-  const origin = req.headers.get("origin") || "https://taxiteilen.lovable.app";
+  const origin = trustedOrigin(req);
   const session = await stripe.checkout.sessions.create({
     customer: customerId,
     mode: "payment",

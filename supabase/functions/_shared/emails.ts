@@ -1,12 +1,9 @@
-// Transactional ride emails, delivered through the existing pgmq queue
-// (process-email-queue drains 'transactional_emails' via Lovable email).
+// Transactional ride emails, delivered through the pgmq queue
+// (process-email-queue drains 'transactional_emails' via Resend; the sender
+// address is server config — EMAIL_FROM — never part of the payload).
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { formatEuro } from "./pricing.ts";
-
-const SITE_NAME = "TaxiTeilen";
-const FROM_DOMAIN = "taxi-teilen.de";
-const SENDER_DOMAIN = "notify.taxi-teilen.de";
-const SITE_URL = "https://taxiteilen.lovable.app";
+import { siteUrl } from "./config.ts";
 
 const BRAND_INK = "#141414";
 const BRAND_PAPER = "#FAF9F6";
@@ -24,9 +21,14 @@ function layout(title: string, bodyHtml: string): string {
     </div>
     <p style="font-size:12px;color:#8A877F;margin-top:20px;line-height:1.5;">
       TaxiTeilen · Taxi teilen, Kosten sparen ·
-      <a href="${SITE_URL}" style="color:#8A877F;">${SITE_URL.replace("https://", "")}</a>
+      <a href="${siteUrl()}" style="color:#8A877F;">${siteUrl().replace(/^https?:\/\//, "")}</a>
     </p>
   </div></body></html>`;
+}
+
+/** HTML-escape user-supplied text (names, meeting points). */
+export function esc(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 }
 
 function p(text: string): string {
@@ -44,10 +46,10 @@ export interface RideEmailContext {
 }
 
 export function rideUrl(groupId: string): string {
-  return `${SITE_URL}/fahrt/${groupId}`;
+  return `${siteUrl()}/fahrt/${groupId}`;
 }
 
-type Rendered = { subject: string; html: string; text: string };
+export type Rendered = { subject: string; html: string; text: string };
 
 export const templates = {
   join_confirmed(ctx: RideEmailContext, amountCents: number): Rendered {
@@ -62,7 +64,7 @@ export const templates = {
   new_rider(ctx: RideEmailContext, riderName: string, seatsLeft: number): Rendered {
     const subject = `${riderName} fährt mit (${ctx.routeName})`;
     const body =
-      p(`<strong>${riderName}</strong> hat sich deiner Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> angeschlossen.`) +
+      p(`<strong>${esc(riderName)}</strong> hat sich deiner Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> angeschlossen.`) +
       p(seatsLeft > 0 ? `Es ${seatsLeft === 1 ? "ist noch 1 Platz" : `sind noch ${seatsLeft} Plätze`} frei.` : `Die Fahrt ist damit voll besetzt.`) +
       cta("Zur Fahrt", ctx.rideUrl);
     return { subject, html: layout(subject, body), text: `${riderName} ist deiner Fahrt ${ctx.routeName} am ${ctx.departureLabel} beigetreten. ${ctx.rideUrl}` };
@@ -72,7 +74,7 @@ export const templates = {
     const subject = `Fahrt ist fix: ${ctx.routeName}`;
     const body =
       p(`Deine Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> ist jetzt verbindlich.`) +
-      (meetingPoint ? p(`Treffpunkt: <strong>${meetingPoint}</strong>`) : "") +
+      (meetingPoint ? p(`Treffpunkt: <strong>${esc(meetingPoint)}</strong>`) : "") +
       p(`Bitte sei pünktlich — bei Nichterscheinen wird dein Beitrag einbehalten.`) +
       cta("Details & Gruppenchat", ctx.rideUrl);
     return { subject, html: layout(subject, body), text: `Deine Fahrt ${ctx.routeName} am ${ctx.departureLabel} ist fix. ${meetingPoint ? `Treffpunkt: ${meetingPoint}. ` : ""}${ctx.rideUrl}` };
@@ -116,7 +118,7 @@ export const templates = {
   seat_freed(ctx: RideEmailContext, riderName: string): Rendered {
     const subject = `Platz frei geworden: ${ctx.routeName}`;
     const body =
-      p(`<strong>${riderName}</strong> hat die Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> verlassen. Der Platz ist wieder frei.`) +
+      p(`<strong>${esc(riderName)}</strong> hat die Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> verlassen. Der Platz ist wieder frei.`) +
       cta("Zur Fahrt", ctx.rideUrl);
     return { subject, html: layout(subject, body), text: `${riderName} hat die Fahrt verlassen. ${ctx.rideUrl}` };
   },
@@ -127,7 +129,7 @@ export const templates = {
       p(`Die Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> wurde leider abgesagt.`) +
       (amountCents ? p(`Dein Beitrag von <strong>${formatEuro(amountCents)}</strong> wird vollständig zurückerstattet (5–10 Werktage).`) : "") +
       p(`Schau gern nach einer anderen Fahrt auf derselben Strecke.`) +
-      cta("Fahrten ansehen", SITE_URL);
+      cta("Fahrten ansehen", siteUrl());
     return { subject, html: layout(subject, body), text: `Fahrt abgesagt: ${ctx.routeName} am ${ctx.departureLabel}.${amountCents ? ` Rückerstattung ${formatEuro(amountCents)} unterwegs.` : ""}` };
   },
 
@@ -172,8 +174,8 @@ export const templates = {
     const body =
       p(`Für deine Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> liegen <strong>${formatEuro(amountCents)}</strong> zur Auszahlung bereit — aber dein Auszahlungskonto ist nicht (mehr) vollständig eingerichtet.`) +
       p(`Bitte vervollständige dein Stripe-Konto im Dashboard, dann zahlen wir automatisch aus.`) +
-      cta("Zahlungsempfang prüfen", `${SITE_URL}/dashboard`);
-    return { subject, html: layout(subject, body), text: `${formatEuro(amountCents)} warten auf Auszahlung — bitte Stripe-Konto vervollständigen: ${SITE_URL}/dashboard` };
+      cta("Zahlungsempfang prüfen", `${siteUrl()}/dashboard`);
+    return { subject, html: layout(subject, body), text: `${formatEuro(amountCents)} warten auf Auszahlung — bitte Stripe-Konto vervollständigen: ${siteUrl()}/dashboard` };
   },
 
   dispute_opened(ctx: RideEmailContext): Rendered {
@@ -182,6 +184,54 @@ export const templates = {
       p(`Für die Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> wurde ein Problem gemeldet. Die Auszahlung ist pausiert, bis wir den Fall geprüft haben.`) +
       p(`Wir melden uns, sobald es eine Entscheidung gibt.`);
     return { subject, html: layout(subject, body), text: `Problem gemeldet für ${ctx.routeName}. Auszahlung pausiert.` };
+  },
+
+  // ----- account e-mails (sent directly by auth-signup / auth-recover) -----
+  confirm_signup(name: string, link: string): Rendered {
+    const subject = "Bitte bestätige deine E-Mail-Adresse";
+    const body =
+      p(`Hallo ${esc(name)}, willkommen bei TaxiTeilen!`) +
+      p(`Bitte bestätige deine E-Mail-Adresse, damit du Fahrten anbieten und dich Fahrten anschließen kannst.`) +
+      cta("E-Mail bestätigen", link) +
+      p(`<span style="font-size:13px;color:#8A877F;">Der Link ist 24 Stunden gültig. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach.</span>`);
+    return { subject, html: layout(subject, body), text: `Willkommen bei TaxiTeilen! Bitte bestätige deine E-Mail-Adresse: ${link}` };
+  },
+
+  reset_password(link: string): Rendered {
+    const subject = "Passwort zurücksetzen";
+    const body =
+      p(`Du hast angefordert, dein Passwort zurückzusetzen.`) +
+      cta("Neues Passwort festlegen", link) +
+      p(`<span style="font-size:13px;color:#8A877F;">Der Link ist eine Stunde gültig. Wenn du das nicht warst, kannst du diese E-Mail ignorieren — dein Passwort bleibt unverändert.</span>`);
+    return { subject, html: layout(subject, body), text: `Passwort zurücksetzen: ${link}` };
+  },
+
+  account_exists(resetLink: string): Rendered {
+    const subject = "Du hast bereits ein Konto";
+    const body =
+      p(`Jemand (vermutlich du) wollte sich mit dieser E-Mail-Adresse neu registrieren — es gibt aber bereits ein Konto.`) +
+      cta("Zur Anmeldung", `${siteUrl()}/auth`) +
+      p(`Passwort vergessen? <a href="${resetLink}" style="color:#141414;">Hier ein neues festlegen</a>.`);
+    return { subject, html: layout(subject, body), text: `Es gibt bereits ein Konto mit dieser Adresse. Anmelden: ${siteUrl()}/auth — Passwort zurücksetzen: ${resetLink}` };
+  },
+
+  flight_cancelled(ctx: RideEmailContext, riderName: string, flightNumber: string): Rendered {
+    const subject = `Flug ${flightNumber} annulliert (${ctx.routeName})`;
+    const body =
+      p(`Der Flug <strong>${esc(flightNumber)}</strong> von <strong>${esc(riderName)}</strong> wurde laut Fluginformation <strong>annulliert</strong>.`) +
+      p(`Eure Fahrt <strong>${ctx.routeName}</strong> ist für <strong>${ctx.departureLabel}</strong> geplant. Bitte stimmt euch im Gruppenchat ab, wie ihr weiter vorgeht.`) +
+      cta("Zum Gruppenchat", ctx.rideUrl);
+    return { subject, html: layout(subject, body), text: `Flug ${flightNumber} (${riderName}) wurde annulliert. Fahrt ${ctx.routeName}, ${ctx.departureLabel}. Abstimmen: ${ctx.rideUrl}` };
+  },
+
+  // ----- flight delay (cron-flight-status) -----
+  flight_delayed(ctx: RideEmailContext, riderName: string, flightNumber: string, delayMinutes: number, estimatedLabel: string): Rendered {
+    const subject = `Flug ${flightNumber} verspätet sich (${ctx.routeName})`;
+    const body =
+      p(`Der Flug <strong>${esc(flightNumber)}</strong> von <strong>${esc(riderName)}</strong> ist voraussichtlich <strong>${delayMinutes} Minuten</strong> verspätet — neue erwartete Landung: <strong>${estimatedLabel}</strong>.`) +
+      p(`Eure Fahrt <strong>${ctx.routeName}</strong> ist für <strong>${ctx.departureLabel}</strong> geplant. Stimmt euch im Gruppenchat ab, ob ihr wartet.`) +
+      cta("Zum Gruppenchat", ctx.rideUrl);
+    return { subject, html: layout(subject, body), text: `Flug ${flightNumber} (${riderName}) ist ca. ${delayMinutes} Min. verspätet, erwartete Landung ${estimatedLabel}. Fahrt ${ctx.routeName}, ${ctx.departureLabel}. Abstimmen: ${ctx.rideUrl}` };
   },
 };
 
@@ -198,8 +248,6 @@ export async function enqueueEmail(
       run_id: crypto.randomUUID(),
       message_id: messageId,
       to,
-      from: `${SITE_NAME} <noreply@${FROM_DOMAIN}>`,
-      sender_domain: SENDER_DOMAIN,
       subject: rendered.subject,
       html: rendered.html,
       text: rendered.text,

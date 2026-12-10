@@ -12,7 +12,7 @@ import { enqueueEmail, templates } from "../_shared/emails.ts";
 serve(handler(async (req) => {
   const admin = adminClient();
   await requireCronSecret(req, admin);
-  const stripe = stripeClient();
+  const stripe = await stripeClient();
   const nowIso = new Date().toISOString();
   const results = { completed: 0, paused_by_dispute: 0, transfer_errors: 0 };
 

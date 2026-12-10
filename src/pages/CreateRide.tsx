@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRoutes } from "@/hooks/use-routes";
 import { directionalRoutes } from "@/lib/directions";
-import { api } from "@/lib/api";
+import { api, rememberOnboardingReturn } from "@/lib/api";
 import { seatPriceCents, formatEuro } from "@/lib/pricing";
 import { berlinToIso } from "@/lib/format";
 
@@ -80,7 +80,12 @@ const CreateRide = () => {
   const startOnboarding = async () => {
     try {
       const res = await api.connectOnboarding();
-      if (res.url) window.location.href = res.url;
+      if (res.url) {
+        rememberOnboardingReturn("/fahrt-erstellen");
+        window.location.href = res.url;
+      } else if (res.already_complete) {
+        window.location.reload();
+      }
     } catch (err) {
       toast.error((err as Error).message);
     }

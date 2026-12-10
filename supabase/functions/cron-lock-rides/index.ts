@@ -30,7 +30,7 @@ serve(handler(async (req) => {
     .eq("status", "initiator_needed")
     .lt("takeover_deadline", nowIso);
   for (const g of lapsed ?? []) {
-    await dissolveGroup(admin, stripeClient(), g.id, "takeover_expired");
+    await dissolveGroup(admin, await stripeClient(), g.id, "takeover_expired");
     results.dissolved++;
   }
 

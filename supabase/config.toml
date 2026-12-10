@@ -1,16 +1,20 @@
-project_id = "gabdgtrutcbozhpltxxn"
+project_id = "bkkvhislnpgfbcnarsls"
 
-[functions]
-  [functions.auth-email-hook]
-    verify_jwt = false
-  [functions.process-email-queue]
-    verify_jwt = false
-  [functions.stripe-webhook]
-    verify_jwt = false
-  # Cron endpoints authenticate via the shared secret in app_settings
-  [functions.cron-lock-rides]
-    verify_jwt = false
-  [functions.cron-payout]
-    verify_jwt = false
-  [functions.cron-reminders]
-    verify_jwt = false
+# Functions that authenticate themselves (webhook signature, cron secret,
+# public auth endpoints) must be deployed with verify_jwt = false.
+[functions.stripe-webhook]
+verify_jwt = false
+[functions.process-email-queue]
+verify_jwt = false
+[functions.cron-lock-rides]
+verify_jwt = false
+[functions.cron-payout]
+verify_jwt = false
+[functions.cron-reminders]
+verify_jwt = false
+[functions.cron-flight-status]
+verify_jwt = false
+[functions.auth-signup]
+verify_jwt = false
+[functions.auth-recover]
+verify_jwt = false

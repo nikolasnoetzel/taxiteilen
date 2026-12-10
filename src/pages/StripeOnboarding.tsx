@@ -1,138 +1,157 @@
-import { useEffect, useState } from "react";
-import { useSearchParams, Link } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { CheckCircle, Loader2, RefreshCw, CreditCard } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { ArrowRight, CheckCircle2, Landmark, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { api } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 
-const StripeOnboarding = () => {
-  const { user } = useAuth();
-  const [searchParams] = useSearchParams();
-  const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState<"idle" | "checking" | "complete" | "incomplete">("idle");
+type Status = "idle" | "checking" | "complete" | "incomplete";
 
-  const isSuccess = searchParams.get("success") === "true";
-  const isRefresh = searchParams.get("refresh") === "true";
+// Where to continue after Stripe sends the user back (return_url is fixed)
+const NEXT_KEY = "taxiteilen.onboarding.next";
+const readNext = () => {
+  try {
+    const v = sessionStorage.getItem(NEXT_KEY);
+    return v && v.startsWith("/") && !v.startsWith("//") ? v : null;
+  } catch {
+    return null;
+  }
+};
+
+const StripeOnboarding = () => {
+  const { user, loading: authLoading } = useAuth();
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<Status>("idle");
+  const [requirementsDue, setRequirementsDue] = useState(0);
+
+  const returning = searchParams.get("success") === "true" || searchParams.get("refresh") === "true";
 
   useEffect(() => {
-    if (isSuccess || isRefresh) {
-      checkStatus();
+    const next = searchParams.get("next");
+    if (next && next.startsWith("/") && !next.startsWith("//")) {
+      try { sessionStorage.setItem(NEXT_KEY, next); } catch { /* private mode */ }
     }
-  }, [isSuccess, isRefresh]);
+  }, [searchParams]);
 
-  const checkStatus = async () => {
+  const checkStatus = useCallback(async () => {
     setStatus("checking");
     try {
-      const { data, error } = await supabase.functions.invoke("stripe-connect-status");
-      if (error) throw error;
-      setStatus(data.onboarded ? "complete" : "incomplete");
-    } catch {
-      setStatus("incomplete");
+      const data = await api.connectStatus();
+      setRequirementsDue(data.requirements_due ?? 0);
+      setStatus(data.onboarded ? "complete" : data.has_account ? "incomplete" : "idle");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Status konnte nicht geladen werden.");
+      setStatus("idle");
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (user) checkStatus();
+  }, [user, checkStatus, returning]);
 
   const startOnboarding = async () => {
-    setLoading(true);
+    setBusy(true);
     try {
-      const { data, error } = await supabase.functions.invoke("stripe-connect-onboarding");
-      if (error) throw error;
+      const data = await api.connectOnboarding();
       if (data.already_complete) {
+        if (data.dashboard_url) window.open(data.dashboard_url, "_blank", "noopener");
         setStatus("complete");
         return;
       }
-      if (data.url) {
-        window.location.href = data.url;
-      }
+      if (data.url) window.location.href = data.url;
     } catch (err) {
-      console.error("Onboarding error:", err);
+      toast.error(err instanceof Error ? err.message : "Die Einrichtung konnte nicht gestartet werden.");
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
 
-  if (!user) {
-    return (
-      <div className="flex min-h-screen flex-col">
-        <Navbar />
-        <div className="flex flex-1 items-center justify-center">
-          <p className="text-muted-foreground">Bitte zuerst <Link to="/auth" className="text-primary underline">einloggen</Link>.</p>
-        </div>
-      </div>
-    );
-  }
+  const continueTo = readNext();
+
+  const card = "rounded-2xl border border-border/70 bg-card p-8 shadow-lift";
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <Navbar />
-      <div className="flex flex-1 items-center justify-center px-4 py-16">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="w-full max-w-md"
-        >
-          {status === "complete" ? (
-            <div className="rounded-xl border border-border bg-card p-8 text-center shadow-lift">
-              <CheckCircle className="mx-auto mb-4 h-12 w-12 text-taxi-success" />
-              <h1 className="mb-2 font-display text-2xl font-bold text-card-foreground">
-                Onboarding abgeschlossen!
-              </h1>
-              <p className="mb-6 text-muted-foreground">
-                Du kannst jetzt als Initiator Fahrten erstellen und Zahlungen empfangen.
-              </p>
-              <Link
-                to="/"
-                className="inline-block rounded-lg bg-primary px-6 py-3 font-display font-semibold text-primary-foreground transition-all hover:brightness-110"
-              >
-                Zur Startseite
-              </Link>
+      <main className="flex flex-1 items-center justify-center px-4 py-16">
+        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md">
+          {authLoading ? (
+            <div className="flex justify-center text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /></div>
+          ) : !user ? (
+            <div className={`${card} text-center`}>
+              <h1 className="text-2xl font-bold">Bitte zuerst anmelden</h1>
+              <Button asChild className="mt-6">
+                <Link to={`/auth?redirect=${encodeURIComponent("/stripe-onboarding")}`}>Anmelden</Link>
+              </Button>
             </div>
           ) : status === "checking" ? (
-            <div className="rounded-xl border border-border bg-card p-8 text-center shadow-lift">
-              <Loader2 className="mx-auto mb-4 h-8 w-8 animate-spin text-primary" />
-              <p className="text-muted-foreground">Status wird geprüft...</p>
+            <div className={`${card} text-center`}>
+              <Loader2 className="mx-auto h-7 w-7 animate-spin" />
+              <p className="mt-4 text-muted-foreground">Status wird geprüft …</p>
+            </div>
+          ) : status === "complete" ? (
+            <div className={`${card} text-center`}>
+              <CheckCircle2 className="mx-auto h-12 w-12 text-taxi-success" />
+              <h1 className="mt-4 text-2xl font-bold">Auszahlung eingerichtet</h1>
+              <p className="mt-2 text-muted-foreground">
+                Die Anteile deiner Mitfahrer werden 48 Stunden nach der Fahrt auf dein Konto überwiesen.
+              </p>
+              <div className="mt-6 flex flex-col gap-3">
+                <Button size="lg" onClick={() => {
+                  try { sessionStorage.removeItem(NEXT_KEY); } catch { /* ignore */ }
+                  navigate(continueTo ?? "/fahrt-erstellen");
+                }}>
+                  {continueTo ? "Weiter" : "Fahrt anbieten"} <ArrowRight />
+                </Button>
+                <Button variant="outline" onClick={startOnboarding} disabled={busy}>
+                  {busy ? <Loader2 className="animate-spin" /> : "Auszahlungen bei Stripe ansehen"}
+                </Button>
+              </div>
             </div>
           ) : status === "incomplete" ? (
-            <div className="rounded-xl border border-border bg-card p-8 text-center shadow-lift">
-              <RefreshCw className="mx-auto mb-4 h-12 w-12 text-primary" />
-              <h1 className="mb-2 font-display text-2xl font-bold text-card-foreground">
-                Onboarding noch nicht abgeschlossen
-              </h1>
-              <p className="mb-6 text-muted-foreground">
-                Bitte schließe die Einrichtung ab, um Zahlungen empfangen zu können.
+            <div className={`${card} text-center`}>
+              <RefreshCw className="mx-auto h-10 w-10" />
+              <h1 className="mt-4 text-2xl font-bold">Fast geschafft</h1>
+              <p className="mt-2 text-muted-foreground">
+                {requirementsDue > 0
+                  ? `Stripe braucht noch ${requirementsDue} Angabe${requirementsDue > 1 ? "n" : ""} von dir.`
+                  : "Stripe prüft deine Angaben gerade — das dauert meist nur wenige Minuten."}
               </p>
-              <button
-                onClick={startOnboarding}
-                disabled={loading}
-                className="rounded-lg bg-primary px-6 py-3 font-display font-semibold text-primary-foreground transition-all hover:brightness-110 disabled:opacity-50"
-              >
-                {loading ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : "Einrichtung fortsetzen"}
-              </button>
+              <div className="mt-6 flex flex-col gap-3">
+                <Button size="lg" onClick={startOnboarding} disabled={busy}>
+                  {busy ? <Loader2 className="animate-spin" /> : "Einrichtung fortsetzen"}
+                </Button>
+                <Button variant="ghost" onClick={checkStatus}>Status aktualisieren</Button>
+              </div>
             </div>
           ) : (
-            <div className="rounded-xl border border-border bg-card p-8 text-center shadow-lift">
-              <CreditCard className="mx-auto mb-4 h-12 w-12 text-primary" />
-              <h1 className="mb-2 font-display text-2xl font-bold text-card-foreground">
-                Zahlungen empfangen
-              </h1>
-              <p className="mb-2 text-muted-foreground">
-                Als Initiator buchst du das Taxi und die Mitfahrer zahlen dir ihren Anteil.
+            <div className={card}>
+              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-accent">
+                <Landmark className="h-5 w-5 text-accent-foreground" />
+              </div>
+              <h1 className="mt-5 text-3xl font-bold">Geld zurückbekommen</h1>
+              <p className="mt-3 text-muted-foreground">
+                Als Initiator zahlst du das Taxi — deine Mitfahrer erstatten dir ihren Anteil über TaxiTeilen.
+                Dafür brauchen wir einmalig dein Auszahlungskonto.
               </p>
-              <p className="mb-6 text-sm text-muted-foreground">
-                Die Einrichtung dauert ca. 2 Minuten. Du brauchst nur deinen Namen, Geburtsdatum und IBAN.
-              </p>
-              <button
-                onClick={startOnboarding}
-                disabled={loading}
-                className="w-full rounded-lg bg-primary py-3 font-display font-semibold text-primary-foreground shadow-[var(--shadow-gold)] transition-all hover:brightness-110 disabled:opacity-50"
-              >
-                {loading ? <Loader2 className="mx-auto h-5 w-5 animate-spin" /> : "Jetzt einrichten"}
-              </button>
+              <ul className="mt-5 space-y-2.5 text-sm">
+                <li className="flex gap-2.5"><ShieldCheck className="h-4 w-4 shrink-0 translate-y-0.5" /> Sicher über Stripe, unseren Zahlungsdienstleister</li>
+                <li className="flex gap-2.5"><ShieldCheck className="h-4 w-4 shrink-0 translate-y-0.5" /> Dauert ca. 3 Minuten: Name, Geburtsdatum, Adresse, IBAN</li>
+                <li className="flex gap-2.5"><ShieldCheck className="h-4 w-4 shrink-0 translate-y-0.5" /> Privat, kein Gewerbe: du teilst nur Kosten</li>
+              </ul>
+              <Button size="lg" className="mt-7 w-full" onClick={startOnboarding} disabled={busy}>
+                {busy ? <Loader2 className="animate-spin" /> : <>Jetzt einrichten <ArrowRight /></>}
+              </Button>
             </div>
           )}
         </motion.div>
-      </div>
+      </main>
       <Footer />
     </div>
   );

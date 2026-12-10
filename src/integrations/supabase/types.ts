@@ -1,5 +1,5 @@
-// Hand-maintained v2 schema types (mirrors supabase/migrations/20260707100000_v2_rebuild.sql).
-// Regenerate with `supabase gen types typescript` once connected to the live project.
+// Hand-maintained schema types (mirror supabase/migrations/, verified against
+// the generated types of project bkkvhislnpgfbcnarsls).
 export type Json =
   | string
   | number
@@ -36,6 +36,7 @@ export type HubRow = {
   code: string
   name: string
   city_name: string
+  city_id: string | null
   active: boolean
   created_at: string
 }
@@ -114,6 +115,11 @@ export type MembershipRow = {
   pending_expires_at: string | null
   joined_at: string
   cancelled_at: string | null
+  flight_number: string | null
+  flight_scheduled_at: string | null
+  flight_estimated_at: string | null
+  flight_status: string | null
+  flight_checked_at: string | null
 }
 
 export type PaymentStatus =

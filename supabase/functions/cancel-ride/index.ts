@@ -13,7 +13,7 @@ import { enqueueEmail, templates, departureLabel } from "../_shared/emails.ts";
 serve(handler(async (req) => {
   const user = await requireUser(req);
   const admin = adminClient();
-  const stripe = stripeClient();
+  const stripe = await stripeClient();
 
   const { ride_group_id } = await req.json();
   if (!ride_group_id) throw new ApiError("missing_fields");

@@ -63,7 +63,7 @@ serve(handler(async (req) => {
     .eq("membership_id", membership.id)
     .maybeSingle();
   if (payment && ["paid", "retained"].includes(payment.status)) {
-    await refundPayment(admin, stripeClient(), payment as PaymentRow);
+    await refundPayment(admin, await stripeClient(), payment as PaymentRow);
   }
 
   return json({ status: backToLocked ? "locked" : "open", initiator_id: user.id });
