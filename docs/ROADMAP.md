@@ -1,89 +1,84 @@
 # Roadmap & Handoff
 
-Stand: 26.08.2026 (Session 3, autonome Bau-/Test-Runde). Dieses Dokument ist
-der Einstiegspunkt für die nächste Arbeits-Session (neuer Chat): erst
-`README.md`, dann `docs/policies.md`, dann dieses Dokument lesen.
-`main` und `claude/taxi-talen-rebuild-rfp67x` sind identisch zu halten
-(Lovable synct `main`).
+Stand: 10.12.2026 (Session 4: Ablösung von Lovable, Live-E2E). Einstieg für
+die nächste Arbeits-Session: erst `README.md`, dann `docs/policies.md`, dann
+dieses Dokument, dann `docs/go-live.md`.
+
+**Arbeits-Branch:** `claude/taxi-talen-rebuild-rfp67x` — das ist der Stand,
+der auf Vercel und dem neuen Supabase-Projekt läuft. `main` wird noch von
+Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
 
 ## Was fertig ist
 
-- **Backend v2 komplett:** Schema (`supabase/migrations/20260707100000_v2_rebuild.sql`),
-  13 Edge Functions (Erstellen/Beitreten/Storno/Takeover/No-Show/Disputes/
-  Admin-Liste/Crons/Webhook), Transaktions-E-Mails, Seeds für 4 Strecken +
-  10 Taxizentralen.
-- **Frontend v2 komplett:** Design-System („Premium Mobility"), Landing,
-  Erstellen-Wizard, Suche, Trip-Seite mit Gruppenchat, Dashboard,
-  **Admin-Arbeitsplatz `/admin`** (offene Disputes entscheiden).
-- **Servicegebühr: 15 %** (26.08. von 20 % gesenkt — Policy, Code, Tests,
-  UI-Texte und AGB in einem Zug).
-- **Code-Review Runde 1 (07.07.):** 12 bestätigte Findings gefixt.
-- **Code-Review Runde 2 (26.08., Multi-Agent + adversariale Verifikation):**
-  die zwei offenen Winkel (removed-behavior, cross-file contracts) plus
-  Review der frischen Änderungen. Wichtigste Fixes:
-  - **KRITISCH: Selbst-Eskalation zu `is_admin`** über spaltenoffenes
-    profiles-UPDATE → Column-Grants (`20260826181000_profiles_column_grants.sql`)
-  - Doppelbelastungs-Fenster im join-ride-Retry (alte Session blieb zahlbar)
-    + Webhook-Backstop, der doppelte Completions refundet
-  - Onboarding-Prädikat vereinheitlicht (`payouts_enabled` überall)
-  - Abfahrts-Guard in cancel-ride (kein „Storno" nach gefahrener Fahrt)
-  - Takeover atomar (Claim vor Refund — kein Doppel-Übernahme-Race)
-  - process-email-queue war öffentlich → Cron-Secret/Service-Role-Gate;
-    requireCronSecret fail-closed
-  - AGB-Zustimmung ging bei E-Mail-Bestätigung verloren → Signup-Metadaten
-    + Trigger (`20260826174500_signup_metadata_in_trigger.sql`)
-- **Tests: 29 Vitest-Tests grün** — Pricing, Policy und die neue
-  **Lebenszyklus-Simulation** (`src/test/lifecycle.sim.test.ts`): P1–P7-Geldflüsse
-  gegen den echten `_shared/money.ts`-Code mit Stripe-/DB-Fakes inkl.
-  Geld-Erhaltungssatz. `tsc` clean, Build grün.
-- **UI-Smoke ohne Backend:** `node scripts/ui-smoke.mjs` fährt Landing, Suche,
-  Fahrt-Detail und AGB mit gemockten Supabase-Antworten in Playwright durch
-  (10 Checks, prüft u. a. die 15%-Preise im gerenderten UI).
+- **Eigene Infrastruktur statt Lovable:** Supabase `bkkvhislnpgfbcnarsls`
+  (Frankfurt), Vercel-Projekt `taxiteilen`, Resend für alle Mails
+  (Auth-Mails über eigene Functions `auth-signup`/`auth-recover` +
+  `/auth/confirm`), Secrets im Supabase Vault (`_shared/config.ts`).
+- **Backend v2:** Schema + Härtung (alle SECURITY-DEFINER-RPCs nur für
+  `service_role`), 20 Edge Functions, 5 Crons, Mail-Queue mit Drossel.
+- **Netz:** 13 Flughäfen, 28 Strecken mit Festpreisen, 40 Taxizentralen
+  (`docs/routes.md`).
+- **Zahlungsschiene:** Stripe Checkout auf das Plattform-Konto, 15 %
+  Servicegebühr, Auszahlung per Transfer an den Initiator 48 h nach Abfahrt,
+  Storno-Regeln P1–P8 (`docs/policies.md`). Karte, Apple Pay, Google Pay;
+  immer EUR.
+- **Flug-Alerts:** Mitfahrer hinterlegen ihre Flugnummer; `cron-flight-status`
+  meldet Verspätungen an die Gruppe (aktiv, sobald `FLIGHT_API_KEY` gesetzt
+  ist).
+- **Frontend:** Premium-Design, Erstellen-Wizard mit Richtung → Flughafen →
+  Stadt, Suche, Fahrt-Seite mit Gruppenchat, Buchungs- und Auszahlungsstatus,
+  Dashboard, `/admin` für Disputes.
+- **Live-E2E (10.12.):** kompletter Geldfluss gegen das echte Backend mit
+  Stripe-Sandbox grün — Details in `docs/go-live.md`, Phase 3.
+- **Tests:** 29 Vitest-Tests (Preise, Fristen, Lebenszyklus-Simulation mit
+  Geld-Erhaltungssatz), `tsc` sauber, Build grün, UI-Smoke
+  (`node scripts/ui-smoke.mjs`).
 
-## Offene Punkte (nächste Session)
+## Offene Punkte
 
-1. **Migration anwenden + Deploy-E2E** (wichtigster nächster Schritt).
-   **Achtung:** Die Live-DB läuft noch v1! Lovable hat am 12.07. die Typen aus
-   der Live-DB regeneriert und damit die v2-Typen zerstört (wurde revertiert).
-   Reihenfolge zwingend:
-   1. Migrationen auf dem Supabase-Projekt anwenden (`20260707100000_v2_rebuild.sql`
-      + die beiden 20260826er) — via Lovable oder SQL-Editor.
-   2. Erst DANACH Typen regenerieren (sonst verschwinden die v2-Tabellen wieder
-      aus `src/integrations/supabase/types.ts` und das Frontend baut nicht).
-   3. Stripe-Sandbox ist vorbereitet: Webhook-Endpoint aktiv (5 Events),
-      `STRIPE_WEBHOOK_SIGNING_SECRET` + Key (als `STRIPE_TEST_API_KEY`) in
-      Lovable Cloud gesetzt. Offen: Connect aktivieren (Marketplace/Express/DE,
-      Haftung akzeptieren) + Branding — macht Nikolas im Dashboard.
-   4. Dann Testprotokoll aus `docs/stripe-setup.md` Punkt für Punkt
-      (Testkarte 4242…, Refund, Retained, Transfer, Takeover, Dispute) —
-      bei offener Netzwerk-Freigabe kann Claude das selbst fahren.
-2. **Bekannte Tech-Debt (bewusst vertagt):**
-   - N+1-Queries in `cron-lock-rides`/`cron-payout`/`cron-reminders` batchen
-   - Stepper-Komponente deduplizieren (`CreateRide.tsx` ↔ `RideDetail.tsx`),
-     `routeLabel()` überall verwenden statt Inline-Ternaries
-   - Payout-TOCTOU: Dispute exakt zwischen Dispute-Check und Transfer
-     pausiert nicht mehr (Restrisiko klein; Fix: Re-Check vor Transfer)
+1. **Nikolas (Dashboards):** Vercel Production Branch + Domain, DNS bei
+   Namecheap (Vercel + Resend), Stripe-Branding — siehe `docs/go-live.md`,
+   Phasen 4–5. Danach setzt Claude `SITE_URL`/`EMAIL_FROM` um.
+2. **Rechtstexte + AV-Verträge** (Supabase, Vercel, Resend, Stripe).
+3. **Stripe live** (KYB der UG) — `docs/go-live.md`, Phase 7.
+4. **Tech-Debt (bewusst vertagt):**
+   - N+1-Queries in `cron-lock-rides`/`cron-payout`/`cron-reminders` batchen.
+   - Payout-TOCTOU: ein Dispute genau zwischen Dispute-Check und Transfer
+     pausiert nicht mehr (Fix: erneuter Check direkt vor dem Transfer).
    - Chargeback nach bereits erfolgtem Transfer: heute nur Log → manueller
-     `transfers.createReversal` (siehe `docs/stripe-setup.md`)
-   - Lint-Altlasten nur noch in `get-flights` (verwaist) und `auth-email-hook`
-     (14 `no-explicit-any`)
-3. **Produkt-Backlog:** weitere Strecken/Zubringerstädte (`docs/routes.md`,
-   Ausbau-Reihenfolge), Initiator-Pfand via SetupIntent (P5-Verschärfung),
-   Profilseite (Name/Telefon ändern, DSGVO-Löschung), Profilbilder/Bewertungen,
-   Ungelesen-Zähler + Mail-Benachrichtigung für den Gruppenchat, get-flights
-   wieder anbinden (Verspätungs-Alerts), Admin-Link im Dashboard für
-   `is_admin`-Nutzer (Seite existiert, ist nur per URL erreichbar).
+     `transfers.createReversal`.
+   - UI: Telefonnummern werden roh (E.164) angezeigt — hübsch formatieren.
+   - UI-Status nach Storno aktualisiert sich erst nach dem nächsten Refetch
+     (wenige Sekunden).
+5. **Produkt-Backlog:** weitere Zubringerstädte (Ausbau-Reihenfolge in
+   `docs/routes.md`), Initiator-Pfand per SetupIntent (P5), Profilseite
+   (Name/Telefon, DSGVO-Löschung), Bewertungen, Ungelesen-Zähler im Chat,
+   Admin-Link im Dashboard für `is_admin`-Nutzer.
 
 ## Betriebs-Wissen in Kürze
 
-- Geld-Regeln: `docs/policies.md` (P1–P8 + Auflösungs-Regel). Code-Quellen:
-  `_shared/pricing.ts` (15 %), `_shared/policy.ts` (Fristen), `_shared/money.ts`
-  (refund/transfer/dissolve — NUR hierüber Geld bewegen).
-- Nach Lovable-Remix: `docs/stripe-setup.md` Abschnitt „Nach einem Lovable-Remix"
-  (Secrets, `app_settings.edge_base_url`, Webhook, cron.job prüfen).
-- Admin: `/admin` (UI) bzw. `resolve-dispute` mit
-  `resolution: resolved_refund | resolved_payout | resolved_dissolve`
-  (+ `strike_initiator: true` bei Initiator-No-Show); Admin = `profiles.is_admin`
-  (nur per SQL setzbar — Column-Grants verhindern Selbst-Setzen, das ist Absicht).
-- Test-Suiten lokal: `npx vitest run` (29 Tests) · `node scripts/ui-smoke.mjs`
-  (Playwright-Smoke) · `npx tsc --noEmit` · `npm run build`.
+- **Geld-Regeln:** `docs/policies.md`. Code: `_shared/pricing.ts` (15 %),
+  `_shared/policy.ts` (Fristen), `_shared/money.ts` (refund/transfer/
+  dissolve — Geld NUR hierüber bewegen).
+- **Edge Functions deployen:** Jede Function ist auf Supabase ein Einzeiler,
+  der den Code aus GitHub an einem festen Commit lädt:
+  `import "https://raw.githubusercontent.com/nikolasnoetzel/taxiteilen/<SHA>/supabase/functions/<name>/index.ts";`
+  Nach einer Code-Änderung: pushen, dann die betroffenen Functions mit dem
+  neuen SHA neu deployen (Supabase-Connector `deploy_edge_function`).
+  `verify_jwt`: **an** für alle Nutzer-Functions (Fahrt erstellen,
+  beitreten, stornieren, Connect, Disputes, Flug), **aus** nur für
+  `stripe-webhook` (Stripe-Signatur), die fünf `cron-*`/`process-email-queue`
+  (Cron-Secret) und `auth-signup`/`auth-recover` (öffentlich, gedrosselt).
+  Beim Redeploy die bisherige Einstellung beibehalten.
+- **Frontend deployen:** Vercel baut den Production Branch automatisch; per
+  Connector geht es mit `create_deployment` (gitSource, Ref = Branch, SHA).
+- **Secrets:** `select public.set_app_secret('NAME', 'wert');` im SQL-Editor.
+  Wirken nach spätestens 5 Minuten.
+- **Crons prüfen:** `select jobname, schedule from cron.job;` und die
+  Antworten in `net._http_response` (alle 200 erwartet).
+- **Admin:** `/admin` bzw. `resolve-dispute` mit `resolution:
+  resolved_refund | resolved_payout | resolved_dissolve`. Admin =
+  `profiles.is_admin`, nur per SQL setzbar.
+- **Zeitreise für Tests:** `docs/stripe-setup.md`.
+- **Lokal:** `npx vitest run` · `npx tsc --noEmit` · `npm run build` ·
+  `node scripts/ui-smoke.mjs`.

@@ -8,51 +8,47 @@ transferiert `cron-payout` jeden Anteil per `stripe.transfers.create`
 (`source_transaction` = Charge) an den Express-Account des Initiators —
 Stornos sind einfache Refunds, solange nicht ausgezahlt wurde.
 
-## Einmaliges Setup (Sandbox/Test-Mode zuerst!)
+## Einrichtung (Stand 10.12.2026: in der Sandbox komplett erledigt)
 
-1. **Secrets in Supabase/Lovable Cloud setzen** (nie in Chat/Git):
-   - `STRIPE_SECRET_KEY` = `sk_test_…` (Sandbox „Taxi Teilen sandbox").
-     Hinweis: Lovables eigene Stripe-Integration legt den Key ggf. unter dem
-     Namen `STRIPE_TEST_API_KEY` ab — Functions und Bootstrap-Script
-     akzeptieren beide Namen.
-   - `STRIPE_WEBHOOK_SIGNING_SECRET` = kommt aus Schritt 3
-2. **Connect aktivieren** (Dashboard → Connect → Get started):
-   Plattform-Typ **Marketplace**, Accounts **Express**, Land **DE**.
-   Platform-Profil ausfüllen und **Haftung für Verluste akzeptieren**
-   (Voraussetzung für Separate Charges & Transfers).
-   Connect → Branding: Name „TaxiTeilen", Icon, Markenfarbe `#F5C518`.
-3. **Webhook anlegen** — am einfachsten per Script:
-   ```bash
-   STRIPE_SECRET_KEY=sk_test_... node scripts/stripe-bootstrap.mjs
-   ```
-   Das Script legt idempotent den Endpoint
-   `https://<project-ref>.supabase.co/functions/v1/stripe-webhook`
-   mit den Events `checkout.session.completed`, `checkout.session.expired`,
-   `charge.refunded`, `charge.dispute.created`, `account.updated` an und
-   druckt das Signing Secret (→ Secret aus Schritt 1).
-   *Manuell im Dashboard geht auch: Developers → Webhooks → Add endpoint;
-   dabei „Events on your account" UND „Events on connected accounts"
-   aktivieren (für `account.updated`).*
-4. **Auszahlungsplan** der Connected Accounts: Standard (täglich automatisch)
-   belassen.
-5. **Zahlungsmethoden prüfen** (Settings → Payment methods): Nur Karte /
-   Apple Pay / Google Pay. **SEPA-Lastschrift muss deaktiviert bleiben**
-   (8-Wochen-Rückbuchungsrecht kollidiert mit dem Einbehalt, siehe
-   `docs/policies.md`). Der Checkout pinnt zwar `payment_method_types: card`,
-   aber die Dashboard-Einstellung ist die zweite Verteidigungslinie —
-   Stripe aktiviert neue Methoden sonst teils automatisch.
-
-## Nach einem Lovable-Remix (neues Supabase-Projekt)
-
-1. Secrets im neuen Projekt setzen (Schritt 1).
-2. `scripts/stripe-bootstrap.mjs` mit `SUPABASE_PROJECT_REF=<neue-ref>` laufen lassen.
-3. Eine Zeile in der DB updaten (SQL-Editor):
+1. **Secrets in den Supabase Vault** (SQL-Editor, nie in Chat oder Git):
    ```sql
-   UPDATE app_settings SET value = to_jsonb('https://<neue-ref>.supabase.co/functions/v1'::text)
-   WHERE key = 'edge_base_url';
+   select public.set_app_secret('STRIPE_SECRET_KEY', 'sk_test_…');
+   select public.set_app_secret('STRIPE_WEBHOOK_SIGNING_SECRET', 'whsec_…');          -- Plattform-Endpoint
+   select public.set_app_secret('STRIPE_CONNECT_WEBHOOK_SIGNING_SECRET', 'whsec_…');  -- Connect-Endpoint
    ```
-4. Prüfen, dass die pg_cron-Jobs existieren: `SELECT jobname, schedule FROM cron.job;`
-   (sonst Abschnitt 12 der Migration `20260707100000_v2_rebuild.sql` erneut ausführen).
+   Die Functions lesen den Vault mit 5 min Cache (`_shared/config.ts`); ein
+   neuer Key wirkt ohne Redeploy. Der alte Lovable-Name
+   `STRIPE_TEST_API_KEY` wird als Fallback weiter akzeptiert.
+2. **Connect aktivieren** (Dashboard → Connect): Plattform-Typ
+   **Marketplace**, Konten **Express**, Land **DE**, Haftung für Verluste
+   übernehmen (Voraussetzung für Separate Charges & Transfers).
+   Optional Branding: Name „TaxiTeilen", Markenfarbe `#F5C518`.
+3. **Zwei Webhook-Endpoints** auf
+   `https://bkkvhislnpgfbcnarsls.supabase.co/functions/v1/stripe-webhook`:
+   - Plattform (`we_1UlEXx…`): `checkout.session.completed`,
+     `checkout.session.expired`, `charge.refunded`, `charge.dispute.created`
+   - Connect (`we_1UlEXy…`, „Events on connected accounts"): `account.updated`
+   Die Function prüft die Signatur gegen beide Secrets.
+   `scripts/stripe-bootstrap.mjs` legt sie idempotent an (für den Live-Switch).
+4. **Checkout-Parameter** (in `join-ride`): `payment_method_types: ["card"]`
+   (deckt Apple Pay und Google Pay ab), `adaptive_pricing: { enabled: false }`
+   (immer EUR, keine Währungsumrechnung nach IP), `transfer_group` = Fahrt-ID.
+5. **Zahlungsmethoden** (Settings → Payment methods): SEPA-Lastschrift aus
+   lassen (8-Wochen-Rückbuchung kollidiert mit dem Einbehalt).
+6. **Express-Onboarding** zeigt Stripe ein hCaptcha — das muss ein Mensch
+   lösen; Automatisierung darf das nicht umgehen. Für Tests reicht ein
+   einmal durchlaufenes Testkonto.
+
+## Neues Supabase-Projekt aufsetzen (Umzug/Neuaufbau)
+
+1. Migrationen aus `supabase/migrations/` in Reihenfolge anwenden.
+2. Edge Functions deployen (Einzeiler-Import vom gewünschten Commit, siehe
+   `docs/ROADMAP.md` → Betriebs-Wissen).
+3. Vault-Secrets setzen (oben) plus `RESEND_API_KEY`, `SITE_URL`,
+   `ALLOWED_ORIGINS`, `EMAIL_FROM`.
+4. Webhooks per Bootstrap-Script auf die neue Projekt-URL anlegen.
+5. Prüfen: `select jobname, schedule from cron.job;` (5 Jobs) und
+   `select status_code, count(*) from net._http_response group by 1;`.
 
 ## End-to-End-Testprotokoll (Test-Mode)
 
@@ -70,6 +66,18 @@ Testkarte: `4242 4242 4242 4242`, beliebiges Zukunftsdatum, beliebiger CVC.
 | 8 | Initiator-Storno ≥24 h (P4) | Gruppe `initiator_needed`, Takeover-Mail an B; B übernimmt → B's Payment refunded, B ist Initiator |
 | 9 | Checkout abbrechen / 35 min warten (Session-Lifetime, siehe `policy.ts`) | Membership `expired`, Platz frei (`checkout.session.expired`) |
 
+**Ergebnis Live-E2E 10.12.2026** (Playwright, zwei echte Test-Nutzer,
+Sandbox, Fahrt Hamburg Airport → Kiel, 170 €): Schritte 1, 2, 3, 4 und 6
+grün — Checkout 48,88 € (42,50 € + 6,38 € Gebühr), Refund
+`re_3UlEq3…` nach Storno ≥ 24 h, Fixierung per `cron-lock-rides`, Transfer
+`tr_3UlEva…` über 42,50 € an das Express-Konto mit `source_transaction`.
+Schritte 5, 7, 8, 9 sind durch die Lebenszyklus-Simulation
+(`src/test/lifecycle.sim.test.ts`) abgedeckt, live noch nicht gefahren.
+Hinweis: Ein Profil mit `stripe_connect_onboarding_complete = false`
+blockiert die Auszahlung (einmalige Mail „Auszahlung blockiert"); der Status
+wird beim Öffnen von `/stripe-onboarding` oder per `account.updated`
+aktualisiert, danach läuft der nächste `cron-payout` durch.
+
 Zeitreisen für Tests (SQL-Editor):
 ```sql
 UPDATE ride_groups SET departure_at = now() - interval '1 hour',
@@ -80,9 +88,9 @@ SELECT public.invoke_edge_function('cron-payout');
 ## Live-Switch (wenn alles grün ist)
 
 1. Connect im **Live-Mode** aktivieren (Platform-Profil erneut bestätigen).
-2. Live-Keys: `STRIPE_SECRET_KEY=sk_live_…` als Secret setzen.
+2. Live-Key in den Vault: `select public.set_app_secret('STRIPE_SECRET_KEY', 'sk_live_…');`
 3. `STRIPE_SECRET_KEY=sk_live_... node scripts/stripe-bootstrap.mjs`
-   → neues Live-Signing-Secret setzen.
+   → beide neuen Live-Signing-Secrets in den Vault schreiben.
 4. Test-Fahrt mit echter Karte und kleinem Betrag durchspielen, Refund prüfen.
 
 ## Offene Risiken / später
