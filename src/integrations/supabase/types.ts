@@ -115,6 +115,18 @@ export type MembershipRow = {
   pending_expires_at: string | null
   joined_at: string
   cancelled_at: string | null
+  // flight_*: NOT selectable by anon/authenticated (column grants, migration
+  // 20261210130000_flight_privacy) — clients read them via get_ride_flights().
+  flight_number: string | null
+  flight_scheduled_at: string | null
+  flight_estimated_at: string | null
+  flight_status: string | null
+  flight_checked_at: string | null
+}
+
+/** Row of get_ride_flights(p_group): flight data the caller may see. */
+export type RideFlightRow = {
+  membership_id: string
   flight_number: string | null
   flight_scheduled_at: string | null
   flight_estimated_at: string | null
@@ -211,7 +223,12 @@ export type Database = {
       chat_messages: TableDef<ChatMessageRow>
     }
     Views: { [_ in never]: never }
-    Functions: { [_ in never]: never }
+    Functions: {
+      get_ride_flights: {
+        Args: { p_group: string }
+        Returns: RideFlightRow[]
+      }
+    }
     Enums: { [_ in never]: never }
     CompositeTypes: { [_ in never]: never }
   }

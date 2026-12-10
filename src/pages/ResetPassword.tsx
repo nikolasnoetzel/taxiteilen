@@ -47,7 +47,7 @@ const ResetPassword = () => {
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <Navbar />
-      <main className="flex flex-1 items-start justify-center px-4 py-12 md:items-center md:py-20">
+      <main className="flex flex-1 items-start justify-center px-5 py-8 sm:py-12 md:items-center md:px-4 md:py-20">
         <div className="w-full max-w-md">
           {loading ? (
             <div className="flex items-center justify-center gap-3 text-muted-foreground">
@@ -59,21 +59,22 @@ const ResetPassword = () => {
               <p className="mt-3 text-muted-foreground">
                 Fordere auf der Anmeldeseite einen neuen Link zum Zurücksetzen an.
               </p>
-              <Button className="mt-8" onClick={() => navigate("/auth?forgot=1")}>
+              <Button className="mt-8 w-full sm:w-auto" onClick={() => navigate("/auth?forgot=1")}>
                 Neuen Link anfordern
               </Button>
             </div>
           ) : (
             <>
               <h1 className="text-4xl font-bold md:text-5xl">Neues Passwort</h1>
-              <p className="mt-3 text-muted-foreground">Für {user.email}</p>
-              <form onSubmit={handleReset} className="mt-8 space-y-5 rounded-2xl border border-border/70 bg-card p-6 shadow-lift">
+              <p className="mt-3 text-muted-foreground [overflow-wrap:anywhere]">Für {user.email}</p>
+              <form onSubmit={handleReset} className="mt-8 space-y-5 rounded-2xl border border-border/70 bg-card p-5 shadow-lift sm:p-6">
                 <div className="space-y-2">
                   <Label htmlFor="password">Neues Passwort</Label>
                   <Input
                     id="password"
                     type="password"
                     autoComplete="new-password"
+                    enterKeyHint="next"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
@@ -87,6 +88,7 @@ const ResetPassword = () => {
                     id="confirmPassword"
                     type="password"
                     autoComplete="new-password"
+                    enterKeyHint="done"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     required

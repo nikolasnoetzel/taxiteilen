@@ -6,8 +6,8 @@ const Impressum = () => {
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <Navbar />
-      <main className="flex-1 px-4 py-12">
-        <article className="mx-auto max-w-[720px] space-y-8">
+      <main className="flex-1 px-5 py-10 md:px-4 md:py-12">
+        <article className="mx-auto max-w-[720px] space-y-8 break-words max-sm:hyphens-auto">
           <header className="space-y-3">
             <h1 className="font-display text-3xl font-bold text-foreground sm:text-4xl">
               Impressum
@@ -66,7 +66,7 @@ const Impressum = () => {
                 href="https://ec.europa.eu/consumers/odr/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-primary underline hover:text-primary/80"
+                className="py-2.5 text-primary underline [overflow-wrap:anywhere] [hyphens:none] hover:text-primary/80"
               >
                 https://ec.europa.eu/consumers/odr/
               </a>

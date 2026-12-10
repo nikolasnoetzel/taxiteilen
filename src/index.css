@@ -53,6 +53,24 @@
 
   html {
     scroll-behavior: smooth;
+    /* Anchor jumps (/#strecken) land below the sticky navbar */
+    scroll-padding-top: 5rem;
+    /* Native-app feel on iOS/Android: no grey tap flash, no font inflation */
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  /* No double-tap-to-zoom delay on interactive elements */
+  a,
+  button,
+  label,
+  summary,
+  select,
+  input,
+  textarea,
+  [role="button"] {
+    touch-action: manipulation;
   }
 
   body {
@@ -106,6 +124,14 @@
     background-position: center;
   }
 
+  /* Vertical variant of the route line (stacked A→B on narrow cards) */
+  .route-dash-v {
+    background-image: linear-gradient(to bottom, hsl(var(--foreground) / 0.35) 45%, transparent 45%);
+    background-size: 1.5px 8px;
+    background-repeat: repeat-y;
+    background-position: center;
+  }
+
   /* Ticket edge notches (boarding-pass cards) */
   .ticket-notch {
     position: relative;
@@ -123,4 +149,20 @@
   }
   .ticket-notch::before { left: -9px; }
   .ticket-notch::after { right: -9px; }
+}
+
+@layer utilities {
+  /* Horizontal scrollers (chip rows) without a visible scrollbar */
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Fixed/sticky bottom UI: keep clear of the iPhone home indicator */
+  .pb-safe {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
 }

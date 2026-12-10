@@ -74,19 +74,19 @@ const StripeOnboarding = () => {
 
   const continueTo = readNext();
 
-  const card = "rounded-2xl border border-border/70 bg-card p-8 shadow-lift";
+  const card = "rounded-2xl border border-border/70 bg-card p-6 shadow-lift sm:p-8";
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <Navbar />
-      <main className="flex flex-1 items-center justify-center px-4 py-16">
+      <main className="flex flex-1 items-center justify-center px-5 py-10 sm:py-16 md:px-4">
         <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md">
           {authLoading ? (
             <div className="flex justify-center text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" /></div>
           ) : !user ? (
             <div className={`${card} text-center`}>
               <h1 className="text-2xl font-bold">Bitte zuerst anmelden</h1>
-              <Button asChild className="mt-6">
+              <Button asChild className="mt-6 w-full sm:w-auto">
                 <Link to={`/auth?redirect=${encodeURIComponent("/stripe-onboarding")}`}>Anmelden</Link>
               </Button>
             </div>
@@ -97,7 +97,7 @@ const StripeOnboarding = () => {
             </div>
           ) : status === "complete" ? (
             <div className={`${card} text-center`}>
-              <CheckCircle2 className="mx-auto h-12 w-12 text-taxi-success" />
+              <CheckCircle2 className="mx-auto h-12 w-12 text-success" />
               <h1 className="mt-4 text-2xl font-bold">Auszahlung eingerichtet</h1>
               <p className="mt-2 text-muted-foreground">
                 Die Anteile deiner Mitfahrer werden 48 Stunden nach der Fahrt auf dein Konto überwiesen.
@@ -110,7 +110,14 @@ const StripeOnboarding = () => {
                   {continueTo ? "Weiter" : "Fahrt anbieten"} <ArrowRight />
                 </Button>
                 <Button variant="outline" onClick={startOnboarding} disabled={busy}>
-                  {busy ? <Loader2 className="animate-spin" /> : "Auszahlungen bei Stripe ansehen"}
+                  {busy ? (
+                    <Loader2 className="animate-spin" />
+                  ) : (
+                    // The full label does not fit a 320px screen; "bei Stripe" from 375px up
+                    <span>
+                      Auszahlungen <span className="hidden min-[375px]:inline">bei Stripe </span>ansehen
+                    </span>
+                  )}
                 </Button>
               </div>
             </div>
@@ -140,7 +147,7 @@ const StripeOnboarding = () => {
                 Als Initiator zahlst du das Taxi — deine Mitfahrer erstatten dir ihren Anteil über TaxiTeilen.
                 Dafür brauchen wir einmalig dein Auszahlungskonto.
               </p>
-              <ul className="mt-5 space-y-2.5 text-sm">
+              <ul className="mt-5 space-y-3 text-sm sm:space-y-2.5">
                 <li className="flex gap-2.5"><ShieldCheck className="h-4 w-4 shrink-0 translate-y-0.5" /> Sicher über Stripe, unseren Zahlungsdienstleister</li>
                 <li className="flex gap-2.5"><ShieldCheck className="h-4 w-4 shrink-0 translate-y-0.5" /> Dauert ca. 3 Minuten: Name, Geburtsdatum, Adresse, IBAN</li>
                 <li className="flex gap-2.5"><ShieldCheck className="h-4 w-4 shrink-0 translate-y-0.5" /> Privat, kein Gewerbe: du teilst nur Kosten</li>

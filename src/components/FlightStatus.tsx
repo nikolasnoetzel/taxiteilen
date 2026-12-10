@@ -39,8 +39,9 @@ export function FlightLine({ flight }: { flight: FlightFields }) {
     label = "Flug nicht gefunden";
   }
   return (
-    <span className={`mt-0.5 flex items-center gap-1.5 text-xs ${tone}`}>
-      <Plane className="h-3 w-3" /> {flight.flight_number} · {label}
+    <span className={`mt-0.5 flex items-start gap-1.5 text-xs ${tone}`}>
+      <Plane className="mt-0.5 h-3 w-3 shrink-0" />
+      <span className="min-w-0 break-words">{flight.flight_number} · {label}</span>
     </span>
   );
 }
@@ -74,7 +75,7 @@ export function MyFlightCard({ groupId, current, className }: { groupId: string;
         Optional: Mit deiner Flugnummer informieren wir die Gruppe automatisch per E-Mail, wenn du später landest.
       </p>
       <form
-        className="mt-4 flex gap-2"
+        className="mt-4 flex flex-col gap-2 sm:flex-row"
         onSubmit={(e) => {
           e.preventDefault();
           save(value.trim() || null);
@@ -86,16 +87,25 @@ export function MyFlightCard({ groupId, current, className }: { groupId: string;
           placeholder="z. B. LH2042"
           maxLength={10}
           aria-label="Flugnummer"
-          className="uppercase"
+          autoCapitalize="characters"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="done"
+          className="h-11 uppercase sm:h-10"
         />
-        <Button type="submit" disabled={saving || (value.trim() || null) === (current ?? null)}>
+        <Button
+          type="submit"
+          className="w-full sm:w-auto"
+          disabled={saving || (value.trim() || null) === (current ?? null)}
+        >
           Speichern
         </Button>
       </form>
       {current && (
         <button
           type="button"
-          className="mt-2 text-xs font-medium text-muted-foreground underline-offset-4 hover:underline"
+          className="mt-0.5 py-3 text-xs font-medium text-muted-foreground underline-offset-4 hover:underline sm:mt-2 sm:py-0"
           onClick={() => save(null)}
           disabled={saving}
         >

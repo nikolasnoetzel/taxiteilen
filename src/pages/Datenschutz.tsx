@@ -10,10 +10,10 @@ const Datenschutz = () => {
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <Navbar />
-      <main className="flex-1 px-4 py-12">
+      <main className="flex-1 px-5 py-10 md:px-4 md:py-12">
         <article className="mx-auto max-w-[720px] space-y-8">
           <header className="space-y-3">
-            <h1 className="font-display text-3xl font-bold text-foreground sm:text-4xl">
+            <h1 className="hyphens-auto break-words font-display text-2xl font-bold text-foreground min-[375px]:text-3xl sm:text-4xl">
               Datenschutzerklärung
             </h1>
             <Badge variant="outline" className="text-muted-foreground">
@@ -21,8 +21,9 @@ const Datenschutz = () => {
             </Badge>
           </header>
 
-          <div className="space-y-6 text-base leading-relaxed text-foreground/90">
-            <div className="rounded-lg border border-border bg-card p-6">
+          {/* Phones: hyphenation (lang="de") keeps long compound words off the screen edge */}
+          <div className="space-y-6 break-words text-base leading-relaxed text-foreground/90 max-sm:hyphens-auto">
+            <div className="rounded-lg border border-border bg-card p-5 sm:p-6">
               <p className="font-semibold"><Placeholder>[BETREIBER]</Placeholder></p>
               <p><Placeholder>[STRASSE]</Placeholder>, <Placeholder>[PLZ]</Placeholder> <Placeholder>[STADT]</Placeholder></p>
               <p>E-Mail: <Placeholder>[EMAIL]</Placeholder></p>
@@ -53,7 +54,7 @@ const Datenschutz = () => {
               <div className="space-y-3">
                 <p><strong>Stripe Payments Europe Ltd.</strong> (Zahlungsabwicklung)<br />
                 Sitz: Dublin, Irland. Datenverarbeitungsvertrag nach Art. 28 DSGVO vorhanden.<br />
-                Stripe Privacy Policy: <a href="https://stripe.com/de/privacy" target="_blank" rel="noopener noreferrer" className="text-primary underline hover:text-primary/80">https://stripe.com/de/privacy</a></p>
+                Stripe Privacy Policy: <a href="https://stripe.com/de/privacy" target="_blank" rel="noopener noreferrer" className="py-2.5 text-primary underline [overflow-wrap:anywhere] [hyphens:none] hover:text-primary/80">https://stripe.com/de/privacy</a></p>
                 <p><strong>Supabase Inc.</strong> (Datenbank, Anmeldung, Serverfunktionen)<br />
                 Serverstandort Frankfurt am Main (EU). Auftragsverarbeitung nach Art. 28 DSGVO.</p>
                 <p><strong>Vercel Inc.</strong> (Auslieferung der Website)<br />
@@ -78,7 +79,7 @@ const Datenschutz = () => {
             <section className="space-y-4">
               <h2 className="font-display text-xl font-bold text-foreground">5. Ihre Rechte (Art. 15–22 DSGVO)</h2>
               <p>Sie haben das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit und Widerspruch. Anfragen bitte an: <Placeholder>[EMAIL]</Placeholder></p>
-              <p>Beschwerderecht bei der zuständigen Datenschutzaufsichtsbehörde. Sofern der Betreiber in Schleswig-Holstein ansässig ist: Unabhängiges Landeszentrum für Datenschutz (ULD) Schleswig-Holstein, <a href="https://www.datenschutzzentrum.de" target="_blank" rel="noopener noreferrer" className="text-primary underline hover:text-primary/80">https://www.datenschutzzentrum.de</a></p>
+              <p>Beschwerderecht bei der zuständigen Datenschutzaufsichtsbehörde. Sofern der Betreiber in Schleswig-Holstein ansässig ist: Unabhängiges Landeszentrum für Datenschutz (ULD) Schleswig-Holstein, <a href="https://www.datenschutzzentrum.de" target="_blank" rel="noopener noreferrer" className="py-2.5 text-primary underline [overflow-wrap:anywhere] [hyphens:none] hover:text-primary/80">https://www.datenschutzzentrum.de</a></p>
             </section>
 
             <section className="space-y-4">

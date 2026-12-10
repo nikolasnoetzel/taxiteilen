@@ -80,10 +80,11 @@ const Dashboard = () => {
     return (
       <Link
         to={`/fahrt/${ride.group.id}`}
-        className="group flex items-center gap-4 rounded-2xl border border-border/70 bg-card p-5 shadow-lift transition-all hover:-translate-y-0.5 hover:shadow-lift-lg"
+        className="group flex items-center gap-3 rounded-2xl border border-border/70 bg-card p-4 shadow-lift transition-all hover:-translate-y-0.5 hover:shadow-lift-lg max-md:active:scale-[0.99] sm:gap-4 sm:p-5"
       >
         <div className="min-w-0 flex-1">
-          <RoutePath from={from} to={to} compact className="[&_span]:!text-[15px]" />
+          {/* Phones: origin above destination, full names (no truncation) */}
+          <RoutePath from={from} to={to} compact stacked className="[&_span]:!text-[15px]" />
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
             <span className="font-semibold text-muted-foreground">
               {formatDepartureShort(ride.group.departure_at)}
@@ -111,7 +112,7 @@ const Dashboard = () => {
       <main className="flex-1">
         <div className="container max-w-3xl py-10 md:py-14">
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
-            <h1 className="text-3xl font-bold md:text-4xl">
+            <h1 className="break-words text-3xl font-bold md:text-4xl">
               Moin{profile?.full_name ? `, ${profile.full_name.split(" ")[0]}` : ""} 👋
             </h1>
             <p className="mt-2 text-muted-foreground">Deine Fahrten und Einstellungen.</p>
@@ -120,35 +121,39 @@ const Dashboard = () => {
           {/* Connect status */}
           <div className="mt-8 rounded-2xl border border-border/70 bg-card p-5 shadow-lift">
             {connect?.onboarded ? (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="flex items-center gap-2.5 text-sm">
-                  <CheckCircle2 className="h-5 w-5 text-success" />
+              <div className="flex flex-wrap items-center justify-between gap-4 sm:gap-3">
+                <p className="flex items-start gap-2.5 text-sm sm:items-center">
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-success" />
                   <span>
                     <strong>Zahlungsempfang aktiv.</strong>{" "}
                     <span className="text-muted-foreground">Auszahlungen laufen automatisch auf dein Konto.</span>
                   </span>
                 </p>
-                <Button size="sm" variant="outline" onClick={startOnboarding}>Auszahlungen ansehen</Button>
+                <Button size="sm" variant="outline" className="h-11 w-full sm:w-auto md:h-9" onClick={startOnboarding}>
+                  Auszahlungen ansehen
+                </Button>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="flex items-center gap-2.5 text-sm">
-                  <CreditCard className="h-5 w-5 text-muted-foreground" />
+              <div className="flex flex-wrap items-center justify-between gap-4 sm:gap-3">
+                <p className="flex items-start gap-2.5 text-sm sm:items-center">
+                  <CreditCard className="h-5 w-5 shrink-0 text-muted-foreground" />
                   <span>
                     <strong>Zahlungsempfang einrichten,</strong>{" "}
                     <span className="text-muted-foreground">um Fahrten anbieten zu können.</span>
                   </span>
                 </p>
-                <Button size="sm" onClick={startOnboarding}>Einrichten</Button>
+                <Button size="sm" className="h-11 w-full sm:w-auto md:h-9" onClick={startOnboarding}>
+                  Einrichten
+                </Button>
               </div>
             )}
           </div>
 
           {/* Upcoming */}
           <div className="mt-10">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="font-display text-xl font-bold">Kommende Fahrten</h2>
-              <Button size="sm" variant="outline" asChild>
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h2 className="min-w-0 font-display text-xl font-bold">Kommende Fahrten</h2>
+              <Button size="sm" variant="outline" className="h-11 shrink-0 md:h-9" asChild>
                 <Link to="/fahrt-erstellen"><Plus /> Neue Fahrt</Link>
               </Button>
             </div>
@@ -160,7 +165,7 @@ const Dashboard = () => {
               <div className="rounded-2xl border border-dashed border-border p-8 text-center">
                 <p className="text-sm text-muted-foreground">
                   Keine kommenden Fahrten.{" "}
-                  <Link to="/suche" className="font-semibold text-foreground underline underline-offset-4">
+                  <Link to="/suche" className="py-3 font-semibold text-foreground underline underline-offset-4">
                     Jetzt eine finden
                   </Link>
                 </p>

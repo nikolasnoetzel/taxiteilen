@@ -45,22 +45,24 @@ const TermsGate = () => {
 
   return (
     <AlertDialog open>
-      <AlertDialogContent>
+      {/* Scrolls inside the viewport on small phones (320×568, landscape); the
+          footer sticks to the bottom so "Akzeptieren" is always reachable. */}
+      <AlertDialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto overscroll-contain rounded-2xl p-5 sm:w-full sm:rounded-lg sm:p-6">
         <AlertDialogHeader>
           <AlertDialogTitle className="font-display">Fast geschafft</AlertDialogTitle>
           <AlertDialogDescription>
             Um TaxiTeilen zu nutzen, bestätige bitte unsere{" "}
-            <Link to="/agb" target="_blank" className="text-primary underline">
+            <Link to="/agb" target="_blank" className="py-2 text-primary underline">
               AGB
             </Link>{" "}
             und die{" "}
-            <Link to="/datenschutz" target="_blank" className="text-primary underline">
+            <Link to="/datenschutz" target="_blank" className="py-2 text-primary underline">
               Datenschutzerklärung
             </Link>
             .
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter>
+        <AlertDialogFooter className="sticky bottom-0 -mx-5 -mb-5 gap-2 bg-background px-5 pb-5 pt-1 sm:static sm:m-0 sm:gap-0 sm:p-0">
           <Button variant="ghost" onClick={() => signOut()} disabled={busy}>
             Abmelden
           </Button>

@@ -10,10 +10,10 @@ const AGB = () => {
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <Navbar />
-      <main className="flex-1 px-4 py-12">
+      <main className="flex-1 px-5 py-10 md:px-4 md:py-12">
         <article className="mx-auto max-w-[720px] space-y-8">
           <header className="space-y-3">
-            <h1 className="font-display text-3xl font-bold text-foreground sm:text-4xl">
+            <h1 className="hyphens-auto break-words font-display text-2xl font-bold text-foreground min-[375px]:text-3xl sm:text-4xl">
               Allgemeine Geschäftsbedingungen
             </h1>
             <Badge variant="outline" className="text-muted-foreground">
@@ -21,7 +21,8 @@ const AGB = () => {
             </Badge>
           </header>
 
-          <div className="space-y-6 text-base leading-relaxed text-foreground/90">
+          {/* Phones: hyphenation (lang="de") keeps long compound words off the screen edge */}
+          <div className="space-y-6 break-words text-base leading-relaxed text-foreground/90 max-sm:hyphens-auto">
             <section className="space-y-4">
               <h2 className="font-display text-xl font-bold text-foreground">§ 1 Geltungsbereich und Vertragsparteien</h2>
               <p>TaxiTeilen (<Placeholder>[BETREIBER]</Placeholder>) betreibt eine Plattform zur Koordination geteilter Taxifahrten. TaxiTeilen ist ausschließlich Koordinationsdienstleister und weder Beförderungsunternehmen noch Vertragspartner der Taxiunternehmen. Der Beförderungsvertrag kommt ausschließlich zwischen dem Initiator und dem gebuchten Taxiunternehmen zustande.</p>
@@ -61,30 +62,30 @@ const AGB = () => {
 
             <section className="space-y-4">
               <h2 className="font-display text-xl font-bold text-foreground">§ 6 Stornierung und Rücktritt</h2>
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-sm">
-                  <thead>
+              <div className="sm:overflow-x-auto">
+                <table className="block w-full border-collapse text-base sm:table sm:text-sm">
+                  <thead className="hidden sm:table-header-group">
                     <tr className="border-b border-border">
                       <th className="p-3 text-left font-semibold text-foreground">Fall</th>
                       <th className="p-3 text-left font-semibold text-foreground">Folge</th>
                     </tr>
                   </thead>
-                  <tbody>
-                    <tr className="border-b border-border">
-                      <td className="p-3">Mitfahrender storniert mindestens 24 Stunden vor Abfahrt</td>
-                      <td className="p-3">Kostenfrei; vollständige Rückerstattung (Anteil + Servicegebühr)</td>
+                  <tbody className="block sm:table-row-group">
+                    <tr className="block border-b border-border py-3.5 sm:table-row sm:py-0">
+                      <td className="block p-0 font-semibold text-foreground sm:table-cell sm:p-3 sm:font-normal sm:text-inherit">Mitfahrender storniert mindestens 24 Stunden vor Abfahrt</td>
+                      <td className="mt-1 block p-0 sm:mt-0 sm:table-cell sm:p-3">Kostenfrei; vollständige Rückerstattung (Anteil + Servicegebühr)</td>
                     </tr>
-                    <tr className="border-b border-border">
-                      <td className="p-3">Mitfahrender storniert weniger als 24 Stunden vor Abfahrt oder erscheint nicht</td>
-                      <td className="p-3">Keine Rückerstattung; der Anteil wird dem Initiator ausgezahlt, die Servicegebühr verbleibt bei TaxiTeilen</td>
+                    <tr className="block border-b border-border py-3.5 sm:table-row sm:py-0">
+                      <td className="block p-0 font-semibold text-foreground sm:table-cell sm:p-3 sm:font-normal sm:text-inherit">Mitfahrender storniert weniger als 24 Stunden vor Abfahrt oder erscheint nicht</td>
+                      <td className="mt-1 block p-0 sm:mt-0 sm:table-cell sm:p-3">Keine Rückerstattung; der Anteil wird dem Initiator ausgezahlt, die Servicegebühr verbleibt bei TaxiTeilen</td>
                     </tr>
-                    <tr className="border-b border-border">
-                      <td className="p-3">Initiator sagt mindestens 24 Stunden vor Abfahrt ab</td>
-                      <td className="p-3">Mitfahrende können die Fahrt als neuer Initiator übernehmen; andernfalls wird die Fahrt aufgelöst und alle Zahlungen werden vollständig erstattet</td>
+                    <tr className="block border-b border-border py-3.5 sm:table-row sm:py-0">
+                      <td className="block p-0 font-semibold text-foreground sm:table-cell sm:p-3 sm:font-normal sm:text-inherit">Initiator sagt mindestens 24 Stunden vor Abfahrt ab</td>
+                      <td className="mt-1 block p-0 sm:mt-0 sm:table-cell sm:p-3">Mitfahrende können die Fahrt als neuer Initiator übernehmen; andernfalls wird die Fahrt aufgelöst und alle Zahlungen werden vollständig erstattet</td>
                     </tr>
-                    <tr>
-                      <td className="p-3">Initiator sagt weniger als 24 Stunden vor Abfahrt ab oder erscheint nicht</td>
-                      <td className="p-3">Vollständige Rückerstattung an alle Mitfahrenden; Verwarnung des Initiators (drei Verwarnungen führen zur Kontosperrung)</td>
+                    <tr className="block pt-3.5 sm:table-row sm:pt-0">
+                      <td className="block p-0 font-semibold text-foreground sm:table-cell sm:p-3 sm:font-normal sm:text-inherit">Initiator sagt weniger als 24 Stunden vor Abfahrt ab oder erscheint nicht</td>
+                      <td className="mt-1 block p-0 sm:mt-0 sm:table-cell sm:p-3">Vollständige Rückerstattung an alle Mitfahrenden; Verwarnung des Initiators (drei Verwarnungen führen zur Kontosperrung)</td>
                     </tr>
                   </tbody>
                 </table>

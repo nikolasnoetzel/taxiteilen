@@ -49,14 +49,14 @@ const AuthConfirm = () => {
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <Navbar />
-      <main className="flex flex-1 items-center justify-center px-4 py-16">
+      <main className="flex flex-1 items-center justify-center px-5 py-10 sm:py-16 md:px-4">
         {failed ? (
           <div className="w-full max-w-md text-center">
             <h1 className="text-3xl font-bold">Link abgelaufen</h1>
             <p className="mt-3 text-muted-foreground">
               Dieser Link ist ungültig oder wurde schon benutzt. Fordere einfach einen neuen an.
             </p>
-            <Button className="mt-8" onClick={() => navigate("/auth", { replace: true })}>
+            <Button className="mt-8 w-full sm:w-auto" onClick={() => navigate("/auth", { replace: true })}>
               Zur Anmeldung
             </Button>
           </div>

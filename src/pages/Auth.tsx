@@ -124,13 +124,13 @@ const Auth = () => {
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <Navbar />
-      <main className="flex flex-1 items-start justify-center px-4 py-12 md:items-center md:py-20">
+      <main className="flex flex-1 items-start justify-center px-5 py-8 sm:py-12 md:items-center md:px-4 md:py-20">
         <div className="w-full max-w-md">
           {mode !== "login" && mode !== "sent" && (
             <button
               type="button"
               onClick={() => switchMode("login")}
-              className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+              className="-mt-2.5 mb-3.5 inline-flex items-center gap-1.5 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
             >
               <ArrowLeft className="h-4 w-4" /> Zur Anmeldung
             </button>
@@ -140,11 +140,11 @@ const Auth = () => {
           {copy.sub && <p className="mt-3 text-muted-foreground">{copy.sub}</p>}
 
           {mode === "sent" ? (
-            <div className="mt-8 rounded-2xl border border-border/70 bg-card p-6 shadow-lift">
+            <div className="mt-8 rounded-2xl border border-border/70 bg-card p-5 shadow-lift sm:p-6">
               <div className="flex h-11 w-11 items-center justify-center rounded-full bg-accent">
                 <Mail className="h-5 w-5 text-accent-foreground" />
               </div>
-              <p className="mt-4 leading-relaxed">
+              <p className="mt-4 leading-relaxed [overflow-wrap:anywhere]">
                 {sentKind === "forgot"
                   ? <>Falls es ein Konto für <strong>{email}</strong> gibt, ist ein Link zum Zurücksetzen unterwegs.</>
                   : <>Wir haben dir einen Bestätigungslink an <strong>{email}</strong> geschickt. Klick ihn an — danach bist du direkt angemeldet.</>}
@@ -157,7 +157,7 @@ const Auth = () => {
               </Button>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="mt-8 space-y-5 rounded-2xl border border-border/70 bg-card p-6 shadow-lift">
+            <form onSubmit={handleSubmit} className="mt-8 space-y-5 rounded-2xl border border-border/70 bg-card p-5 shadow-lift sm:p-6">
               {mode === "signup" && (
                 <>
                   <div className="space-y-2">
@@ -165,6 +165,8 @@ const Auth = () => {
                     <Input
                       id="fullName"
                       autoComplete="name"
+                      autoCapitalize="words"
+                      enterKeyHint="next"
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       required
@@ -179,7 +181,9 @@ const Auth = () => {
                     <Input
                       id="phone"
                       type="tel"
+                      inputMode="tel"
                       autoComplete="tel"
+                      enterKeyHint="next"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="+49 …"
@@ -194,7 +198,12 @@ const Auth = () => {
                 <Input
                   id="email"
                   type="email"
+                  inputMode="email"
                   autoComplete="email"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  enterKeyHint={mode === "forgot" ? "send" : "next"}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
@@ -203,13 +212,13 @@ const Auth = () => {
 
               {mode !== "forgot" && (
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-3">
                     <Label htmlFor="password">Passwort</Label>
                     {mode === "login" && (
                       <button
                         type="button"
                         onClick={() => switchMode("forgot")}
-                        className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                        className="-my-3 -mr-2 px-2 py-3 text-[13px] font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline md:text-xs"
                       >
                         Passwort vergessen?
                       </button>
@@ -219,6 +228,7 @@ const Auth = () => {
                     id="password"
                     type="password"
                     autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                    enterKeyHint={mode === "signup" ? "next" : "go"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
@@ -241,9 +251,9 @@ const Auth = () => {
                   />
                   <label htmlFor="terms" className="text-sm leading-snug text-muted-foreground">
                     Ich akzeptiere die{" "}
-                    <Link to="/agb" className="font-medium text-foreground underline underline-offset-4" target="_blank">AGB</Link>{" "}
+                    <Link to="/agb" className="py-2 font-medium text-foreground underline underline-offset-4" target="_blank">AGB</Link>{" "}
                     und die{" "}
-                    <Link to="/datenschutz" className="font-medium text-foreground underline underline-offset-4" target="_blank">Datenschutzerklärung</Link>.
+                    <Link to="/datenschutz" className="py-2 font-medium text-foreground underline underline-offset-4" target="_blank">Datenschutzerklärung</Link>.
                   </label>
                 </div>
               )}
@@ -255,7 +265,7 @@ const Auth = () => {
                     type="button"
                     onClick={resendConfirmation}
                     disabled={loading}
-                    className="mt-2 inline-flex items-center gap-1.5 font-semibold underline underline-offset-4"
+                    className="-mb-2.5 -mt-0.5 inline-flex items-center gap-1.5 py-2.5 text-left font-semibold underline underline-offset-4"
                   >
                     <Check className="h-3.5 w-3.5" /> Bestätigungslink erneut senden
                   </button>
@@ -285,7 +295,7 @@ const Auth = () => {
               <button
                 type="button"
                 onClick={() => switchMode(mode === "login" ? "signup" : "login")}
-                className="font-semibold text-foreground underline underline-offset-4"
+                className="-mx-1 -my-2.5 px-1 py-2.5 font-semibold text-foreground underline underline-offset-4"
               >
                 {mode === "login" ? "Konto erstellen" : "Anmelden"}
               </button>

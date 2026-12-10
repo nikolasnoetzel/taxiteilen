@@ -1,10 +1,20 @@
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
-import { ArrowRight, HandCoins, PhoneCall, ShieldCheck, Sparkles, Users } from "lucide-react";
+import {
+  ArrowRight,
+  HandCoins,
+  PhoneCall,
+  PlaneLanding,
+  PlaneTakeoff,
+  ShieldCheck,
+  Sparkles,
+  Users,
+} from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { SearchBar } from "@/components/SearchBar";
-import { RoutePath } from "@/components/RoutePath";
+import { RouteStack } from "@/components/RideCard";
 import { Button } from "@/components/ui/button";
 import {
   Accordion,
@@ -12,9 +22,11 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-import { useRoutes } from "@/hooks/use-routes";
+import { useRoutes, type RouteWithPlaces } from "@/hooks/use-routes";
 import { directionalRoutes } from "@/lib/directions";
 import { seatPriceCents, riderCharge, formatEuro } from "@/lib/pricing";
+import type { RideDirection } from "@/integrations/supabase/types";
+import { cn } from "@/lib/utils";
 
 const fadeUp = {
   initial: { opacity: 0, y: 24 },
@@ -23,9 +35,197 @@ const fadeUp = {
   transition: { duration: 0.55, ease: [0.21, 0.65, 0.36, 1] as const },
 };
 
+/** Airports in the order we launched them; unknown hubs follow alphabetically. */
+const HUB_ORDER = ["HAM", "BER", "MUC", "FRA", "DUS", "CGN", "STR", "HAJ", "NUE", "LEJ", "BRE", "DTM", "DRS"];
+
+const DIRECTIONS: { value: RideDirection; label: string; icon: typeof PlaneTakeoff }[] = [
+  { value: "to_hub", label: "Zum Flughafen", icon: PlaneTakeoff },
+  { value: "from_hub", label: "Vom Flughafen", icon: PlaneLanding },
+];
+
+/**
+ * "Beliebte Strecken": one airport at a time instead of all 56 directional
+ * cards. Airport chips (horizontal snap scroller on phones, wrapped from md),
+ * a direction toggle, and the selected airport's routes below.
+ */
+function PopularRoutes({ routes, isLoading }: { routes: RouteWithPlaces[]; isLoading: boolean }) {
+  const groups = useMemo(() => {
+    const byHub = new Map<string, RouteWithPlaces[]>();
+    for (const r of routes) byHub.set(r.hub.id, [...(byHub.get(r.hub.id) ?? []), r]);
+    const rank = (code: string) => {
+      const i = HUB_ORDER.indexOf(code);
+      return i === -1 ? HUB_ORDER.length : i;
+    };
+    return [...byHub.values()]
+      .map((list) => {
+        const hub = list[0].hub;
+        // The airport's own city first, then the rest alphabetically
+        const sorted = [...list].sort(
+          (a, b) =>
+            Number(b.city_id === hub.city_id) - Number(a.city_id === hub.city_id) ||
+            a.city.name.localeCompare(b.city.name, "de")
+        );
+        return { hub, routes: sorted };
+      })
+      .sort(
+        (a, b) =>
+          rank(a.hub.code) - rank(b.hub.code) || a.hub.city_name.localeCompare(b.hub.city_name, "de")
+      );
+  }, [routes]);
+
+  const [hubId, setHubId] = useState<string | null>(null);
+  const [direction, setDirection] = useState<RideDirection>("to_hub");
+  const active = groups.find((g) => g.hub.id === hubId) ?? groups[0];
+  const options = active
+    ? directionalRoutes(active.routes).filter((o) => o.direction === direction)
+    : [];
+
+  if (isLoading) {
+    return (
+      <div aria-hidden className="animate-pulse">
+        <div className="flex gap-2 overflow-hidden">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="h-11 w-28 shrink-0 rounded-full bg-secondary" />
+          ))}
+        </div>
+        <div className="mt-5 h-12 w-full max-w-sm rounded-full bg-secondary" />
+        <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="h-[164px] rounded-2xl bg-secondary" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (!active) return null;
+
+  return (
+    <div className="min-w-0">
+      {/* Airport chips: edge-to-edge snap scroller on phones */}
+      <div className="-mx-5 md:mx-0">
+        <div
+          role="group"
+          aria-label="Flughafen wählen"
+          className="no-scrollbar relative flex snap-x scroll-px-5 gap-2 overflow-x-auto overscroll-x-contain px-5 pb-1 [mask-image:linear-gradient(to_right,#000_calc(100%_-_2.5rem),transparent)] md:flex-wrap md:overflow-visible md:px-0 md:pb-0 md:[mask-image:none]"
+        >
+          {groups.map(({ hub, routes: hubRoutes }) => {
+            const selected = hub.id === active.hub.id;
+            return (
+              <button
+                key={hub.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={(e) => {
+                  setHubId(hub.id);
+                  e.currentTarget.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+                }}
+                className={cn(
+                  "relative flex h-11 shrink-0 snap-start items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors active:scale-[0.97]",
+                  selected
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-border bg-card text-foreground hover:border-foreground/40"
+                )}
+              >
+                {hub.city_name}
+                <span
+                  className={cn(
+                    "font-display text-xs font-bold tracking-wider md:text-[11px]",
+                    selected ? "text-background/60" : "text-muted-foreground"
+                  )}
+                >
+                  {hub.code}
+                </span>
+                <span className="sr-only">
+                  , {hubRoutes.length} {hubRoutes.length === 1 ? "Strecke" : "Strecken"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Direction toggle (segmented control) */}
+      <div
+        role="group"
+        aria-label="Richtung"
+        className="mt-5 grid w-full grid-cols-2 gap-1 rounded-full bg-secondary p-1 sm:inline-grid sm:w-auto"
+      >
+        {DIRECTIONS.map(({ value, label, icon: Icon }) => {
+          const selected = value === direction;
+          return (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => setDirection(value)}
+              className={cn(
+                "flex h-10 min-w-0 items-center justify-center gap-2 rounded-full px-3 text-sm font-semibold transition-all sm:px-5",
+                selected ? "bg-card text-foreground shadow-lift" : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <Icon className="hidden h-4 w-4 shrink-0 min-[360px]:block" aria-hidden />
+              <span className="truncate">{label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Routes of the selected airport */}
+      <motion.ul
+        key={`${active.hub.id}:${direction}`}
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, ease: [0.21, 0.65, 0.36, 1] }}
+        className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3"
+        aria-label={`Strecken ${direction === "to_hub" ? "zum" : "vom"} ${active.hub.name}`}
+      >
+        {options.map((o) => {
+          const perPerson = riderCharge(seatPriceCents(o.route.fixed_price_cents, 4), 1).amount_cents;
+          return (
+            <li key={o.key} className="min-w-0">
+              {/* Ticket-style card: full names on top, price + arrow below the perforation */}
+              <Link
+                to={`/suche?route=${o.route.id}&richtung=${o.direction}`}
+                className="group flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-lift transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lift-lg active:scale-[0.99]"
+              >
+                <div className="flex-1 p-4 pb-3 sm:p-5 sm:pb-4">
+                  <RouteStack from={o.from} to={o.to} />
+                  <p className="mt-2.5 text-sm text-muted-foreground">
+                    ~{o.route.duration_min} Min · Festpreis {formatEuro(o.route.fixed_price_cents)}
+                  </p>
+                </div>
+                <div className="mx-4 border-t border-dashed border-border sm:mx-5" />
+                <div className="flex items-center justify-between gap-3 p-4 pt-3 sm:p-5 sm:pt-4">
+                  <p className="min-w-0">
+                    <span className="text-xs text-muted-foreground">ab </span>
+                    <span className="font-display text-xl font-bold">{formatEuro(perPerson)}</span>
+                    <span className="text-xs font-medium text-muted-foreground"> p.P.</span>
+                  </p>
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary transition-colors group-hover:bg-accent group-active:bg-accent">
+                    <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
+                  </span>
+                </div>
+              </Link>
+            </li>
+          );
+        })}
+      </motion.ul>
+
+      <p className="mt-6 text-sm text-muted-foreground">
+        {groups.length} Flughäfen · {routes.length} Strecken, jeweils in beide Richtungen.{" "}
+        <Link
+          to="/suche"
+          className="-my-3 inline-block py-3 font-semibold text-foreground underline underline-offset-4 hover:no-underline"
+        >
+          Alle Fahrten ansehen
+        </Link>
+      </p>
+    </div>
+  );
+}
+
 const Index = () => {
-  const { data: routes } = useRoutes();
-  const options = directionalRoutes(routes ?? []);
+  const { data: routes, isLoading: routesLoading } = useRoutes();
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -50,7 +250,7 @@ const Index = () => {
           <circle cx="700" cy="80" r="7" fill="currentColor" />
         </svg>
 
-        <div className="container relative pt-16 pb-14 md:pt-28 md:pb-24">
+        <div className="container relative pt-10 pb-12 md:pt-28 md:pb-24">
           <motion.div
             initial={{ opacity: 0, y: 28 }}
             animate={{ opacity: 1, y: 0 }}
@@ -65,7 +265,7 @@ const Index = () => {
               Ein Taxi. <br className="hidden md:block" />
               Geteilt ist es <span className="serif-accent">fair</span>.
             </h1>
-            <p className="mt-6 max-w-xl text-lg text-muted-foreground md:text-xl">
+            <p className="mt-5 max-w-xl text-[17px] leading-relaxed text-muted-foreground sm:text-lg md:mt-6 md:text-xl">
               Finde Menschen auf deiner Strecke zum Flughafen, teilt euch den
               Festpreis — bis zu 75&nbsp;% günstiger als allein. Bezahlung und
               Absicherung übernehmen wir.
@@ -76,12 +276,12 @@ const Index = () => {
             initial={{ opacity: 0, y: 28 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.15, duration: 0.65, ease: [0.21, 0.65, 0.36, 1] }}
-            className="mt-10 max-w-4xl"
+            className="mt-8 max-w-4xl md:mt-10"
           >
             <SearchBar />
             <p className="mt-4 text-sm text-muted-foreground">
               Oder{" "}
-              <Link to="/fahrt-erstellen" className="font-semibold text-foreground underline underline-offset-4 hover:no-underline">
+              <Link to="/fahrt-erstellen" className="-my-3 inline-block py-3 font-semibold text-foreground underline underline-offset-4 hover:no-underline">
                 biete selbst eine Fahrt an
               </Link>{" "}
               und lass andere deine Kosten senken.
@@ -92,54 +292,29 @@ const Index = () => {
 
       {/* ---------------- Popular routes ---------------- */}
       <section id="strecken" className="border-t border-border bg-card/50">
-        <div className="container py-16 md:py-24">
-          <motion.div {...fadeUp} className="mb-10 flex items-end justify-between gap-6">
-            <div>
+        <div className="container py-14 md:py-24">
+          <motion.div {...fadeUp} className="mb-6 flex items-end justify-between gap-6 md:mb-10">
+            <div className="min-w-0">
               <h2 className="text-3xl font-bold md:text-4xl">Beliebte Strecken</h2>
               <p className="mt-2 text-muted-foreground">
-                Feste Preise, transparent geteilt. Preis pro Person bei voll besetztem Taxi (4 Plätze).
+                Feste Preise, transparent geteilt. Preis pro Person bei voll besetztem Taxi (4&nbsp;Plätze).
               </p>
             </div>
           </motion.div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            {options.map((o, i) => {
-              const perPerson = riderCharge(seatPriceCents(o.route.fixed_price_cents, 4), 1).amount_cents;
-              return (
-                <motion.div key={o.key} {...fadeUp} transition={{ ...fadeUp.transition, delay: i * 0.04 }}>
-                  <Link
-                    to={`/suche?route=${o.route.id}&richtung=${o.direction}`}
-                    className="group flex items-center justify-between gap-4 rounded-2xl border border-border/70 bg-card p-5 shadow-lift transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lift-lg"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <RoutePath from={o.from} to={o.to} compact />
-                      <p className="mt-2 text-sm text-muted-foreground">
-                        ~{o.route.duration_min} Min · Festpreis {formatEuro(o.route.fixed_price_cents)}
-                      </p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <p className="text-xs text-muted-foreground">ab</p>
-                      <p className="font-display text-xl font-bold">
-                        {formatEuro(perPerson)}
-                        <span className="text-xs font-medium text-muted-foreground"> p.P.</span>
-                      </p>
-                    </div>
-                    <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-1" />
-                  </Link>
-                </motion.div>
-              );
-            })}
-          </div>
+          <motion.div {...fadeUp}>
+            <PopularRoutes routes={routes ?? []} isLoading={routesLoading} />
+          </motion.div>
         </div>
       </section>
 
       {/* ---------------- How it works ---------------- */}
       <section id="so-funktionierts" className="border-t border-border">
-        <div className="container py-16 md:py-24">
+        <div className="container py-14 md:py-24">
           <motion.h2 {...fadeUp} className="text-3xl font-bold md:text-4xl">
             So funktioniert's
           </motion.h2>
-          <div className="mt-10 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-6 grid grid-cols-1 gap-3 md:mt-10 md:grid-cols-2 md:gap-4 lg:grid-cols-4">
             {[
               {
                 icon: Sparkles,
@@ -166,16 +341,21 @@ const Index = () => {
                 key={step.title}
                 {...fadeUp}
                 transition={{ ...fadeUp.transition, delay: i * 0.06 }}
-                className="rounded-2xl border border-border/70 bg-card p-6 shadow-lift"
+                className="min-w-0 rounded-2xl border border-border/70 bg-card p-5 shadow-lift md:p-6"
               >
-                <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-accent">
-                  <step.icon className="h-5 w-5 text-accent-foreground" />
+                {/* Phones: icon beside number + title, text full width below */}
+                <div className="flex items-center gap-4 md:block">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent md:mb-4">
+                    <step.icon className="h-5 w-5 text-accent-foreground" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="mb-1 font-display text-xs font-bold text-muted-foreground md:mb-1.5">
+                      0{i + 1}
+                    </p>
+                    <h3 className="font-display text-lg font-bold leading-snug md:mb-2">{step.title}</h3>
+                  </div>
                 </div>
-                <p className="mb-1.5 font-display text-xs font-bold text-muted-foreground">
-                  0{i + 1}
-                </p>
-                <h3 className="mb-2 font-display text-lg font-bold leading-snug">{step.title}</h3>
-                <p className="text-sm leading-relaxed text-muted-foreground">{step.text}</p>
+                <p className="mt-3 text-sm leading-relaxed text-muted-foreground md:mt-0">{step.text}</p>
               </motion.div>
             ))}
           </div>
@@ -184,8 +364,8 @@ const Index = () => {
 
       {/* ---------------- Trust / policy ---------------- */}
       <section className="border-t border-border bg-foreground text-background">
-        <div className="container py-16 md:py-24">
-          <div className="grid gap-12 md:grid-cols-2 md:items-center">
+        <div className="container py-14 md:py-24">
+          <div className="grid grid-cols-1 gap-10 md:grid-cols-2 md:items-center md:gap-12">
             <motion.div {...fadeUp}>
               <h2 className="text-3xl font-bold md:text-4xl">
                 Dein Geld ist <span className="serif-accent text-accent">abgesichert</span>.
@@ -217,8 +397,8 @@ const Index = () => {
 
       {/* ---------------- FAQ ---------------- */}
       <section className="border-t border-border">
-        <div className="container max-w-3xl py-16 md:py-24">
-          <motion.h2 {...fadeUp} className="mb-8 text-3xl font-bold md:text-4xl">
+        <div className="container max-w-3xl py-14 md:py-24">
+          <motion.h2 {...fadeUp} className="mb-4 text-3xl font-bold md:mb-8 md:text-4xl">
             Häufige Fragen
           </motion.h2>
           <motion.div {...fadeUp}>
@@ -257,16 +437,16 @@ const Index = () => {
 
       {/* ---------------- Final CTA ---------------- */}
       <section className="border-t border-border bg-card/50">
-        <div className="container py-16 text-center md:py-24">
+        <div className="container py-14 text-center md:py-24">
           <motion.div {...fadeUp}>
             <h2 className="mx-auto max-w-xl text-3xl font-bold md:text-5xl">
               Nächster Flug? <span className="serif-accent">Teil dir's.</span>
             </h2>
-            <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <Button size="lg" asChild>
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-center">
+              <Button size="lg" className="w-full sm:w-auto" asChild>
                 <Link to="/suche">Fahrten finden <ArrowRight /></Link>
               </Button>
-              <Button size="lg" variant="outline" asChild>
+              <Button size="lg" variant="outline" className="w-full sm:w-auto" asChild>
                 <Link to="/fahrt-erstellen">Fahrt anbieten</Link>
               </Button>
             </div>

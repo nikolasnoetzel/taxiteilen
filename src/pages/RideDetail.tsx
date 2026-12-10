@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle, ArrowLeft, CalendarDays, Clock, Crown, Loader2,
   MapPin, Minus, PhoneCall, Plus, ShieldCheck, Users, UserX,
@@ -28,6 +28,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useRideDetail } from "@/hooks/use-rides";
 import { useRoutes, useRouteTaxiCompanies } from "@/hooks/use-routes";
 import { api } from "@/lib/api";
+import { riderCharge } from "@/lib/pricing";
 import { formatDate, formatDepartureLong, formatEuro, formatPhoneDisplay, formatPhoneHref, formatTime, hoursUntil } from "@/lib/format";
 
 const statusBadge: Record<string, { label: string; cls: string }> = {
@@ -54,6 +55,25 @@ const RideDetail = () => {
   const [persons, setPersons] = useState(1);
   const [busy, setBusy] = useState(false);
   const [disputeReason, setDisputeReason] = useState("");
+
+  // Mobile sticky action bar: it is only shown while the in-page primary
+  // button (join card / pending payment) is out of view, so the CTA never
+  // appears twice. null = not measured yet (bar stays hidden).
+  const [ctaEl, setCtaEl] = useState<HTMLDivElement | null>(null);
+  const [ctaInView, setCtaInView] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!ctaEl || typeof IntersectionObserver === "undefined") {
+      setCtaInView(null);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => setCtaInView(entry.isIntersecting),
+      // Areas covered by the sticky navbar (top) and the bar itself (bottom) don't count as visible.
+      { rootMargin: "-64px 0px -96px 0px" }
+    );
+    observer.observe(ctaEl);
+    return () => observer.disconnect();
+  }, [ctaEl]);
 
   // Checkout redirect feedback
   useEffect(() => {
@@ -106,6 +126,10 @@ const RideDetail = () => {
   const departed = new Date(group.departure_at).getTime() < Date.now();
   const joinable =
     !departed && ["open", "locked"].includes(group.status) && seatsLeft > 0 && !isActiveMember && hoursUntil(group.departure_at) > 1;
+  const isPaid = myPayment?.status === "paid" || myPayment?.status === "transferred";
+  const needsPayment = isActiveMember && !isInitiator && !isPaid && myMembership?.status === "pending_payment";
+  const stickyAction: "login" | "join" | "pay" | null = joinable ? (user ? "join" : "login") : needsPayment ? "pay" : null;
+  const authHref = `/auth?redirect=${encodeURIComponent(`/fahrt/${group.id}`)}`;
 
   const run = async (fn: () => Promise<unknown>, successMsg?: string) => {
     setBusy(true);
@@ -131,20 +155,22 @@ const RideDetail = () => {
       window.location.href = url;
     });
 
-  const card = "rounded-2xl border border-border/70 bg-card p-6 shadow-lift";
+  const card = "rounded-2xl border border-border/70 bg-card p-5 shadow-lift sm:p-6";
 
   return (
     <div className="min-h-screen flex flex-col">
       <Navbar />
 
       <main className="flex-1">
-        <div className="container max-w-5xl py-8 md:py-12">
-          <Link to="/suche" className="mb-6 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors">
+        <div className="container max-w-5xl pt-5 pb-8 sm:py-8 md:py-12">
+          {/* py-3 + negative top margin: 44px tap target, same visual position */}
+          <Link to="/suche" className="-mt-3 mb-1 inline-flex items-center gap-1.5 py-3 text-sm text-muted-foreground hover:text-foreground transition-colors sm:mb-3">
             <ArrowLeft className="h-4 w-4" /> Alle Fahrten
           </Link>
 
           {/* Header */}
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className={`${card} md:p-8`}>
+            <h1 className="sr-only">Fahrt von {from} nach {to}</h1>
             <div className="mb-4 flex flex-wrap items-center gap-2">
               <span className={`rounded-full px-3 py-1 text-xs font-bold ${badge.cls}`}>{badge.label}</span>
               {isInitiator && (
@@ -153,21 +179,22 @@ const RideDetail = () => {
                 </span>
               )}
             </div>
-            <RoutePath from={from} to={to} />
+            <RoutePath from={from} to={to} stacked />
             <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
               <span className="flex items-center gap-1.5">
-                <CalendarDays className="h-4 w-4" /> {formatDate(group.departure_at)}
+                <CalendarDays className="h-4 w-4 shrink-0" /> {formatDate(group.departure_at)}
               </span>
               <span className="flex items-center gap-1.5">
-                <Clock className="h-4 w-4" /> {formatTime(group.departure_at)} Uhr · ~{route.duration_min} Min
+                <Clock className="h-4 w-4 shrink-0" /> {formatTime(group.departure_at)} Uhr · ~{route.duration_min} Min
               </span>
               <span className="flex items-center gap-1.5">
-                <Users className="h-4 w-4" />
+                <Users className="h-4 w-4 shrink-0" />
                 {seatsTaken}/{group.seats_total} Plätze belegt
               </span>
               {group.meeting_point && (
-                <span className="flex items-center gap-1.5">
-                  <MapPin className="h-4 w-4" /> {group.meeting_point}
+                <span className="flex min-w-0 items-start gap-1.5">
+                  <MapPin className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span className="min-w-0 break-words">{group.meeting_point}</span>
                 </span>
               )}
             </div>
@@ -178,7 +205,7 @@ const RideDetail = () => {
             <div className={`${card} mt-5 border-destructive/40 bg-destructive/5`}>
               <div className="flex items-start gap-3">
                 <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
-                <div className="flex-1">
+                <div className="min-w-0 flex-1">
                   <p className="font-semibold">Der Initiator hat abgesagt — die Fahrt braucht dich.</p>
                   <p className="mt-1 text-sm text-muted-foreground">
                     Übernimm die Fahrt: Du bestellst das Taxi, zahlst den Fahrer und
@@ -212,7 +239,7 @@ const RideDetail = () => {
             </div>
           )}
 
-          <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
             {/* Left column */}
             <div className="min-w-0 space-y-5">
               {/* Participants */}
@@ -220,8 +247,8 @@ const RideDetail = () => {
                 <h2 className="mb-4 font-display text-lg font-bold">Mitfahrende</h2>
                 <ul className="space-y-3">
                   {members.map((m) => (
-                    <li key={m.id} className="flex items-center gap-3">
-                      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-secondary font-display text-sm font-bold">
+                    <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:flex-nowrap">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-secondary font-display text-sm font-bold">
                         {(m.profile?.full_name ?? (m.role === "initiator" ? "Initiator:in" : "Mitfahrer:in")).slice(0, 1).toUpperCase()}
                       </span>
                       <div className="flex-1 min-w-0">
@@ -238,9 +265,12 @@ const RideDetail = () => {
                       {m.role === "initiator" && <Crown className="h-4 w-4 text-accent-foreground/60" />}
                       {isInitiator && departed && m.role === "rider" && m.status === "active" &&
                         new Date(group.payout_due_at).getTime() > Date.now() && (
+                        <>
+                        {/* Phones: the action moves to its own line below the name */}
+                        <span aria-hidden="true" className="basis-full sm:hidden" />
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
-                            <Button variant="ghost" size="sm" className="text-destructive">
+                            <Button variant="ghost" size="sm" className="ml-9 h-10 text-destructive sm:ml-0 sm:h-9">
                               <UserX /> Nicht erschienen
                             </Button>
                           </AlertDialogTrigger>
@@ -260,12 +290,13 @@ const RideDetail = () => {
                             </AlertDialogFooter>
                           </AlertDialogContent>
                         </AlertDialog>
+                        </>
                       )}
                     </li>
                   ))}
                   {seatsLeft > 0 && (
                     <li className="flex items-center gap-3 text-muted-foreground">
-                      <span className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-dashed border-border">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-border">
                         <Plus className="h-4 w-4" />
                       </span>
                       <p className="text-sm">
@@ -297,13 +328,20 @@ const RideDetail = () => {
                   </p>
                   <ul className="space-y-3">
                     {taxiCompanies!.map((c) => (
-                      <li key={c.id} className="flex items-center justify-between gap-3 rounded-xl border border-border p-3.5">
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold">{c.name}</p>
+                      <li
+                        key={c.id}
+                        className="flex flex-col gap-3 rounded-xl border border-border p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0 sm:flex-1">
+                          <p className="break-words text-sm font-semibold">{c.name}</p>
                           {c.description && <p className="line-clamp-2 text-xs text-muted-foreground">{c.description}</p>}
                         </div>
-                        <Button variant="outline" size="sm" asChild>
-                          <a href={formatPhoneHref(c.phone)}>
+                        {/* Phones: full-width 44px call button; from sm the compact pill as before */}
+                        <Button variant="outline" className="w-full sm:h-9 sm:w-auto sm:px-4 sm:text-[13px] sm:leading-normal" asChild>
+                          <a
+                            href={formatPhoneHref(c.phone)}
+                            aria-label={`${c.name} anrufen: ${formatPhoneDisplay(c.phone)}`}
+                          >
                             <PhoneCall /> {formatPhoneDisplay(c.phone)}
                           </a>
                         </Button>
@@ -320,7 +358,7 @@ const RideDetail = () => {
             </div>
 
             {/* Right column: join / my status */}
-            <div className="space-y-5">
+            <div className="min-w-0 space-y-5">
               {joinable && (
                 <div className={`${card} lg:sticky lg:top-20`}>
                   <h2 className="mb-4 font-display text-lg font-bold">Mitfahren</h2>
@@ -332,16 +370,18 @@ const RideDetail = () => {
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
-                        className="flex h-9 w-9 items-center justify-center rounded-full border border-border hover:border-foreground transition-colors disabled:opacity-40"
+                        aria-label="Eine Person weniger"
+                        className="flex h-11 w-11 items-center justify-center rounded-full border border-border hover:border-foreground transition-colors disabled:opacity-40 sm:h-9 sm:w-9"
                         onClick={() => setPersons(Math.max(1, persons - 1))}
                         disabled={persons <= 1}
                       >
                         <Minus className="h-3.5 w-3.5" />
                       </button>
-                      <span className="w-6 text-center font-display text-lg font-bold">{persons}</span>
+                      <span className="w-6 text-center font-display text-lg font-bold" aria-live="polite">{persons}</span>
                       <button
                         type="button"
-                        className="flex h-9 w-9 items-center justify-center rounded-full border border-border hover:border-foreground transition-colors disabled:opacity-40"
+                        aria-label="Eine Person mehr"
+                        className="flex h-11 w-11 items-center justify-center rounded-full border border-border hover:border-foreground transition-colors disabled:opacity-40 sm:h-9 sm:w-9"
                         onClick={() => setPersons(Math.min(seatsLeft, persons + 1))}
                         disabled={persons >= seatsLeft}
                       >
@@ -350,16 +390,22 @@ const RideDetail = () => {
                     </div>
                   </div>
                   <PriceBreakdown seatPriceCents={group.seat_price_cents} numPersons={persons} />
-                  <Button size="lg" className="mt-5 w-full" onClick={join} disabled={busy || !user}>
-                    {busy ? <Loader2 className="animate-spin" /> : null}
-                    Platz sichern & bezahlen
-                  </Button>
+                  {/* Only the button itself is observed: the sticky bar shows as soon as it is off screen */}
+                  <div ref={setCtaEl} className="mt-5">
+                    {user ? (
+                      <Button size="lg" className="w-full" onClick={join} disabled={busy}>
+                        {busy ? <Loader2 className="animate-spin" /> : null}
+                        Platz sichern & bezahlen
+                      </Button>
+                    ) : (
+                      <Button size="lg" className="w-full" asChild>
+                        <Link to={authHref}>Anmelden & mitfahren</Link>
+                      </Button>
+                    )}
+                  </div>
                   {!user && (
                     <p className="mt-2 text-center text-xs text-muted-foreground">
-                      <Link to={`/auth?redirect=${encodeURIComponent(`/fahrt/${group.id}`)}`} className="font-semibold underline underline-offset-2">
-                        Anmelden
-                      </Link>{" "}
-                      um mitzufahren
+                      Kostenlos registrieren oder anmelden — danach geht's hier direkt weiter zur Zahlung.
                     </p>
                   )}
                   <div className="mt-4">
@@ -394,7 +440,7 @@ const RideDetail = () => {
                       <ShieldCheck className="h-4 w-4" /> Bezahlt — {formatEuro(myPayment.amount_cents)}
                     </p>
                   ) : myMembership?.status === "pending_payment" ? (
-                    <div className="space-y-3">
+                    <div ref={setCtaEl} className="space-y-3">
                       <p className="text-sm text-muted-foreground">Deine Zahlung steht noch aus.</p>
                       <Button className="w-full" onClick={join} disabled={busy}>Jetzt bezahlen</Button>
                     </div>
@@ -516,6 +562,7 @@ const RideDetail = () => {
                         <DialogTitle>Problem melden</DialogTitle>
                       </DialogHeader>
                       <Textarea
+                        className="text-base md:text-sm"
                         placeholder="Was ist passiert?"
                         value={disputeReason}
                         onChange={(e) => setDisputeReason(e.target.value)}
@@ -537,6 +584,62 @@ const RideDetail = () => {
       </main>
 
       <Footer />
+
+      {stickyAction && (
+        <>
+          {/* Keeps the end of the page clear of the fixed bar on phones */}
+          <div aria-hidden="true" className="h-[calc(4.5rem+max(1rem,env(safe-area-inset-bottom)))] lg:hidden" />
+          <AnimatePresence>
+            {ctaInView === false && (
+              <motion.div
+                key="sticky-cta"
+                initial={{ y: "100%" }}
+                animate={{ y: 0 }}
+                exit={{ y: "100%" }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="glass fixed inset-x-0 bottom-0 z-40 border-t border-border/60 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_-16px_hsl(24_10%_9%/0.18)] lg:hidden"
+              >
+                <div className="container flex items-center gap-3">
+                  {stickyAction === "pay" ? (
+                    <>
+                      <p className="min-w-0 flex-1 text-sm font-semibold leading-tight">Zahlung ausstehend</p>
+                      <Button className="h-12 shrink-0 px-5 text-[15px]" onClick={join} disabled={busy}>
+                        {busy ? <Loader2 className="animate-spin" /> : null}
+                        Jetzt bezahlen
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <div className="shrink-0">
+                        <p className="font-display text-xl font-bold leading-tight tracking-tight">
+                          {formatEuro(riderCharge(group.seat_price_cents, stickyAction === "join" ? persons : 1).amount_cents)}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {stickyAction === "join"
+                            ? `für ${persons} ${persons === 1 ? "Person" : "Personen"}`
+                            : "pro Person"}
+                        </p>
+                      </div>
+                      {stickyAction === "join" ? (
+                        <Button className="h-12 min-w-0 flex-1 px-4 text-[15px]" onClick={join} disabled={busy}>
+                          {busy ? <Loader2 className="animate-spin" /> : null}
+                          <span>
+                            Platz sichern<span className="hidden min-[375px]:inline"> &amp; bezahlen</span>
+                          </span>
+                        </Button>
+                      ) : (
+                        <Button className="h-12 min-w-0 flex-1 px-4 text-[15px]" asChild>
+                          <Link to={authHref}>Anmelden & mitfahren</Link>
+                        </Button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </>
+      )}
     </div>
   );
 };

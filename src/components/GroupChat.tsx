@@ -16,12 +16,16 @@ const GroupChat = ({ rideGroupId, routeName }: GroupChatProps) => {
   const sendMessage = useSendMessage(rideGroupId);
   const [input, setInput] = useState("");
   const [isOpen, setIsOpen] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
-  // Auto-scroll on new messages
+  // Auto-scroll on new messages. Scroll only the message list itself —
+  // scrollIntoView would also yank the whole page on phones whenever a
+  // message arrives while you are reading something else.
   useEffect(() => {
-    if (isOpen && messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: "smooth" });
+    const list = listRef.current;
+    if (isOpen && list) {
+      list.scrollTo({ top: list.scrollHeight, behavior: "smooth" });
     }
   }, [messages, isOpen]);
 
@@ -65,10 +69,12 @@ const GroupChat = ({ rideGroupId, routeName }: GroupChatProps) => {
   };
 
   return (
-    <div className="rounded-xl border border-border bg-card overflow-hidden">
+    <div ref={rootRef} className="rounded-xl border border-border bg-card overflow-hidden">
       {/* Header - always visible */}
       <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
+        aria-expanded={isOpen}
         className="flex w-full items-center justify-between p-4 text-left transition-colors hover:bg-muted/50"
       >
         <div className="flex items-center gap-2.5">
@@ -98,9 +104,19 @@ const GroupChat = ({ rideGroupId, routeName }: GroupChatProps) => {
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.2 }}
+            onAnimationComplete={(definition) => {
+              // After opening, bring the input into view (minimal scroll) —
+              // on a phone the expanded chat otherwise ends below the fold.
+              if ((definition as { height?: unknown }).height === "auto") {
+                rootRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+              }
+            }}
           >
             {/* Messages */}
-            <div className="max-h-72 overflow-y-auto border-t border-border px-4 py-3 space-y-3">
+            <div
+              ref={listRef}
+              className="max-h-[min(20rem,50vh)] overflow-y-auto overscroll-y-contain border-t border-border px-4 py-3 space-y-3 sm:max-h-72"
+            >
               {isLoading ? (
                 <p className="py-6 text-center text-sm text-muted-foreground">Nachrichten werden geladen…</p>
               ) : messages.length === 0 ? (
@@ -118,7 +134,7 @@ const GroupChat = ({ rideGroupId, routeName }: GroupChatProps) => {
                       key={msg.id}
                       className={`flex ${isOwn ? "justify-end" : "justify-start"}`}
                     >
-                      <div className={`max-w-[80%] ${isOwn ? "order-1" : ""}`}>
+                      <div className={`min-w-0 max-w-[80%] ${isOwn ? "order-1" : ""}`}>
                         {!isOwn && (
                           <div className="mb-0.5 flex items-center gap-1.5">
                             <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent text-[10px] font-bold text-accent-foreground">
@@ -130,7 +146,7 @@ const GroupChat = ({ rideGroupId, routeName }: GroupChatProps) => {
                           </div>
                         )}
                         <div
-                          className={`rounded-2xl px-3.5 py-2 text-sm ${
+                          className={`break-words rounded-2xl px-3.5 py-2 text-sm ${
                             isOwn
                               ? "bg-primary text-primary-foreground rounded-br-md"
                               : "bg-muted text-foreground rounded-bl-md"
@@ -146,7 +162,6 @@ const GroupChat = ({ rideGroupId, routeName }: GroupChatProps) => {
                   );
                 })
               )}
-              <div ref={messagesEndRef} />
             </div>
 
             {/* Input */}
@@ -158,12 +173,17 @@ const GroupChat = ({ rideGroupId, routeName }: GroupChatProps) => {
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={handleKeyDown}
                   placeholder="Nachricht schreiben…"
-                  className="flex-1 rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  aria-label="Nachricht an die Gruppe"
+                  autoComplete="off"
+                  enterKeyHint="send"
+                  className="h-11 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2 text-base text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring sm:h-auto md:text-sm"
                 />
                 <button
+                  type="button"
                   onClick={handleSend}
                   disabled={!input.trim() || sendMessage.isPending}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-all hover:brightness-110 disabled:opacity-40"
+                  aria-label="Nachricht senden"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-all hover:brightness-110 disabled:opacity-40 sm:h-9 sm:w-9"
                 >
                   <Send className="h-4 w-4" />
                 </button>
@@ -174,7 +194,7 @@ const GroupChat = ({ rideGroupId, routeName }: GroupChatProps) => {
                 href={whatsappLink}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mt-2 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                className="mt-1 flex items-center justify-center gap-1.5 rounded-lg py-3 text-xs text-muted-foreground transition-colors hover:text-foreground sm:mt-2 sm:py-1.5"
               >
                 <ExternalLink className="h-3 w-3" />
                 Optional: WhatsApp-Gruppe erstellen

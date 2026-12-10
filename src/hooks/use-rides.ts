@@ -8,8 +8,41 @@ import type {
   MembershipRow,
   PaymentRow,
   RideDirection,
+  RideFlightRow,
   RideGroupRow,
 } from "@/integrations/supabase/types";
+
+/**
+ * Membership columns clients may read. The flight_* columns are private to
+ * the group (column grants, migration 20261210130000_flight_privacy) — they
+ * come from the get_ride_flights RPC. Never select("*") on memberships:
+ * PostgREST would need the revoked columns and the request fails.
+ */
+const MEMBERSHIP_COLUMNS =
+  "id, ride_group_id, user_id, role, num_persons, status, pending_expires_at, joined_at, cancelled_at" as const;
+
+type FlightColumn =
+  | "flight_number"
+  | "flight_scheduled_at"
+  | "flight_estimated_at"
+  | "flight_status"
+  | "flight_checked_at";
+
+/** A membership as clients can read it from the table (no flight data). */
+export type MembershipPublicRow = Omit<MembershipRow, FlightColumn>;
+
+/** Fills the flight fields from get_ride_flights (null where the viewer may not see them). */
+function withFlight(m: MembershipPublicRow, flights: Map<string, RideFlightRow>): MembershipRow {
+  const f = flights.get(m.id);
+  return {
+    ...m,
+    flight_number: f?.flight_number ?? null,
+    flight_scheduled_at: f?.flight_scheduled_at ?? null,
+    flight_estimated_at: f?.flight_estimated_at ?? null,
+    flight_status: f?.flight_status ?? null,
+    flight_checked_at: f?.flight_checked_at ?? null,
+  };
+}
 
 export interface RideSearchParams {
   routeId?: string;
@@ -99,38 +132,47 @@ export function useRideDetail(groupId: string | undefined) {
 
       const { data: members } = await supabase
         .from("memberships")
-        .select("*")
+        .select(MEMBERSHIP_COLUMNS)
         .eq("ride_group_id", groupId!)
         .in("status", ["active", "pending_payment"])
         .order("joined_at");
 
       // Profile names are visible to co-members via RLS; fall back gracefully.
+      // Flight data: co-members' flights only for active members (incl. the
+      // initiator), otherwise just the viewer's own; nothing for visitors.
       const userIds = (members ?? []).map((m) => m.user_id);
-      const { data: profiles } = userIds.length
-        ? await supabase.from("profiles").select("user_id, full_name").in("user_id", userIds)
-        : { data: [] };
+      const [{ data: profiles }, { data: flightRows }] = await Promise.all([
+        userIds.length
+          ? supabase.from("profiles").select("user_id, full_name").in("user_id", userIds)
+          : Promise.resolve({ data: [] as { user_id: string; full_name: string | null }[] }),
+        user
+          ? supabase.rpc("get_ride_flights", { p_group: groupId! })
+          : Promise.resolve({ data: [] as RideFlightRow[] }),
+      ]);
       const nameMap = new Map((profiles ?? []).map((p) => [p.user_id, p.full_name]));
+      const flights = new Map((flightRows ?? []).map((f) => [f.membership_id, f]));
 
       const enriched: RideMember[] = (members ?? []).map((m) => ({
-        ...m,
+        ...withFlight(m, flights),
         profile: { full_name: nameMap.get(m.user_id) ?? null },
       }));
 
       let myMembership: MembershipRow | null = null;
       let myPayment: PaymentRow | null = null;
       if (user) {
-        myMembership = (members ?? []).find((m) => m.user_id === user.id) ?? null;
+        const live = (members ?? []).find((m) => m.user_id === user.id);
+        myMembership = live ? withFlight(live, flights) : null;
         if (!myMembership) {
           // May exist with a cancelled/no_show status (not in the list above)
           const { data: mine } = await supabase
             .from("memberships")
-            .select("*")
+            .select(MEMBERSHIP_COLUMNS)
             .eq("ride_group_id", groupId!)
             .eq("user_id", user.id)
             .order("joined_at", { ascending: false })
             .limit(1)
             .maybeSingle();
-          myMembership = mine ?? null;
+          myMembership = mine ? withFlight(mine, flights) : null;
         }
         if (myMembership) {
           const { data: payment } = await supabase
@@ -186,7 +228,7 @@ export function useRideDetail(groupId: string | undefined) {
 }
 
 export interface MyRide {
-  membership: MembershipRow;
+  membership: MembershipPublicRow;
   group: RideGroupRow;
   payment: PaymentRow | null;
 }
@@ -199,14 +241,14 @@ export function useMyRides() {
     queryFn: async (): Promise<MyRide[]> => {
       const { data: memberships, error } = await supabase
         .from("memberships")
-        .select("*, ride_groups(*), payments(*)")
+        .select(`${MEMBERSHIP_COLUMNS}, ride_groups(*), payments(*)`)
         .eq("user_id", user!.id)
         .order("joined_at", { ascending: false })
         .limit(50);
       if (error) throw error;
       return (memberships ?? [])
         .map((m) => {
-          const { ride_groups, payments, ...membership } = m as unknown as MembershipRow & {
+          const { ride_groups, payments, ...membership } = m as unknown as MembershipPublicRow & {
             ride_groups: RideGroupRow;
             payments: PaymentRow | PaymentRow[] | null;
           };

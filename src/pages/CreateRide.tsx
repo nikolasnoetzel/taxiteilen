@@ -4,7 +4,7 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { CreditCard, Info, Loader2, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
 import Navbar from "@/components/Navbar";
@@ -18,7 +18,45 @@ import { directionalRoutes, parseDirectionalKey } from "@/lib/directions";
 import type { RideDirection } from "@/integrations/supabase/types";
 import { api, rememberOnboardingReturn } from "@/lib/api";
 import { seatPriceCents, formatEuro } from "@/lib/pricing";
-import { berlinToIso } from "@/lib/format";
+import { berlinToIso, formatDepartureShort } from "@/lib/format";
+
+/**
+ * −/+ stepper. Lives at module level so React keeps the buttons mounted
+ * between renders (a component defined inside the page would be re-created on
+ * every state change and drop keyboard/VoiceOver focus after each tap).
+ * 44px round buttons on phones, the original 36px from md up.
+ */
+const Stepper = ({
+  label, value, setValue, min, max,
+}: { label: string; value: number; setValue: (n: number) => void; min: number; max: number }) => {
+  const btn =
+    "flex h-11 w-11 items-center justify-center rounded-full border border-border transition-colors hover:border-foreground max-md:active:bg-foreground/[0.05] disabled:opacity-40 md:h-9 md:w-9";
+  return (
+    <div className="flex shrink-0 items-center gap-2 md:gap-3" role="group" aria-label={label}>
+      <button
+        type="button"
+        className={btn}
+        onClick={() => setValue(Math.max(min, value - 1))}
+        disabled={value <= min}
+        aria-label={`${label}: weniger`}
+      >
+        <Minus className="h-4 w-4 md:h-3.5 md:w-3.5" />
+      </button>
+      <span className="w-8 text-center font-display text-lg font-bold" aria-live="polite">
+        {value}
+      </span>
+      <button
+        type="button"
+        className={btn}
+        onClick={() => setValue(Math.min(max, value + 1))}
+        disabled={value >= max}
+        aria-label={`${label}: mehr`}
+      >
+        <Plus className="h-4 w-4 md:h-3.5 md:w-3.5" />
+      </button>
+    </div>
+  );
+};
 
 const CreateRide = () => {
   const navigate = useNavigate();
@@ -66,8 +104,10 @@ const CreateRide = () => {
     setHubId(id);
     if (routes?.find((r) => r.id === routeId)?.hub.id !== id) setRouteId("");
   };
-  const chipCls = (active: boolean) =>
-    `rounded-full border px-3.5 py-1.5 text-sm font-semibold transition-all ${
+  // Phones: 2–3 column grid of 52px tiles (city + code), so all 13 airports
+  // fit on about one screen. From md up: the original inline chips.
+  const hubCls = (active: boolean) =>
+    `flex min-h-[3.25rem] min-w-0 flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition-all md:inline-block md:min-h-0 md:rounded-full md:px-3.5 md:py-1.5 md:text-sm md:font-semibold ${
       active ? "border-foreground bg-foreground text-background" : "border-border hover:border-foreground/40"
     }`;
 
@@ -109,39 +149,36 @@ const CreateRide = () => {
     }
   };
 
-  const labelCls = "text-sm font-semibold";
-  const cardCls = "rounded-2xl border border-border/70 bg-card p-6 shadow-lift space-y-5";
+  const showSignIn = !authLoading && !user;
+  const showConnectGate = Boolean(user && !connectLoading && !connect?.onboarded);
+  // Phones: once a route is picked the publish button moves into a bar fixed
+  // to the bottom of the screen (the in-page button is then hidden below md).
+  const showMobileBar = Boolean(selected) && !showSignIn && !showConnectGate;
+  const publishDisabled = submitting || !selected || !date;
 
-  const Stepper = ({
-    value, setValue, min, max,
-  }: { value: number; setValue: (n: number) => void; min: number; max: number }) => (
-    <div className="flex items-center gap-3">
-      <button
-        type="button"
-        className="flex h-9 w-9 items-center justify-center rounded-full border border-border hover:border-foreground transition-colors disabled:opacity-40"
-        onClick={() => setValue(Math.max(min, value - 1))}
-        disabled={value <= min}
-      >
-        <Minus className="h-3.5 w-3.5" />
-      </button>
-      <span className="w-8 text-center font-display text-lg font-bold">{value}</span>
-      <button
-        type="button"
-        className="flex h-9 w-9 items-center justify-center rounded-full border border-border hover:border-foreground transition-colors disabled:opacity-40"
-        onClick={() => setValue(Math.min(max, value + 1))}
-        disabled={value >= max}
-      >
-        <Plus className="h-3.5 w-3.5" />
-      </button>
-    </div>
-  );
+  // Summary line in the mobile bar — display only, the submit still uses berlinToIso as before.
+  const whenLabel = (() => {
+    if (!date) return "Bitte noch Datum wählen";
+    if (!time) return "Bitte noch Uhrzeit wählen";
+    try {
+      return formatDepartureShort(berlinToIso(date, time));
+    } catch {
+      return "";
+    }
+  })();
+
+  const labelCls = "text-sm font-semibold";
+  const cardCls = "rounded-2xl border border-border/70 bg-card p-5 shadow-lift space-y-5 md:p-6";
+  // iOS Safari: native date/time fields otherwise ignore our height/width and centre their value.
+  const dateTimeCls =
+    "min-w-0 max-md:appearance-none max-md:[&::-webkit-date-and-time-value]:text-left";
 
   return (
     <div className="min-h-screen flex flex-col">
       <Navbar />
 
       <main className="flex-1">
-        <div className="container max-w-2xl py-10 md:py-14">
+        <div className="container max-w-2xl py-8 md:py-14">
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
             <h1 className="text-3xl font-bold md:text-4xl">Fahrt anbieten</h1>
             <p className="mt-2 text-muted-foreground">
@@ -150,12 +187,12 @@ const CreateRide = () => {
             </p>
           </motion.div>
 
-          {!authLoading && !user ? (
+          {showSignIn ? (
             <div className={`${cardCls} mt-8 text-center`}>
               <p className="text-sm text-muted-foreground">
                 Melde dich an, um eine Fahrt anzubieten.
               </p>
-              <Button asChild>
+              <Button asChild className="w-full sm:w-auto">
                 <Link to={`/auth?redirect=${encodeURIComponent("/fahrt-erstellen")}`}>Anmelden</Link>
               </Button>
             </div>
@@ -164,7 +201,11 @@ const CreateRide = () => {
               {/* Strecke */}
               <div className={cardCls}>
                 <p className={labelCls}>Strecke</p>
-                <div className="inline-flex rounded-full border border-border p-1" role="radiogroup" aria-label="Richtung">
+                <div
+                  className="flex w-full rounded-full border border-border p-1 md:inline-flex md:w-auto"
+                  role="radiogroup"
+                  aria-label="Richtung"
+                >
                   {([
                     ["from_hub", "Vom Flughafen"],
                     ["to_hub", "Zum Flughafen"],
@@ -175,7 +216,7 @@ const CreateRide = () => {
                       role="radio"
                       aria-checked={direction === d}
                       onClick={() => setDirection(d)}
-                      className={`rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${
+                      className={`h-11 min-w-0 flex-1 rounded-full px-1.5 text-sm font-semibold transition-colors md:h-auto md:flex-none md:px-4 md:py-1.5 ${
                         direction === d ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
@@ -185,16 +226,25 @@ const CreateRide = () => {
                 </div>
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Flughafen</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
+                  <div className="mt-2 grid grid-cols-2 gap-2 min-[375px]:grid-cols-3 md:flex md:flex-wrap">
                     {hubs.map((h) => (
                       <button
                         key={h.id}
                         type="button"
                         title={h.name}
+                        aria-pressed={h.id === activeHubId}
                         onClick={() => pickHub(h.id)}
-                        className={chipCls(h.id === activeHubId)}
+                        className={hubCls(h.id === activeHubId)}
                       >
-                        {h.city_name} <span className="font-normal opacity-60">· {h.code}</span>
+                        {/* Phones: tile */}
+                        <span className="w-full break-words text-sm font-semibold leading-tight md:hidden">
+                          {h.city_name}
+                        </span>
+                        <span className="mt-0.5 text-xs opacity-60 md:hidden">{h.code}</span>
+                        {/* md+: chip, exactly as before */}
+                        <span className="hidden md:inline">
+                          {h.city_name} <span className="font-normal opacity-60">· {h.code}</span>
+                        </span>
                       </button>
                     ))}
                   </div>
@@ -204,19 +254,20 @@ const CreateRide = () => {
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       {direction === "from_hub" ? "Wohin?" : "Von wo?"}
                     </p>
-                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {hubRoutes.map((r) => (
                         <button
                           key={r.id}
                           type="button"
+                          aria-pressed={r.id === routeId}
                           onClick={() => setRouteId(r.id)}
-                          className={`rounded-xl border p-3.5 text-left transition-all ${
+                          className={`min-w-0 rounded-xl border p-3.5 text-left transition-all ${
                             r.id === routeId
                               ? "border-foreground bg-foreground/[0.03] ring-1 ring-foreground"
                               : "border-border hover:border-foreground/40"
                           }`}
                         >
-                          <p className="text-sm font-semibold">{r.city.name}</p>
+                          <p className="break-words text-sm font-semibold">{r.city.name}</p>
                           <p className="mt-1 text-xs text-muted-foreground">
                             Festpreis {formatEuro(r.fixed_price_cents)} · ~{r.duration_min} Min
                           </p>
@@ -227,48 +278,64 @@ const CreateRide = () => {
                 )}
                 {selected && (
                   <div className="rounded-xl bg-secondary/60 p-3.5">
-                    <RoutePath from={selected.from} to={selected.to} compact className="[&_span]:!text-sm" />
+                    <RoutePath from={selected.from} to={selected.to} compact stacked className="[&_span]:!text-sm" />
                   </div>
                 )}
               </div>
 
               {/* Zeit & Plätze */}
               <div className={cardCls}>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <p className={labelCls}>Datum</p>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="min-w-0 space-y-1.5">
+                    <label htmlFor="ride-date" className={`block ${labelCls}`}>Datum</label>
                     <Input
+                      id="ride-date"
                       type="date"
+                      className={dateTimeCls}
                       value={date}
                       min={new Date().toISOString().split("T")[0]}
                       onChange={(e) => setDate(e.target.value)}
                     />
                   </div>
-                  <div className="space-y-1.5">
-                    <p className={labelCls}>Abfahrt</p>
-                    <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+                  <div className="min-w-0 space-y-1.5">
+                    <label htmlFor="ride-time" className={`block ${labelCls}`}>Abfahrt</label>
+                    <Input
+                      id="ride-time"
+                      type="time"
+                      className={dateTimeCls}
+                      value={time}
+                      onChange={(e) => setTime(e.target.value)}
+                    />
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div>
+                <div className="flex items-center justify-between gap-3 md:gap-4">
+                  <div className="min-w-0">
                     <p className={labelCls}>Plätze im Taxi</p>
                     <p className="text-xs text-muted-foreground">Inklusive dir (Standard-Taxi: 4)</p>
                   </div>
-                  <Stepper value={seats} setValue={(n) => { setSeats(n); setPersons(Math.min(persons, n - 1)); }} min={2} max={8} />
+                  <Stepper
+                    label="Plätze im Taxi"
+                    value={seats}
+                    setValue={(n) => { setSeats(n); setPersons(Math.min(persons, n - 1)); }}
+                    min={2}
+                    max={8}
+                  />
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div>
+                <div className="flex items-center justify-between gap-3 md:gap-4">
+                  <div className="min-w-0">
                     <p className={labelCls}>Davon reist du mit</p>
                     <p className="text-xs text-muted-foreground">Du + Begleitung</p>
                   </div>
-                  <Stepper value={persons} setValue={setPersons} min={1} max={seats - 1} />
+                  <Stepper label="Davon reist du mit" value={persons} setValue={setPersons} min={1} max={seats - 1} />
                 </div>
                 <div className="space-y-1.5">
-                  <p className={labelCls}>Treffpunkt (optional)</p>
+                  <label htmlFor="ride-meeting-point" className={`block ${labelCls}`}>Treffpunkt (optional)</label>
                   <Input
+                    id="ride-meeting-point"
                     placeholder="z. B. Hauptbahnhof, Ausgang Kiellinie"
                     value={meetingPoint}
                     maxLength={200}
+                    enterKeyHint="done"
                     onChange={(e) => setMeetingPoint(e.target.value)}
                   />
                 </div>
@@ -279,21 +346,23 @@ const CreateRide = () => {
                 <div className={cardCls}>
                   <p className={labelCls}>So teilt sich der Preis</p>
                   <div className="space-y-2 text-sm">
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>Festpreis {selected.from} → {selected.to}</span>
-                      <span>{formatEuro(selected.route.fixed_price_cents)}</span>
+                    <div className="flex justify-between gap-3 text-muted-foreground">
+                      <span className="min-w-0 break-words">Festpreis {selected.from} → {selected.to}</span>
+                      <span className="shrink-0 text-right">{formatEuro(selected.route.fixed_price_cents)}</span>
                     </div>
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>Anteil pro Platz ({seats} Plätze)</span>
-                      <span>{formatEuro(seatPrice)}</span>
+                    <div className="flex justify-between gap-3 text-muted-foreground">
+                      <span className="min-w-0">Anteil pro Platz ({seats} Plätze)</span>
+                      <span className="shrink-0 text-right">{formatEuro(seatPrice)}</span>
                     </div>
-                    <div className="flex justify-between border-t border-border pt-2 font-semibold">
-                      <span>Du erhältst pro Mitfahrer-Platz</span>
-                      <span className="text-success">{formatEuro(seatPrice)}</span>
+                    <div className="flex justify-between gap-3 border-t border-border pt-2 font-semibold">
+                      <span className="min-w-0">Du erhältst pro Mitfahrer-Platz</span>
+                      <span className="shrink-0 text-right text-success">{formatEuro(seatPrice)}</span>
                     </div>
-                    <div className="flex justify-between font-display font-bold">
-                      <span>Voll besetzt zahlst du effektiv</span>
-                      <span>{formatEuro(selected.route.fixed_price_cents - seatPrice * (seats - persons))}</span>
+                    <div className="flex justify-between gap-3 font-display font-bold">
+                      <span className="min-w-0">Voll besetzt zahlst du effektiv</span>
+                      <span className="shrink-0 text-right">
+                        {formatEuro(selected.route.fixed_price_cents - seatPrice * (seats - persons))}
+                      </span>
                     </div>
                   </div>
                   <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
@@ -306,24 +375,29 @@ const CreateRide = () => {
               )}
 
               {/* Connect gate + submit */}
-              {user && !connectLoading && !connect?.onboarded ? (
+              {showConnectGate ? (
                 <div className={`${cardCls} border-accent bg-accent/10`}>
                   <div className="flex items-start gap-3">
                     <CreditCard className="mt-0.5 h-5 w-5 shrink-0" />
-                    <div className="flex-1">
+                    <div className="min-w-0 flex-1">
                       <p className="font-semibold">Zahlungsempfang einrichten</p>
                       <p className="mt-1 text-sm text-muted-foreground">
                         Damit wir dir die Anteile deiner Mitfahrer auszahlen können,
                         verbinde einmalig dein Bankkonto (über Stripe, dauert ~2 Minuten).
                       </p>
-                      <Button className="mt-4" onClick={startOnboarding}>
+                      <Button className="mt-4 w-full sm:w-auto" onClick={startOnboarding}>
                         Jetzt einrichten
                       </Button>
                     </div>
                   </div>
                 </div>
               ) : (
-                <Button size="lg" className="w-full" onClick={submit} disabled={submitting || !selected || !date}>
+                <Button
+                  size="lg"
+                  className={`w-full ${showMobileBar ? "hidden md:inline-flex" : ""}`}
+                  onClick={submit}
+                  disabled={publishDisabled}
+                >
                   {submitting ? <Loader2 className="animate-spin" /> : null}
                   Fahrt veröffentlichen
                 </Button>
@@ -334,6 +408,44 @@ const CreateRide = () => {
       </main>
 
       <Footer />
+
+      {showMobileBar && (
+        /* Keeps the end of the page (footer) clear of the fixed bar on phones */
+        <div aria-hidden="true" className="h-[calc(3.75rem+max(1rem,env(safe-area-inset-bottom)))] md:hidden" />
+      )}
+      <AnimatePresence>
+        {showMobileBar && selected && (
+          <motion.div
+            key="publish-bar"
+            initial={{ y: "100%" }}
+            animate={{ y: 0 }}
+            exit={{ y: "100%" }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="glass fixed inset-x-0 bottom-0 z-30 border-t border-border/60 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_-16px_hsl(24_10%_9%/0.18)] md:hidden"
+          >
+            <div className="container flex items-center gap-3">
+              {/* Ride summary next to the button from 375px up; on a 320px screen the button takes the full width */}
+              <div className="hidden min-w-0 flex-1 min-[375px]:block">
+                <p className="truncate text-sm font-semibold leading-tight">
+                  {selected.from} → {selected.to}
+                </p>
+                <p className={`mt-0.5 truncate text-xs ${date && time ? "text-muted-foreground" : "font-semibold text-foreground"}`}>
+                  {whenLabel}
+                </p>
+              </div>
+              <Button
+                className="h-12 min-w-0 flex-1 px-5 text-[15px] min-[375px]:flex-none min-[375px]:shrink-0"
+                onClick={submit}
+                disabled={publishDisabled}
+              >
+                {submitting ? <Loader2 className="animate-spin" /> : null}
+                <span className="min-[375px]:hidden">Fahrt veröffentlichen</span>
+                <span className="hidden min-[375px]:inline">Veröffentlichen</span>
+              </Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

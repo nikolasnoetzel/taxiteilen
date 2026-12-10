@@ -63,10 +63,10 @@ const DisputeCard = ({ item, onDone }: { item: AdminDispute; onDone: () => void 
     .reduce((sum, p) => sum + p.amount_cents, 0);
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
+    <Card className="min-w-0">
+      <CardHeader className="p-5 pb-3 sm:p-6 sm:pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="font-display text-lg">{item.routeName}</CardTitle>
+          <CardTitle className="min-w-0 break-words font-display text-lg leading-snug sm:leading-none">{item.routeName}</CardTitle>
           <span className="text-xs text-muted-foreground">
             gemeldet am {formatDepartureLong(item.dispute.created_at)}
           </span>
@@ -77,14 +77,14 @@ const DisputeCard = ({ item, onDone }: { item: AdminDispute; onDone: () => void 
           </p>
         )}
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-4 p-5 pt-0 sm:p-6 sm:pt-0">
         <div className="rounded-lg bg-muted/60 p-3 text-sm">
-          <p className="mb-1 font-medium text-foreground">
+          <p className="mb-1 font-medium text-foreground [overflow-wrap:anywhere]">
             {item.reporter?.name ?? "Unbekannt"}
             {item.reporter?.is_initiator ? " (Initiator)" : " (Mitfahrer)"}
             {item.reporter?.email ? ` · ${item.reporter.email}` : ""}
           </p>
-          <p className="text-muted-foreground">„{item.dispute.reason}"</p>
+          <p className="break-words text-muted-foreground">„{item.dispute.reason}"</p>
         </div>
 
         <p className="text-sm text-muted-foreground">
@@ -93,12 +93,14 @@ const DisputeCard = ({ item, onDone }: { item: AdminDispute; onDone: () => void 
           aus {item.payments.filter((p) => ["paid", "retained"].includes(p.status)).length} Zahlung(en)
         </p>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Phones: one full-width 44px button per decision; sm+: the original inline row */}
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           {RESOLUTIONS.map(({ key, label, icon: Icon, hint }) => (
             <Button
               key={key}
               variant={key === "resolved_payout" ? "default" : "outline"}
               size="sm"
+              className="h-11 w-full sm:w-auto md:h-9"
               disabled={busy !== null}
               onClick={() => resolve(key)}
               title={hint}
@@ -107,7 +109,7 @@ const DisputeCard = ({ item, onDone }: { item: AdminDispute; onDone: () => void 
               {busy === key ? "Wird ausgeführt…" : label}
             </Button>
           ))}
-          <label className="ml-1 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+          <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-muted-foreground sm:ml-1 sm:min-h-0 sm:gap-2 sm:text-xs">
             <Checkbox
               checked={strikeInitiator}
               onCheckedChange={(v) => setStrikeInitiator(v === true)}
@@ -143,9 +145,9 @@ const Admin = () => {
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <Navbar />
-      <main className="container flex-1 px-4 py-10">
+      <main className="container flex-1 py-8 md:px-4 md:py-10">
         <div className="mb-6 flex items-center gap-3">
-          <AlertTriangle className="h-6 w-6 text-accent" />
+          <AlertTriangle className="h-6 w-6 shrink-0 text-accent" />
           <div>
             <h1 className="font-display text-2xl font-bold">Offene Fälle</h1>
             <p className="text-sm text-muted-foreground">
@@ -167,7 +169,7 @@ const Admin = () => {
             <p className="text-sm text-muted-foreground">Alle Auszahlungen laufen automatisch.</p>
           </div>
         ) : (
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {disputes.map((item) => (
               <DisputeCard key={item.dispute.id} item={item} onDone={refresh} />
             ))}

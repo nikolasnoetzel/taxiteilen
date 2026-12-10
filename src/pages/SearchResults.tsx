@@ -1,6 +1,7 @@
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { CalendarX2, Loader2, Plus } from "lucide-react";
+import { CalendarX2, Loader2, Plus, Search } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { SearchBar } from "@/components/SearchBar";
@@ -9,6 +10,16 @@ import { Button } from "@/components/ui/button";
 import { useRideSearch } from "@/hooks/use-rides";
 import { useRoutes } from "@/hooks/use-routes";
 import type { RideDirection } from "@/integrations/supabase/types";
+import { cn } from "@/lib/utils";
+
+/** "2026-12-12" → "Sa., 12. Dez." for the compact search summary. */
+function formatSearchDate(value: string | undefined): string | null {
+  const m = value ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null;
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (Number.isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat("de-DE", { weekday: "short", day: "numeric", month: "short" }).format(d);
+}
 
 const SearchResults = () => {
   const [params] = useSearchParams();
@@ -22,19 +33,62 @@ const SearchResults = () => {
   const routeMap = new Map((routes ?? []).map((r) => [r.id, r]));
   const results = (rides ?? []).filter((r) => routeMap.has(r.route_id));
 
+  // Phones: once a route is chosen, collapse the search form into a one-line
+  // summary so the results start above the fold. "Ändern" reopens the form.
+  const searchKey = params.toString();
+  const [editingFor, setEditingFor] = useState<string | null>(null);
+  const editing = editingFor === searchKey;
+  const activeRoute = routeId ? routeMap.get(routeId) : undefined;
+  const summary =
+    activeRoute && (direction === "to_hub" || direction === "from_hub")
+      ? {
+          from: direction === "to_hub" ? activeRoute.city.name : activeRoute.hub.name,
+          to: direction === "to_hub" ? activeRoute.hub.name : activeRoute.city.name,
+        }
+      : null;
+  const showSummary = Boolean(summary) && !editing;
+  const dateLabel = formatSearchDate(date);
+
   return (
     <div className="min-h-screen flex flex-col">
       <Navbar />
 
       <main className="flex-1">
         <div className="border-b border-border bg-card/50">
-          <div className="container py-8">
-            <h1 className="mb-6 text-2xl font-bold md:text-3xl">Fahrt finden</h1>
-            <SearchBar className="max-w-4xl" />
+          <div className="container py-6 md:py-8">
+            <h1 className="mb-4 text-2xl font-bold md:mb-6 md:text-3xl">Fahrt finden</h1>
+
+            {summary && showSummary && (
+              <button
+                type="button"
+                onClick={() => setEditingFor(searchKey)}
+                className="flex w-full min-w-0 items-center gap-3 rounded-2xl border border-border/70 bg-card p-4 text-left shadow-lift transition-transform active:scale-[0.99] md:hidden"
+                aria-label={`Suche ändern: ${summary.from} nach ${summary.to}, ${dateLabel ?? "beliebiges Datum"}`}
+              >
+                <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                <span className="block min-w-0 flex-1">
+                  <span className="block break-words font-display font-bold leading-snug">
+                    {summary.from} → {summary.to}
+                  </span>
+                  <span className="mt-0.5 block text-sm text-muted-foreground">
+                    {dateLabel ?? "Beliebiges Datum"}
+                  </span>
+                </span>
+                <span className="shrink-0 rounded-full bg-secondary px-3.5 py-2 text-[13px] font-semibold">
+                  Ändern
+                </span>
+              </button>
+            )}
+
+            {/* Remount on a new search so the form shows the current URL state */}
+            <SearchBar
+              key={searchKey}
+              className={cn("max-w-4xl", showSummary && "hidden md:flex")}
+            />
           </div>
         </div>
 
-        <div className="container py-10">
+        <div className="container py-6 md:py-10">
           {isLoading ? (
             <div className="flex items-center justify-center py-24 text-muted-foreground">
               <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Fahrten werden geladen …
@@ -43,7 +97,7 @@ const SearchResults = () => {
             <motion.div
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
-              className="mx-auto max-w-md py-20 text-center"
+              className="mx-auto max-w-md py-12 text-center md:py-20"
             >
               <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-secondary">
                 <CalendarX2 className="h-6 w-6 text-muted-foreground" />
@@ -53,7 +107,7 @@ const SearchResults = () => {
                 Sei die erste Person: Biete die Fahrt an und andere schließen sich
                 dir an — jede Mitfahrt senkt deine Kosten.
               </p>
-              <Button className="mt-6" asChild>
+              <Button className="mt-6 w-full sm:w-auto" asChild>
                 <Link to={`/fahrt-erstellen${routeId ? `?route=${routeId}&richtung=${direction ?? "to_hub"}${date ? `&datum=${date}` : ""}` : ""}`}>
                   <Plus /> Fahrt anbieten
                 </Link>
@@ -61,27 +115,28 @@ const SearchResults = () => {
             </motion.div>
           ) : (
             <>
-              <p className="mb-6 text-sm text-muted-foreground">
+              <p className="mb-4 text-sm text-muted-foreground md:mb-6">
                 {results.length} {results.length === 1 ? "Fahrt" : "Fahrten"} gefunden
               </p>
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4 lg:grid-cols-3">
                 {results.map((ride, i) => (
                   <motion.div
                     key={ride.id}
                     initial={{ opacity: 0, y: 16 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: i * 0.04 }}
+                    className="min-w-0"
                   >
-                    <RideCard ride={ride} route={routeMap.get(ride.route_id)!} />
+                    <RideCard ride={ride} route={routeMap.get(ride.route_id)!} className="h-full" />
                   </motion.div>
                 ))}
               </div>
-              <div className="mt-10 rounded-2xl border border-dashed border-border p-6 text-center">
+              <div className="mt-8 rounded-2xl border border-dashed border-border p-5 text-center md:mt-10 md:p-6">
                 <p className="text-sm text-muted-foreground">
                   Keine passende Zeit dabei?{" "}
                   <Link
                     to={`/fahrt-erstellen${routeId ? `?route=${routeId}&richtung=${direction ?? "to_hub"}` : ""}`}
-                    className="font-semibold text-foreground underline underline-offset-4 hover:no-underline"
+                    className="-my-3 inline-block py-3 font-semibold text-foreground underline underline-offset-4 hover:no-underline"
                   >
                     Biete deine eigene Fahrt an
                   </Link>

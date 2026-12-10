@@ -5,10 +5,15 @@ export default {
   darkMode: ["class"],
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   prefix: "",
+  future: {
+    // Touch devices: no "sticky" hover styles after a tap (desktop unchanged)
+    hoverOnlyWhenSupported: true,
+  },
   theme: {
     container: {
       center: true,
-      padding: "1.25rem",
+      // 1.25rem everywhere; grows only for the notch in iPhone landscape (viewport-fit=cover)
+      padding: "max(1.25rem, env(safe-area-inset-left), env(safe-area-inset-right))",
       screens: {
         "2xl": "1200px",
       },
