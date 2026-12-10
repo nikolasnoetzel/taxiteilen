@@ -4,7 +4,7 @@
 // if Stripe errors.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, handler, json, requireCronSecret } from "../_shared/http.ts";
-import { stripeClient } from "../_shared/stripe.ts";
+import { stripeClient, syncConnectStatus } from "../_shared/stripe.ts";
 import { transferShare, PaymentRow } from "../_shared/money.ts";
 import { loadGroup, loadProfiles } from "../_shared/rides.ts";
 import { enqueueEmail, templates } from "../_shared/emails.ts";
@@ -45,7 +45,23 @@ serve(handler(async (req) => {
 
     // Escalate instead of looping forever: onboarding incomplete or account
     // gone → notify the initiator once, skip until it's fixed.
-    if (!initiator?.stripe_connect_account_id || !initiator.stripe_connect_onboarding_complete) {
+    // Live check (the mirrored flag can be stale, e.g. a sandbox acct_ id after
+    // the switch to live keys): never loop into transfer_failed on a dead account.
+    let connect: { ready: boolean } = { ready: false };
+    if (initiator) {
+      try {
+        connect = await syncConnectStatus(
+          admin, stripe, g.initiator_id,
+          initiator.stripe_connect_account_id, initiator.stripe_connect_onboarding_complete,
+        );
+      } catch (err) {
+        // Stripe unreachable/5xx: neither block nor transfer — retry next run.
+        console.error("Connect status check failed", { group: g.id, error: (err as Error).message });
+        results.transfer_errors++;
+        continue;
+      }
+    }
+    if (!initiator?.stripe_connect_account_id || !connect.ready) {
       console.error("Payout blocked: initiator Connect account missing/incomplete", { group: g.id });
       const { error: alreadyNotified } = await admin
         .from("ride_group_events")

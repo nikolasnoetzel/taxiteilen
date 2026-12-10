@@ -55,7 +55,7 @@ serve(async (req) => {
           chargeId = (pi.latest_charge as string) ?? null;
         }
 
-        const { data: payment } = await admin
+        const { data: payment, error: paidError } = await admin
           .from("payments")
           .update({
             status: "paid",
@@ -67,17 +67,39 @@ serve(async (req) => {
           .in("status", ["requires_payment", "failed"]) // idempotent
           .select("*")
           .maybeSingle();
+        // A DB error must not look like "already settled" (the backstop below
+        // would refund a legitimate payment) → 500, Stripe retries.
+        if (paidError) throw new Error(`payments update failed: ${paidError.message}`);
+
+        // Retry race: the rider completed an older, already superseded session
+        // while join-ride linked a fresh one → close the fresh one so it can't
+        // be paid as well (the duplicate backstop would refund it, at a fee).
+        if (payment?.stripe_checkout_session_id && payment.stripe_checkout_session_id !== session.id) {
+          try {
+            await stripe.checkout.sessions.expire(payment.stripe_checkout_session_id);
+          } catch (_err) {
+            // already expired or completed — a completed one hits the backstop
+          }
+        }
 
         // Backstop: a SECOND completed session for the same payment (e.g. an
         // old checkout tab from the retry path, or completion after a refund)
         // must never silently keep the extra money.
+        // `settled`: redelivery of THIS completion (same intent, already
+        // paid) after an earlier attempt failed before the seat was activated.
+        let settled: PaymentRow | null = null;
         if (!payment && piId) {
-          const { data: existingPayment } = await admin
+          const { data: existingPayment, error: existingError } = await admin
             .from("payments")
-            .select("id, status, stripe_payment_intent_id")
+            .select("*")
             .eq("id", paymentId)
             .maybeSingle();
-          if (existingPayment && existingPayment.stripe_payment_intent_id !== piId) {
+          if (existingError) throw new Error(`payments read failed: ${existingError.message}`);
+          if (
+            existingPayment &&
+            !["requires_payment", "failed"].includes(existingPayment.status) &&
+            existingPayment.stripe_payment_intent_id !== piId
+          ) {
             console.warn("Duplicate checkout completion — refunding the extra charge", {
               paymentId, duplicateIntent: piId, keptIntent: existingPayment.stripe_payment_intent_id,
             });
@@ -87,25 +109,38 @@ serve(async (req) => {
             );
             break;
           }
+          if (existingPayment?.status === "paid" && existingPayment.stripe_payment_intent_id === piId) {
+            settled = existingPayment as PaymentRow;
+          }
         }
 
-        const { data: activated } = await admin
+        const { data: activated, error: activateError } = await admin
           .from("memberships")
           .update({ status: "active", pending_expires_at: null })
           .eq("id", membershipId)
           .eq("status", "pending_payment")
           .select("id")
           .maybeSingle();
+        // A DB error is not "seat gone" — refunding here would take a paid
+        // seat away. 500 → Stripe redelivers; the payment is already paid, so
+        // the redelivery comes back here via `settled`.
+        if (activateError) throw new Error(`memberships activate failed: ${activateError.message}`);
+
+        // The payment this delivery confirms: paid just now, or (redelivery)
+        // the already-paid row whose seat is only activated now. The
+        // activation is the compare-and-swap, so mails go out exactly once.
+        const confirmed: PaymentRow | null = (payment as PaymentRow | null) ?? (activated ? settled : null);
 
         // Backstop: payment completed after the seat expired, the rider
         // cancelled, or the ride was dissolved — money without a seat is
         // always refunded immediately.
         if (payment && !activated) {
-          const { data: membership } = await admin
+          const { data: membership, error: membershipError } = await admin
             .from("memberships")
             .select("status")
             .eq("id", membershipId)
             .maybeSingle();
+          if (membershipError) throw new Error(`memberships read failed: ${membershipError.message}`);
           if (membership?.status !== "active") {
             console.warn("Checkout completed without an activatable membership — auto-refunding", {
               paymentId, membershipId, membershipStatus: membership?.status,
@@ -114,7 +149,25 @@ serve(async (req) => {
             break;
           }
         }
-        if (payment) {
+        // Same backstop for a redelivery whose seat lapsed (lazy expiry) while
+        // Stripe was retrying. Only 'expired': a paid payment next to an
+        // active, no_show or cancelled membership is a legitimate later state.
+        if (!payment && settled && !activated) {
+          const { data: membership, error: membershipError } = await admin
+            .from("memberships")
+            .select("status")
+            .eq("id", membershipId)
+            .maybeSingle();
+          if (membershipError) throw new Error(`memberships read failed: ${membershipError.message}`);
+          if (membership?.status === "expired") {
+            console.warn("Redelivered checkout completion, seat expired meanwhile — auto-refunding", {
+              paymentId, membershipId,
+            });
+            await refundPayment(admin, stripe, settled);
+            break;
+          }
+        }
+        if (confirmed) {
           const { data: groupRow } = await admin
             .from("ride_groups")
             .select("status")
@@ -122,12 +175,12 @@ serve(async (req) => {
             .maybeSingle();
           if (groupRow?.status === "cancelled") {
             console.warn("Checkout completed for a cancelled ride — auto-refunding", { paymentId, groupId });
-            await refundPayment(admin, stripe, payment as PaymentRow);
+            await refundPayment(admin, stripe, confirmed);
             break;
           }
         }
 
-        if (payment) {
+        if (confirmed) {
           const { group, emailCtx } = await loadGroup(admin, groupId);
           const { data: members } = await admin
             .from("memberships")
@@ -137,16 +190,16 @@ serve(async (req) => {
           const takenSeats = (members ?? []).reduce((sum, m) => sum + m.num_persons, 0);
           const seatsLeft = Math.max(group.seats_total - takenSeats, 0);
 
-          const userIds = [payment.user_id, ...(members ?? []).map((m) => m.user_id)];
+          const userIds = [confirmed.user_id, ...(members ?? []).map((m) => m.user_id)];
           const profiles = await loadProfiles(admin, [...new Set(userIds)]);
 
-          const rider = profiles.get(payment.user_id);
+          const rider = profiles.get(confirmed.user_id);
           if (rider?.email) {
             await enqueueEmail(admin, rider.email,
-              templates.join_confirmed(emailCtx, payment.amount_cents), "join_confirmed");
+              templates.join_confirmed(emailCtx, confirmed.amount_cents), "join_confirmed");
           }
           const others = (members ?? []).filter(
-            (m) => m.user_id !== payment.user_id && m.status === "active");
+            (m) => m.user_id !== confirmed.user_id && m.status === "active");
           for (const m of others) {
             const email = profiles.get(m.user_id)?.email;
             if (email) {
@@ -159,17 +212,55 @@ serve(async (req) => {
       }
 
       // ----- checkout abandoned: free the seat -----
+      // Only the payment's CURRENT session counts. join-ride's retry path
+      // detaches the previous session (payments.stripe_checkout_session_id)
+      // BEFORE expiring it and reuses the same payment + membership for the
+      // new session — that superseded session's expiry (same metadata!) must
+      // neither fail the payment nor free the seat the rider is paying for.
       case "checkout.session.expired": {
         const session = event.data.object as Stripe.Checkout.Session;
         const paymentId = session.metadata?.payment_id;
-        const membershipId = session.metadata?.membership_id;
-        if (paymentId) {
-          await admin.from("payments").update({ status: "failed" })
-            .eq("id", paymentId).eq("status", "requires_payment");
+        if (!paymentId) break;
+
+        const { data: failed, error: failError } = await admin
+          .from("payments")
+          .update({ status: "failed" })
+          .eq("id", paymentId)
+          .eq("status", "requires_payment")
+          .eq("stripe_checkout_session_id", session.id)
+          .select("membership_id")
+          .maybeSingle();
+        if (failError) throw new Error(`payments update failed: ${failError.message}`);
+
+        let membershipId: string | null = failed?.membership_id ?? null;
+        if (!failed) {
+          // Redelivery after a partial run: the payment already failed for
+          // THIS session → finish freeing the seat. Anything else (superseded
+          // session, already paid/refunded, unknown payment) → ignore.
+          const { data: current, error: readError } = await admin
+            .from("payments")
+            .select("membership_id, status, stripe_checkout_session_id")
+            .eq("id", paymentId)
+            .maybeSingle();
+          if (readError) throw new Error(`payments read failed: ${readError.message}`);
+          if (current?.status === "failed" && current.stripe_checkout_session_id === session.id) {
+            membershipId = current.membership_id;
+          } else {
+            console.info("checkout.session.expired for a non-current session — ignored", {
+              paymentId,
+              session: session.id,
+              currentSession: current?.stripe_checkout_session_id ?? null,
+              paymentStatus: current?.status ?? null,
+            });
+          }
         }
         if (membershipId) {
-          await admin.from("memberships").update({ status: "expired" })
-            .eq("id", membershipId).eq("status", "pending_payment");
+          const { error: expireError } = await admin
+            .from("memberships")
+            .update({ status: "expired" })
+            .eq("id", membershipId)
+            .eq("status", "pending_payment");
+          if (expireError) throw new Error(`memberships update failed: ${expireError.message}`);
         }
         break;
       }

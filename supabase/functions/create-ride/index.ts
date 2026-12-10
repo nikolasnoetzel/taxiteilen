@@ -5,6 +5,7 @@ import { adminClient, ApiError, handler, json, requireUser } from "../_shared/ht
 import { seatPriceCents } from "../_shared/pricing.ts";
 import { MIN_LEAD_TIME_MINUTES, payoutDueAt } from "../_shared/policy.ts";
 import { loadProfile } from "../_shared/rides.ts";
+import { stripeClient, syncConnectStatus } from "../_shared/stripe.ts";
 
 const MAX_ADVANCE_DAYS = 90;
 
@@ -31,7 +32,12 @@ serve(handler(async (req) => {
 
   const profile = await loadProfile(admin, user.id);
   if (profile.blocked_at) throw new ApiError("account_blocked", 403);
-  if (!profile.stripe_connect_account_id || !profile.stripe_connect_onboarding_complete) {
+  // Ask Stripe, not the cached flag: the initiator is the payee of every share.
+  const { ready } = await syncConnectStatus(
+    admin, await stripeClient(), user.id,
+    profile.stripe_connect_account_id, profile.stripe_connect_onboarding_complete,
+  );
+  if (!ready) {
     throw new ApiError("connect_onboarding_required", 403,
       "Um eine Fahrt anzubieten, richte zuerst den Zahlungsempfang ein.");
   }

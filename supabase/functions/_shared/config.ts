@@ -2,7 +2,8 @@
 // Resolution order per key: Deno env (Supabase function secrets) → Supabase
 // Vault (`taxiteilen.<KEY>`, read via the service-role-only RPC
 // get_app_secrets) → built-in default. Cached per isolate for 5 minutes, so a
-// rotated key takes effect without a redeploy.
+// rotated key takes effect without a redeploy. A failed Vault read keeps the
+// last good values and is retried within seconds, not after the full TTL.
 import { createClient } from "npm:@supabase/supabase-js@2.57.2";
 
 export const CONFIG_KEYS = [
@@ -26,26 +27,47 @@ const DEFAULTS: Partial<Record<ConfigKey, string>> = {
 };
 
 const TTL_MS = 5 * 60_000;
+/** After a failed Vault read while the last good Vault values are served. */
+const RETRY_WITH_CACHE_MS = 10_000;
+/** After a failed Vault read when no read has ever succeeded in this isolate. */
+const RETRY_COLD_MS = 1_000;
 let cache: Partial<Record<ConfigKey, string>> | null = null;
-let loadedAt = 0;
+/** Values of the last SUCCESSFUL Vault read — never replaced by a failed one. */
+let lastVault: Record<string, string> | null = null;
+let expiresAt = 0;
 let inflight: Promise<void> | null = null;
 
+/** One Vault read with a single quick retry; null when it failed. */
+async function readVault(): Promise<Record<string, string> | null> {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const admin = createClient(
+        Deno.env.get("SUPABASE_URL") ?? "",
+        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+      );
+      const { data, error } = await admin.rpc("get_app_secrets", { p_names: [...CONFIG_KEYS] });
+      if (!error) {
+        return data && typeof data === "object" ? data as Record<string, string> : {};
+      }
+      console.warn(`config: vault not readable (attempt ${attempt}) —`, error.message);
+    } catch (err) {
+      console.warn(`config: vault lookup failed (attempt ${attempt}) —`, (err as Error).message);
+    }
+    if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return null;
+}
+
 export function loadConfig(): Promise<void> {
-  if (cache && Date.now() - loadedAt < TTL_MS) return Promise.resolve();
+  if (cache && Date.now() < expiresAt) return Promise.resolve();
   if (!inflight) {
     inflight = (async () => {
-      let vault: Record<string, string> = {};
-      try {
-        const admin = createClient(
-          Deno.env.get("SUPABASE_URL") ?? "",
-          Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-        );
-        const { data, error } = await admin.rpc("get_app_secrets", { p_names: [...CONFIG_KEYS] });
-        if (error) console.warn("config: vault not readable —", error.message);
-        else if (data && typeof data === "object") vault = data as Record<string, string>;
-      } catch (err) {
-        console.warn("config: vault lookup failed —", (err as Error).message);
-      }
+      const fresh = await readVault();
+      if (fresh) lastVault = fresh;
+      // A failed read must not throw away good config: keep serving the last
+      // successful Vault values (env still wins, defaults fill the rest).
+      const vault = fresh ?? lastVault ?? {};
+      if (!fresh && lastVault) console.warn("config: keeping the last good Vault values, retrying soon");
       const next: Partial<Record<ConfigKey, string>> = {};
       for (const key of CONFIG_KEYS) {
         const value = Deno.env.get(key) || vault[key] || DEFAULTS[key];
@@ -56,7 +78,9 @@ export function loadConfig(): Promise<void> {
         next.STRIPE_SECRET_KEY = Deno.env.get("STRIPE_TEST_API_KEY");
       }
       cache = next;
-      loadedAt = Date.now();
+      // Success → full TTL. Failure → never pin a degraded config for the
+      // full TTL: retry soon (sooner still if nothing good was ever loaded).
+      expiresAt = Date.now() + (fresh ? TTL_MS : lastVault ? RETRY_WITH_CACHE_MS : RETRY_COLD_MS);
     })().finally(() => {
       inflight = null;
     });

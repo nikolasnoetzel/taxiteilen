@@ -33,6 +33,12 @@ unangetastet als v1 bestehen und hält bis zum Umzug noch die Domain.
   Flugstatus alle 15 min, Erinnerungen stündlich).
 - ✅ Vault: Stripe-Keys + beide Webhook-Secrets, Resend-Key, `SITE_URL`
   (= `https://taxiteilen.vercel.app`), `ALLOWED_ORIGINS`.
+- [N] Supabase Dashboard → Authentication → Sign In / Providers →
+  **„Allow new users to sign up" ausschalten.** Unsere Registrierung läuft
+  über die Function `auth-signup` (Drossel, AGB-Pflicht, Schutz gegen
+  Konto-Vorbelegung) und funktioniert weiter; abgeschaltet wird nur der
+  direkte GoTrue-Endpunkt, über den man diese Prüfungen umgehen könnte.
+  Danach testet Claude einmal eine Registrierung.
 - [N] Dich selbst zum Admin machen (nur per SQL möglich, Absicht):
   `update profiles set is_admin = true where user_id = (select id from auth.users where email = 'DEINE@MAIL');`
 
@@ -118,6 +124,11 @@ Die Domain `taxi-teilen.de` liegt bei Namecheap (Nameserver
    Verluste erneut bestätigen — Sandbox-Einstellungen werden nicht übernommen).
 3. [N] Live-Secret-Key im Vault setzen (SQL-Editor, nicht im Chat):
    `select public.set_app_secret('STRIPE_SECRET_KEY', 'sk_live_…');`
+   **Direkt danach einmalig** (nicht als Migration!) die Sandbox-Kennungen
+   aller Testkonten zurücksetzen, damit niemand mit einem toten
+   Sandbox-Konto Initiator wird:
+   `update public.profiles set stripe_connect_account_id = null, stripe_connect_onboarding_complete = false, stripe_customer_id = null where stripe_connect_account_id is not null or stripe_customer_id is not null;`
+   (Die Functions prüfen den Connect-Status zusätzlich live bei Stripe.)
 4. [C] Live-Webhooks per `scripts/stripe-bootstrap.mjs` anlegen und beide
    `whsec_…` in den Vault schreiben.
 5. [N+C] Live-Testfahrt mit echter Karte und kleinem Betrag (z. B.

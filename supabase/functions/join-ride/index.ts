@@ -3,13 +3,57 @@
 // initiator is paid out 48h after departure by cron-payout.
 // Called again by a rider whose checkout is still pending, it issues a fresh
 // Checkout session for the existing reservation instead of failing.
+//
+// Session invariant: a payment has at most ONE current Checkout session,
+// payments.stripe_checkout_session_id. stripe-webhook frees the seat only
+// when THAT session expires, so a superseded session (expired by the retry
+// path below) can never take the reused reservation down with it.
 import { trustedOrigin } from "../_shared/config.ts";
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
-import { stripeClient } from "../_shared/stripe.ts";
+import { isMissingCustomerError, type Stripe, stripeClient } from "../_shared/stripe.ts";
 import { riderCharge } from "../_shared/pricing.ts";
 import { CHECKOUT_SESSION_MINUTES, PENDING_PAYMENT_TTL_MINUTES } from "../_shared/policy.ts";
 import { loadGroup, loadProfile } from "../_shared/rides.ts";
+
+/** DB failure: log the details, give the rider a retryable German message. */
+function dbFailure(step: string, error: { message: string }): ApiError {
+  console.error(`join-ride: ${step} failed —`, error.message);
+  return new ApiError("internal", 500, "Etwas ist schiefgelaufen. Bitte versuche es erneut.");
+}
+
+/**
+ * The payment/reservation changed under us (old checkout completed, second
+ * tab retried at the same time, seat expired or ride dissolved). Pick the
+ * error that matches the state the rider will see after a reload.
+ */
+async function conflictError(
+  admin: SupabaseClient,
+  paymentId: string,
+  membershipId: string,
+): Promise<ApiError> {
+  const [{ data: payment }, { data: membership }] = await Promise.all([
+    admin.from("payments").select("status").eq("id", paymentId).maybeSingle(),
+    admin.from("memberships").select("status").eq("id", membershipId).maybeSingle(),
+  ]);
+  if (membership?.status === "active") return new ApiError("already_member", 409);
+  if (membership?.status === "pending_payment" && payment?.status === "paid") {
+    return new ApiError("already_member", 409); // webhook is activating the seat right now
+  }
+  if (membership?.status === "pending_payment" && payment?.status === "requires_payment") {
+    return new ApiError(
+      "checkout_in_progress",
+      409,
+      "Deine Zahlung wird gerade schon vorbereitet. Bitte versuche es in ein paar Sekunden erneut.",
+    );
+  }
+  return new ApiError(
+    "reservation_expired",
+    409,
+    "Deine Platzreservierung ist abgelaufen. Bitte lade die Seite neu und versuche es erneut.",
+  );
+}
 
 serve(handler(async (req) => {
   const user = await requireUser(req);
@@ -53,21 +97,62 @@ serve(handler(async (req) => {
     paymentId = payment.id;
     amountCents = payment.amount_cents;
     productPersons = existing.num_persons;
-    // The old session must die before a new one exists — otherwise both are
-    // payable and a second tab can double-charge (webhook backstop refunds
-    // duplicates, but not opening the window at all is better).
-    if (payment.stripe_checkout_session_id) {
+    const oldSessionId = payment.stripe_checkout_session_id;
+
+    // 1. Detach the old session (compare-and-swap) BEFORE expiring it.
+    //    Stripe answers the expire below with checkout.session.expired, whose
+    //    metadata carries the very payment/membership ids we are reusing; once
+    //    it is no longer the payment's current session, the webhook ignores
+    //    that event instead of failing the payment and freeing the seat.
+    //    A failed swap means someone else changed the payment first (webhook,
+    //    second tab) — never guess, report the actual state.
+    let detach = admin
+      .from("payments")
+      .update({ stripe_checkout_session_id: null })
+      .eq("id", paymentId)
+      .eq("status", "requires_payment");
+    detach = oldSessionId
+      ? detach.eq("stripe_checkout_session_id", oldSessionId)
+      : detach.is("stripe_checkout_session_id", null);
+    const { data: detached, error: detachError } = await detach.select("id").maybeSingle();
+    if (detachError) throw dbFailure("detach old checkout session", detachError);
+    if (!detached) throw await conflictError(admin, paymentId, membershipId);
+
+    // 2. The old session must die before a new one exists — otherwise both are
+    //    payable and a second tab can double-charge (webhook backstop refunds
+    //    duplicates, but not opening the window at all is better).
+    if (oldSessionId) {
       try {
-        await stripe.checkout.sessions.expire(payment.stripe_checkout_session_id);
+        await stripe.checkout.sessions.expire(oldSessionId);
       } catch (_err) {
-        // already completed or expired — the webhook handles the completed case
+        // already expired, or completed in this instant — then the webhook
+        // marks the payment paid and the guarded link below refuses S2
       }
     }
-    // Extend the seat reservation to cover the new session lifetime
-    await admin
+
+    // 3. Extend the seat reservation to cover the new session lifetime — only
+    //    while it is still ours (not dissolved, cancelled or lazily expired by
+    //    reserve_membership in the meantime).
+    const { data: extended, error: extendError } = await admin
       .from("memberships")
       .update({ pending_expires_at: new Date(Date.now() + PENDING_PAYMENT_TTL_MINUTES * 60_000).toISOString() })
-      .eq("id", membershipId);
+      .eq("id", membershipId)
+      .eq("status", "pending_payment")
+      .select("id")
+      .maybeSingle();
+    if (extendError) throw dbFailure("extend reservation", extendError);
+    if (!extended) {
+      // The seat is gone: close the now session-less payment instead of
+      // leaving it in requires_payment forever. (If the old session completed
+      // in this instant, its webhook still moves failed → paid and refunds.)
+      await admin
+        .from("payments")
+        .update({ status: "failed" })
+        .eq("id", paymentId)
+        .eq("status", "requires_payment")
+        .is("stripe_checkout_session_id", null);
+      throw await conflictError(admin, paymentId, membershipId);
+    }
   } else {
     // Atomic seat reservation (row lock prevents overbooking)
     const { data: reservedId, error: reserveError } = await admin.rpc("reserve_membership", {
@@ -100,25 +185,32 @@ serve(handler(async (req) => {
       })
       .select("id")
       .single();
-    if (paymentError || !payment) throw new ApiError("payment_create_failed", 500, paymentError?.message);
+    if (paymentError || !payment) {
+      // Release the seat: a reservation without a payment row can neither be
+      // paid nor retried (reserve_membership would answer already_member).
+      await admin
+        .from("memberships")
+        .update({ status: "expired" })
+        .eq("id", membershipId)
+        .eq("status", "pending_payment");
+      throw dbFailure("create payment", paymentError ?? { message: "no row returned" });
+    }
     paymentId = payment.id;
   }
 
-  // Get or create the Stripe customer
-  let customerId = profile.stripe_customer_id;
-  if (!customerId) {
+  async function createCustomer(): Promise<string> {
     const customer = await stripe.customers.create({
       email: user.email,
       name: profile.full_name ?? undefined,
       metadata: { user_id: user.id },
     });
-    customerId = customer.id;
-    await admin.from("profiles").update({ stripe_customer_id: customerId }).eq("user_id", user.id);
+    await admin.from("profiles").update({ stripe_customer_id: customer.id }).eq("user_id", user.id);
+    return customer.id;
   }
 
   const origin = trustedOrigin(req);
-  const session = await stripe.checkout.sessions.create({
-    customer: customerId,
+  const sessionParams = (customer: string): Stripe.Checkout.SessionCreateParams => ({
+    customer,
     mode: "payment",
     payment_method_types: ["card"], // no SEPA: 8-week chargeback right clashes with the retention policy
     // Always charge in EUR: no FX conversion (refunds, transfers and the
@@ -148,9 +240,25 @@ serve(handler(async (req) => {
     cancel_url: `${origin}/fahrt/${ride_group_id}?payment=cancelled`,
   });
 
-  // Guard on status: if the webhook marked this payment paid in the meantime
-  // (old-session race), never overwrite its session/intent ids …
-  const { data: linked } = await admin
+  // Get or create the Stripe customer
+  const customerId = profile.stripe_customer_id ?? await createCustomer();
+  let session: Stripe.Checkout.Session;
+  try {
+    session = await stripe.checkout.sessions.create(sessionParams(customerId));
+  } catch (err) {
+    // Stale customer id (e.g. created with sandbox keys before the switch to
+    // live keys) → replace it once instead of failing every join.
+    if (!isMissingCustomerError(err)) throw err;
+    console.warn("Stripe customer not found — replacing stale id", { user: user.id, customerId });
+    session = await stripe.checkout.sessions.create(sessionParams(await createCustomer()));
+  }
+
+  // Link the new session as the payment's ONLY current session. Guarded on
+  // status (the webhook may have marked the payment paid via the old session
+  // in the meantime — never overwrite its session/intent ids) and on "no
+  // session linked" (a concurrent retry from a second tab may have linked its
+  // own session first) …
+  const { data: linked, error: linkError } = await admin
     .from("payments")
     .update({
       stripe_checkout_session_id: session.id,
@@ -158,16 +266,21 @@ serve(handler(async (req) => {
     })
     .eq("id", paymentId)
     .eq("status", "requires_payment")
+    .is("stripe_checkout_session_id", null)
     .select("id")
     .maybeSingle();
-  // … and kill the fresh session: the seat is already paid.
+  // … otherwise kill the fresh session: it must never become payable. Its
+  // expiry event does not match the payment's current session, so the
+  // webhook ignores it.
   if (!linked) {
     try {
       await stripe.checkout.sessions.expire(session.id);
     } catch (_err) {
-      // completed in the same instant — the webhook's duplicate backstop refunds it
+      // completed in the same instant — the webhook activates the seat or,
+      // if it is already paid, refunds the duplicate
     }
-    throw new ApiError("already_member", 409);
+    if (linkError) throw dbFailure("link checkout session", linkError);
+    throw await conflictError(admin, paymentId, membershipId);
   }
 
   return json({ url: session.url });

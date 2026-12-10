@@ -61,8 +61,10 @@ export function handler(fn: (req: Request) => Promise<Response>) {
       if (err instanceof ApiError) {
         return json({ error: err.code, message: err.message }, err.status);
       }
+      // Internal details (DB, Stripe, Resend responses) stay in the logs; the
+      // client only gets a stable code and a generic German message.
       console.error("Unhandled error:", err);
-      return json({ error: "internal", message: (err as Error).message }, 500);
+      return json({ error: "internal", message: "Etwas ist schiefgelaufen. Bitte versuche es erneut." }, 500);
     }
   };
 }

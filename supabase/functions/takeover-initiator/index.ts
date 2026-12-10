@@ -3,7 +3,7 @@
 // remaining payments will be paid out to THEM after the ride.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
-import { stripeClient } from "../_shared/stripe.ts";
+import { stripeClient, syncConnectStatus } from "../_shared/stripe.ts";
 import { CANCEL_CUTOFF_HOURS, hoursToDeparture } from "../_shared/policy.ts";
 import { refundPayment, PaymentRow } from "../_shared/money.ts";
 import { loadGroup, loadProfile } from "../_shared/rides.ts";
@@ -23,7 +23,12 @@ serve(handler(async (req) => {
 
   const profile = await loadProfile(admin, user.id);
   if (profile.blocked_at) throw new ApiError("account_blocked", 403);
-  if (!profile.stripe_connect_account_id || !profile.stripe_connect_onboarding_complete) {
+  // Ask Stripe, not the cached flag: the new initiator becomes the payee.
+  const { ready } = await syncConnectStatus(
+    admin, await stripeClient(), user.id,
+    profile.stripe_connect_account_id, profile.stripe_connect_onboarding_complete,
+  );
+  if (!ready) {
     throw new ApiError("connect_onboarding_required", 403,
       "Um die Fahrt zu übernehmen, richte zuerst den Zahlungsempfang ein.");
   }

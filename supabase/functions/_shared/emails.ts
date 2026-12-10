@@ -9,6 +9,7 @@ const BRAND_INK = "#141414";
 const BRAND_PAPER = "#FAF9F6";
 const BRAND_YELLOW = "#F5C518";
 
+/** `title` is the plain-text subject; it is HTML-escaped here. */
 function layout(title: string, bodyHtml: string): string {
   return `<!doctype html><html lang="de"><body style="margin:0;padding:0;background:${BRAND_PAPER};font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:${BRAND_INK};">
   <div style="max-width:560px;margin:0 auto;padding:32px 20px;">
@@ -16,7 +17,7 @@ function layout(title: string, bodyHtml: string): string {
       <span style="display:inline-block;width:12px;height:12px;background:${BRAND_YELLOW};border-radius:3px;margin-right:8px;"></span>TaxiTeilen
     </div>
     <div style="background:#ffffff;border-radius:16px;padding:32px 28px;border:1px solid #ECEAE4;">
-      <h1 style="font-size:20px;margin:0 0 16px;letter-spacing:-0.01em;">${title}</h1>
+      <h1 style="font-size:20px;margin:0 0 16px;letter-spacing:-0.01em;">${esc(title)}</h1>
       ${bodyHtml}
     </div>
     <p style="font-size:12px;color:#8A877F;margin-top:20px;line-height:1.5;">
@@ -29,6 +30,30 @@ function layout(title: string, bodyHtml: string): string {
 /** HTML-escape user-supplied text (names, meeting points). */
 export function esc(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+}
+
+/**
+ * Plain-text form of a user-chosen name (profiles.full_name is free text) for
+ * subjects and text bodies: no control/format characters (line breaks, bidi
+ * overrides), whitespace collapsed, bounded length. HTML still needs esc().
+ */
+export function cleanName(value: string | null | undefined, max = 40): string {
+  const flat = String(value ?? "").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").replace(/\s+/g, " ").trim();
+  const chars = Array.from(flat);
+  return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : flat;
+}
+
+/**
+ * How long the signup/recovery links stay valid, as German text. GoTrue checks
+ * both link types against the same setting (Auth → Email → "Email OTP
+ * Expiration", mailer.otp_exp, default 3600 s). If the project setting is
+ * changed, set the function secret AUTH_LINK_TTL_SECONDS to the same value.
+ */
+export function authLinkValidity(): string {
+  const seconds = Number(Deno.env.get("AUTH_LINK_TTL_SECONDS")) || 3600;
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  if (minutes % 60 === 0) return minutes === 60 ? "eine Stunde" : `${minutes / 60} Stunden`;
+  return `${minutes} Minuten`;
 }
 
 function p(text: string): string {
@@ -61,7 +86,8 @@ export const templates = {
     return { subject, html: layout(subject, body), text: `Deine Zahlung über ${formatEuro(amountCents)} ist eingegangen. Fahrt: ${ctx.routeName}, ${ctx.departureLabel}. Details: ${ctx.rideUrl}` };
   },
 
-  new_rider(ctx: RideEmailContext, riderName: string, seatsLeft: number): Rendered {
+  new_rider(ctx: RideEmailContext, rawRiderName: string, seatsLeft: number): Rendered {
+    const riderName = cleanName(rawRiderName);
     const subject = `${riderName} fährt mit (${ctx.routeName})`;
     const body =
       p(`<strong>${esc(riderName)}</strong> hat sich deiner Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> angeschlossen.`) +
@@ -115,7 +141,8 @@ export const templates = {
     return { subject, html: layout(subject, body), text: `Storno <24h: Betrag ${formatEuro(amountCents)} wird einbehalten.` };
   },
 
-  seat_freed(ctx: RideEmailContext, riderName: string): Rendered {
+  seat_freed(ctx: RideEmailContext, rawRiderName: string): Rendered {
+    const riderName = cleanName(rawRiderName);
     const subject = `Platz frei geworden: ${ctx.routeName}`;
     const body =
       p(`<strong>${esc(riderName)}</strong> hat die Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> verlassen. Der Platz ist wieder frei.`) +
@@ -187,23 +214,54 @@ export const templates = {
   },
 
   // ----- account e-mails (sent directly by auth-signup / auth-recover) -----
-  confirm_signup(name: string, link: string): Rendered {
+  confirm_signup(rawName: string, link: string): Rendered {
+    const name = cleanName(rawName);
+    const validity = authLinkValidity();
     const subject = "Bitte bestätige deine E-Mail-Adresse";
     const body =
-      p(`Hallo ${esc(name)}, willkommen bei TaxiTeilen!`) +
+      p(name ? `Hallo ${esc(name)}, willkommen bei TaxiTeilen!` : `Hallo, willkommen bei TaxiTeilen!`) +
       p(`Bitte bestätige deine E-Mail-Adresse, damit du Fahrten anbieten und dich Fahrten anschließen kannst.`) +
       cta("E-Mail bestätigen", link) +
-      p(`<span style="font-size:13px;color:#8A877F;">Der Link ist 24 Stunden gültig. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach.</span>`);
-    return { subject, html: layout(subject, body), text: `Willkommen bei TaxiTeilen! Bitte bestätige deine E-Mail-Adresse: ${link}` };
+      p(`<span style="font-size:13px;color:#8A877F;">Der Link ist ${validity} gültig. Ist er abgelaufen, melde dich einfach mit deiner E-Mail-Adresse und deinem Passwort an — dort kannst du dir einen neuen Link schicken lassen. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach.</span>`);
+    return { subject, html: layout(subject, body), text: `Willkommen bei TaxiTeilen! Bitte bestätige deine E-Mail-Adresse (Link ${validity} gültig): ${link}` };
   },
 
-  reset_password(link: string): Rendered {
+  // Re-registration of an address whose account was never confirmed: the
+  // link is a recovery link, so whoever owns the inbox confirms it AND sets
+  // the password (a password typed by an earlier registrant never survives).
+  confirm_signup_set_password(rawName: string, link: string): Rendered {
+    const name = cleanName(rawName);
+    const validity = authLinkValidity();
+    const subject = "Bitte bestätige deine E-Mail-Adresse";
+    const body =
+      p(name ? `Hallo ${esc(name)}, willkommen bei TaxiTeilen!` : `Hallo, willkommen bei TaxiTeilen!`) +
+      p(`Für diese E-Mail-Adresse gab es schon eine unbestätigte Registrierung. Zu deiner Sicherheit legst du dein Passwort deshalb direkt nach der Bestätigung fest.`) +
+      cta("E-Mail bestätigen & Passwort festlegen", link) +
+      p(`<span style="font-size:13px;color:#8A877F;">Der Link ist ${validity} gültig. Ältere Bestätigungslinks für diese Adresse funktionieren nicht mehr. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach — ohne Klick auf den Link wird kein Konto aktiv.</span>`);
+    return { subject, html: layout(subject, body), text: `Willkommen bei TaxiTeilen! Bitte bestätige deine E-Mail-Adresse und lege danach dein Passwort fest (Link ${validity} gültig): ${link}` };
+  },
+
+  // pendingSignup: the account was never confirmed. auth-recover has replaced
+  // its password (it may have been chosen by someone else), so "your password
+  // stays unchanged" would be wrong; the link confirms the address and sets
+  // the password.
+  reset_password(link: string, pendingSignup = false): Rendered {
+    const validity = authLinkValidity();
     const subject = "Passwort zurücksetzen";
+    const footer = pendingSignup
+      ? `Der Link ist ${validity} gültig. Deine Registrierung war noch nicht bestätigt: Mit dem Link bestätigst du deine E-Mail-Adresse und legst dein Passwort fest. Ältere Bestätigungslinks für diese Adresse funktionieren nicht mehr. Wenn du das nicht warst, ignoriere diese E-Mail einfach — ohne Klick auf den Link wird kein Konto aktiv.`
+      : `Der Link ist ${validity} gültig. Wenn du das nicht warst, kannst du diese E-Mail ignorieren — dein Passwort bleibt unverändert.`;
     const body =
       p(`Du hast angefordert, dein Passwort zurückzusetzen.`) +
       cta("Neues Passwort festlegen", link) +
-      p(`<span style="font-size:13px;color:#8A877F;">Der Link ist eine Stunde gültig. Wenn du das nicht warst, kannst du diese E-Mail ignorieren — dein Passwort bleibt unverändert.</span>`);
-    return { subject, html: layout(subject, body), text: `Passwort zurücksetzen: ${link}` };
+      p(`<span style="font-size:13px;color:#8A877F;">${footer}</span>`);
+    return {
+      subject,
+      html: layout(subject, body),
+      text: pendingSignup
+        ? `Passwort festlegen und E-Mail-Adresse bestätigen (Link ${validity} gültig): ${link}`
+        : `Passwort zurücksetzen (Link ${validity} gültig): ${link}`,
+    };
   },
 
   account_exists(resetLink: string): Rendered {
@@ -215,7 +273,8 @@ export const templates = {
     return { subject, html: layout(subject, body), text: `Es gibt bereits ein Konto mit dieser Adresse. Anmelden: ${siteUrl()}/auth — Passwort zurücksetzen: ${resetLink}` };
   },
 
-  flight_cancelled(ctx: RideEmailContext, riderName: string, flightNumber: string): Rendered {
+  flight_cancelled(ctx: RideEmailContext, rawRiderName: string, flightNumber: string): Rendered {
+    const riderName = cleanName(rawRiderName);
     const subject = `Flug ${flightNumber} annulliert (${ctx.routeName})`;
     const body =
       p(`Der Flug <strong>${esc(flightNumber)}</strong> von <strong>${esc(riderName)}</strong> wurde laut Fluginformation <strong>annulliert</strong>.`) +
@@ -225,7 +284,8 @@ export const templates = {
   },
 
   // ----- flight delay (cron-flight-status) -----
-  flight_delayed(ctx: RideEmailContext, riderName: string, flightNumber: string, delayMinutes: number, estimatedLabel: string): Rendered {
+  flight_delayed(ctx: RideEmailContext, rawRiderName: string, flightNumber: string, delayMinutes: number, estimatedLabel: string): Rendered {
+    const riderName = cleanName(rawRiderName);
     const subject = `Flug ${flightNumber} verspätet sich (${ctx.routeName})`;
     const body =
       p(`Der Flug <strong>${esc(flightNumber)}</strong> von <strong>${esc(riderName)}</strong> ist voraussichtlich <strong>${delayMinutes} Minuten</strong> verspätet — neue erwartete Landung: <strong>${estimatedLabel}</strong>.`) +
