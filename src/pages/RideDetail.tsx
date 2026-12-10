@@ -28,7 +28,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useRideDetail } from "@/hooks/use-rides";
 import { useRoutes, useRouteTaxiCompanies } from "@/hooks/use-routes";
 import { api } from "@/lib/api";
-import { formatDate, formatDepartureLong, formatEuro, formatPhoneHref, formatTime, hoursUntil } from "@/lib/format";
+import { formatDate, formatDepartureLong, formatEuro, formatPhoneDisplay, formatPhoneHref, formatTime, hoursUntil } from "@/lib/format";
 
 const statusBadge: Record<string, { label: string; cls: string }> = {
   open: { label: "Offen", cls: "bg-accent text-accent-foreground" },
@@ -111,9 +111,13 @@ const RideDetail = () => {
     setBusy(true);
     try {
       await fn();
+      // Keep the button busy until fresh data is in, so nobody sees (and
+      // clicks) the stale "Stornieren" state right after a successful action.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["ride-detail", id] }),
+        queryClient.invalidateQueries({ queryKey: ["my-rides"] }),
+      ]);
       if (successMsg) toast.success(successMsg);
-      queryClient.invalidateQueries({ queryKey: ["ride-detail", id] });
-      queryClient.invalidateQueries({ queryKey: ["my-rides"] });
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
@@ -300,7 +304,7 @@ const RideDetail = () => {
                         </div>
                         <Button variant="outline" size="sm" asChild>
                           <a href={formatPhoneHref(c.phone)}>
-                            <PhoneCall /> {c.phone}
+                            <PhoneCall /> {formatPhoneDisplay(c.phone)}
                           </a>
                         </Button>
                       </li>

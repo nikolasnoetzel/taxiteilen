@@ -30,8 +30,8 @@ Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
   Dashboard, `/admin` für Disputes.
 - **Live-E2E (10.12.):** kompletter Geldfluss gegen das echte Backend mit
   Stripe-Sandbox grün — Details in `docs/go-live.md`, Phase 3.
-- **Tests:** 29 Vitest-Tests (Preise, Fristen, Lebenszyklus-Simulation mit
-  Geld-Erhaltungssatz), `tsc` sauber, Build grün, UI-Smoke
+- **Tests:** 31 Vitest-Tests (Preise, Fristen, Telefon-Format, Lebenszyklus-
+  Simulation mit Geld-Erhaltungssatz), `tsc` sauber, Build grün, UI-Smoke
   (`node scripts/ui-smoke.mjs`).
 
 ## Offene Punkte
@@ -47,9 +47,6 @@ Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
      pausiert nicht mehr (Fix: erneuter Check direkt vor dem Transfer).
    - Chargeback nach bereits erfolgtem Transfer: heute nur Log → manueller
      `transfers.createReversal`.
-   - UI: Telefonnummern werden roh (E.164) angezeigt — hübsch formatieren.
-   - UI-Status nach Storno aktualisiert sich erst nach dem nächsten Refetch
-     (wenige Sekunden).
 5. **Produkt-Backlog:** weitere Zubringerstädte (Ausbau-Reihenfolge in
    `docs/routes.md`), Initiator-Pfand per SetupIntent (P5), Profilseite
    (Name/Telefon, DSGVO-Löschung), Bewertungen, Ungelesen-Zähler im Chat,
