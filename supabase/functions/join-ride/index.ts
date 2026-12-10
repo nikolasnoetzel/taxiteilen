@@ -121,6 +121,9 @@ serve(handler(async (req) => {
     customer: customerId,
     mode: "payment",
     payment_method_types: ["card"], // no SEPA: 8-week chargeback right clashes with the retention policy
+    // Always charge in EUR: no FX conversion (refunds, transfers and the
+    // fixed-price promise all assume the euro amount the rider was shown).
+    adaptive_pricing: { enabled: false },
     expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_MINUTES * 60,
     payment_intent_data: {
       receipt_email: user.email,

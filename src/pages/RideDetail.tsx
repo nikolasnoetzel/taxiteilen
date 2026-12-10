@@ -95,7 +95,7 @@ const RideDetail = () => {
     );
   }
 
-  const { group, members, seatsTaken, myMembership, myPayment } = detail;
+  const { group, members, seatsTaken, myMembership, myPayment, payoutCents } = detail;
   const from = group.direction === "to_hub" ? route.city.name : route.hub.name;
   const to = group.direction === "to_hub" ? route.hub.name : route.city.name;
   const seatsLeft = Math.max(group.seats_total - seatsTaken, 0);
@@ -208,9 +208,9 @@ const RideDetail = () => {
             </div>
           )}
 
-          <div className="mt-5 grid gap-5 lg:grid-cols-[1fr_380px]">
+          <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
             {/* Left column */}
-            <div className="space-y-5">
+            <div className="min-w-0 space-y-5">
               {/* Participants */}
               <div className={card}>
                 <h2 className="mb-4 font-display text-lg font-bold">Mitfahrende</h2>
@@ -218,11 +218,11 @@ const RideDetail = () => {
                   {members.map((m) => (
                     <li key={m.id} className="flex items-center gap-3">
                       <span className="flex h-10 w-10 items-center justify-center rounded-full bg-secondary font-display text-sm font-bold">
-                        {(m.profile?.full_name ?? "?").slice(0, 1).toUpperCase()}
+                        {(m.profile?.full_name ?? (m.role === "initiator" ? "Initiator:in" : "Mitfahrer:in")).slice(0, 1).toUpperCase()}
                       </span>
                       <div className="flex-1 min-w-0">
                         <p className="truncate text-sm font-semibold">
-                          {m.profile?.full_name ?? "Mitfahrer:in"}
+                          {m.profile?.full_name ?? (m.role === "initiator" ? "Initiator:in" : "Mitfahrer:in")}
                           {m.user_id === user?.id && " (du)"}
                         </p>
                         <p className="text-xs text-muted-foreground">
@@ -294,9 +294,9 @@ const RideDetail = () => {
                   <ul className="space-y-3">
                     {taxiCompanies!.map((c) => (
                       <li key={c.id} className="flex items-center justify-between gap-3 rounded-xl border border-border p-3.5">
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <p className="text-sm font-semibold">{c.name}</p>
-                          {c.description && <p className="truncate text-xs text-muted-foreground">{c.description}</p>}
+                          {c.description && <p className="line-clamp-2 text-xs text-muted-foreground">{c.description}</p>}
                         </div>
                         <Button variant="outline" size="sm" asChild>
                           <a href={formatPhoneHref(c.phone)}>
@@ -364,6 +364,23 @@ const RideDetail = () => {
                 </div>
               )}
 
+              {/* Past booking (cancelled / no-show) — keep the refund status visible */}
+              {myMembership && !isActiveMember && !isInitiator &&
+                ["cancelled_free", "cancelled_late", "no_show"].includes(myMembership.status) && (
+                <div className={card}>
+                  <h2 className="mb-2 font-display text-lg font-bold">Deine letzte Buchung</h2>
+                  <p className="text-sm text-muted-foreground">
+                    {myMembership.status === "cancelled_free"
+                      ? myPayment?.status === "refunded"
+                        ? `Storniert — ${formatEuro(myPayment.amount_cents)} wurden erstattet (Gutschrift meist in 3–5 Werktagen).`
+                        : "Storniert."
+                      : myMembership.status === "cancelled_late"
+                        ? `Weniger als 24 Stunden vor Abfahrt storniert — ${myPayment ? formatEuro(myPayment.amount_cents) : "der Betrag"} wurde einbehalten.`
+                        : "Als nicht erschienen markiert — der Betrag wurde einbehalten. Falls das nicht stimmt, melde unten ein Problem."}
+                  </p>
+                </div>
+              )}
+
               {/* My booking status */}
               {isActiveMember && !isInitiator && (
                 <div className={card}>
@@ -379,7 +396,15 @@ const RideDetail = () => {
                     </div>
                   ) : null}
                   <div className="mt-4 space-y-3">
-                    <PolicyNote departureAt={group.departure_at} />
+                    {departed ? (
+                      <p className="text-sm text-muted-foreground">
+                        {group.status === "completed"
+                          ? "Fahrt abgeschlossen — danke fürs Teilen!"
+                          : "Die Fahrt liegt hinter dir. Gab es ein Problem? Melde es unten innerhalb von 48 Stunden."}
+                      </p>
+                    ) : (
+                      <PolicyNote departureAt={group.departure_at} />
+                    )}
                     {!departed && (
                       <AlertDialog>
                         <AlertDialogTrigger asChild>
@@ -404,6 +429,32 @@ const RideDetail = () => {
                       </AlertDialog>
                     )}
                   </div>
+                </div>
+              )}
+
+              {/* Initiator payout status after departure */}
+              {isInitiator && departed && ["locked", "completed"].includes(group.status) && (
+                <div className={card}>
+                  <h2 className="mb-2 font-display text-lg font-bold">Deine Auszahlung</h2>
+                  <p className="text-sm text-muted-foreground">
+                    {group.status === "completed" ? (
+                      <>
+                        <strong className="text-foreground">{formatEuro(payoutCents ?? 0)}</strong>{" "}
+                        sind an dein Konto überwiesen — Gutschrift meist in 1–3 Werktagen.
+                      </>
+                    ) : (
+                      <>
+                        {formatEuro(payoutCents ?? 0)} werden am{" "}
+                        <strong className="text-foreground">
+                          {new Date(group.payout_due_at).toLocaleString("de-DE", {
+                            timeZone: "Europe/Berlin", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
+                          })}{" "}
+                          Uhr
+                        </strong>{" "}
+                        automatisch an dich überwiesen.
+                      </>
+                    )}
+                  </p>
                 </div>
               )}
 

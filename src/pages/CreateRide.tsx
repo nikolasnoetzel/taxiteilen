@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { ArrowLeftRight, CreditCard, Info, Loader2, Minus, Plus } from "lucide-react";
+import { CreditCard, Info, Loader2, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -14,7 +14,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRoutes } from "@/hooks/use-routes";
-import { directionalRoutes } from "@/lib/directions";
+import { directionalRoutes, parseDirectionalKey } from "@/lib/directions";
+import type { RideDirection } from "@/integrations/supabase/types";
 import { api, rememberOnboardingReturn } from "@/lib/api";
 import { seatPriceCents, formatEuro } from "@/lib/pricing";
 import { berlinToIso } from "@/lib/format";
@@ -26,11 +27,13 @@ const CreateRide = () => {
   const { data: routes } = useRoutes();
   const options = useMemo(() => directionalRoutes(routes ?? []), [routes]);
 
-  const presetKey =
-    params.get("route") && params.get("richtung")
-      ? `${params.get("route")}:${params.get("richtung")}`
-      : "";
-  const [selectedKey, setSelectedKey] = useState(presetKey);
+  const preset = parseDirectionalKey(
+    params.get("route") && params.get("richtung") ? `${params.get("route")}:${params.get("richtung")}` : "",
+  );
+  const [direction, setDirection] = useState<RideDirection>(preset?.direction ?? "from_hub");
+  const [routeId, setRouteId] = useState(preset?.routeId ?? "");
+  const [hubId, setHubId] = useState("");
+  const selectedKey = routeId ? `${routeId}:${direction}` : "";
   const [date, setDate] = useState(params.get("datum") ?? "");
   const [time, setTime] = useState("08:00");
   const [seats, setSeats] = useState(4);
@@ -39,6 +42,18 @@ const CreateRide = () => {
   const [submitting, setSubmitting] = useState(false);
 
   const selected = options.find((o) => o.key === selectedKey) ?? null;
+  const hubs = useMemo(() => {
+    const byId = new Map((routes ?? []).map((r) => [r.hub.id, r.hub]));
+    return [...byId.values()].sort((a, b) => a.city_name.localeCompare(b.city_name, "de"));
+  }, [routes]);
+  const activeHubId = hubId || routes?.find((r) => r.id === routeId)?.hub.id || "";
+  const hubRoutes = useMemo(
+    () =>
+      (routes ?? [])
+        .filter((r) => r.hub.id === activeHubId)
+        .sort((a, b) => a.city.name.localeCompare(b.city.name, "de")),
+    [routes, activeHubId],
+  );
   const seatPrice = selected ? seatPriceCents(selected.route.fixed_price_cents, seats) : 0;
 
   const { data: connect, isLoading: connectLoading } = useQuery({
@@ -47,11 +62,14 @@ const CreateRide = () => {
     queryFn: api.connectStatus,
   });
 
-  const swap = () => {
-    if (!selected) return;
-    const reversed = options.find((o) => o.from === selected.to && o.to === selected.from);
-    if (reversed) setSelectedKey(reversed.key);
+  const pickHub = (id: string) => {
+    setHubId(id);
+    if (routes?.find((r) => r.id === routeId)?.hub.id !== id) setRouteId("");
   };
+  const chipCls = (active: boolean) =>
+    `rounded-full border px-3.5 py-1.5 text-sm font-semibold transition-all ${
+      active ? "border-foreground bg-foreground text-background" : "border-border hover:border-foreground/40"
+    }`;
 
   const submit = async () => {
     if (!selected || !date || !time) {
@@ -145,35 +163,73 @@ const CreateRide = () => {
             <div className="mt-8 space-y-5">
               {/* Strecke */}
               <div className={cardCls}>
-                <div className="flex items-center justify-between">
-                  <p className={labelCls}>Strecke</p>
-                  <button
-                    type="button"
-                    onClick={swap}
-                    className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
-                  >
-                    <ArrowLeftRight className="h-3 w-3" /> Richtung tauschen
-                  </button>
-                </div>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {options.map((o) => (
+                <p className={labelCls}>Strecke</p>
+                <div className="inline-flex rounded-full border border-border p-1" role="radiogroup" aria-label="Richtung">
+                  {([
+                    ["from_hub", "Vom Flughafen"],
+                    ["to_hub", "Zum Flughafen"],
+                  ] as const).map(([d, label]) => (
                     <button
-                      key={o.key}
+                      key={d}
                       type="button"
-                      onClick={() => setSelectedKey(o.key)}
-                      className={`rounded-xl border p-3.5 text-left transition-all ${
-                        o.key === selectedKey
-                          ? "border-foreground bg-foreground/[0.03] ring-1 ring-foreground"
-                          : "border-border hover:border-foreground/40"
+                      role="radio"
+                      aria-checked={direction === d}
+                      onClick={() => setDirection(d)}
+                      className={`rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${
+                        direction === d ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
-                      <RoutePath from={o.from} to={o.to} compact className="[&_span]:!text-sm" />
-                      <p className="mt-1.5 text-xs text-muted-foreground">
-                        Festpreis {formatEuro(o.route.fixed_price_cents)} · ~{o.route.duration_min} Min
-                      </p>
+                      {label}
                     </button>
                   ))}
                 </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Flughafen</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {hubs.map((h) => (
+                      <button
+                        key={h.id}
+                        type="button"
+                        title={h.name}
+                        onClick={() => pickHub(h.id)}
+                        className={chipCls(h.id === activeHubId)}
+                      >
+                        {h.city_name} <span className="font-normal opacity-60">· {h.code}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {activeHubId && (
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      {direction === "from_hub" ? "Wohin?" : "Von wo?"}
+                    </p>
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                      {hubRoutes.map((r) => (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => setRouteId(r.id)}
+                          className={`rounded-xl border p-3.5 text-left transition-all ${
+                            r.id === routeId
+                              ? "border-foreground bg-foreground/[0.03] ring-1 ring-foreground"
+                              : "border-border hover:border-foreground/40"
+                          }`}
+                        >
+                          <p className="text-sm font-semibold">{r.city.name}</p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Festpreis {formatEuro(r.fixed_price_cents)} · ~{r.duration_min} Min
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {selected && (
+                  <div className="rounded-xl bg-secondary/60 p-3.5">
+                    <RoutePath from={selected.from} to={selected.to} compact className="[&_span]:!text-sm" />
+                  </div>
+                )}
               </div>
 
               {/* Zeit & Plätze */}

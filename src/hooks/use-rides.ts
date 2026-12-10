@@ -77,6 +77,8 @@ export interface RideDetail {
   seatsTaken: number;
   myMembership: MembershipRow | null;
   myPayment: PaymentRow | null;
+  /** Initiator only: sum of rider shares owed/paid out to them (paid, retained, transferred). */
+  payoutCents: number | null;
 }
 
 export function useRideDetail(groupId: string | undefined) {
@@ -144,7 +146,18 @@ export function useRideDetail(groupId: string | undefined) {
         .filter((m) => ["active", "pending_payment"].includes(m.status))
         .reduce((sum, m) => sum + m.num_persons, 0);
 
-      return { group, members: enriched, seatsTaken, myMembership, myPayment };
+      let payoutCents: number | null = null;
+      if (user && group.initiator_id === user.id) {
+        // RLS: initiators may read their group's payment rows.
+        const { data: groupPayments } = await supabase
+          .from("payments")
+          .select("share_cents, status")
+          .eq("ride_group_id", groupId!)
+          .in("status", ["paid", "retained", "transferred", "transfer_failed"]);
+        payoutCents = (groupPayments ?? []).reduce((sum, p) => sum + p.share_cents, 0);
+      }
+
+      return { group, members: enriched, seatsTaken, myMembership, myPayment, payoutCents };
     },
   });
 
