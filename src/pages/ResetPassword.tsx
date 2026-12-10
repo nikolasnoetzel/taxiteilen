@@ -11,8 +11,12 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 
 /**
- * Set a new password. Reached from the recovery link (/auth/confirm signs the
- * user in first) — or by a signed-in user who wants to change it.
+ * Set a password. Reached from every recovery link (/auth/confirm signs the
+ * user in first): "Passwort vergessen?", the "account exists" notice, and the
+ * "confirm & set password" mail auth-signup sends to a new user whose address
+ * already had an unconfirmed registration. The link carries no marker that
+ * tells these apart, so the wording fits both new and existing accounts.
+ * Also usable by a signed-in user who wants to change the password.
  */
 const ResetPassword = () => {
   const [password, setPassword] = useState("");
@@ -35,7 +39,7 @@ const ResetPassword = () => {
     try {
       const { error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
-      toast.success("Passwort geändert.");
+      toast.success("Passwort gespeichert.");
       navigate("/dashboard", { replace: true });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unbekannter Fehler");
@@ -57,7 +61,7 @@ const ResetPassword = () => {
             <div className="text-center">
               <h1 className="text-3xl font-bold">Link abgelaufen</h1>
               <p className="mt-3 text-muted-foreground">
-                Fordere auf der Anmeldeseite einen neuen Link zum Zurücksetzen an.
+                Fordere auf der Anmeldeseite einen neuen Link an, um dein Passwort festzulegen.
               </p>
               <Button className="mt-8 w-full sm:w-auto" onClick={() => navigate("/auth?forgot=1")}>
                 Neuen Link anfordern
@@ -65,7 +69,7 @@ const ResetPassword = () => {
             </div>
           ) : (
             <>
-              <h1 className="text-4xl font-bold md:text-5xl">Neues Passwort</h1>
+              <h1 className="text-4xl font-bold md:text-5xl">Passwort festlegen</h1>
               <p className="mt-3 text-muted-foreground [overflow-wrap:anywhere]">Für {user.email}</p>
               <form onSubmit={handleReset} className="mt-8 space-y-5 rounded-2xl border border-border/70 bg-card p-5 shadow-lift sm:p-6">
                 <div className="space-y-2">
@@ -97,7 +101,7 @@ const ResetPassword = () => {
                   />
                 </div>
                 <Button type="submit" size="lg" className="w-full" disabled={saving}>
-                  {saving ? "Speichern …" : "Passwort speichern"}
+                  {saving ? "Speichern …" : "Passwort festlegen"}
                 </Button>
               </form>
             </>

@@ -4,6 +4,7 @@ import { ArrowLeft, Check, Mail } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
+import { safeInternalPath } from "@/lib/redirect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,11 +15,6 @@ import Footer from "@/components/Footer";
 
 type Mode = "login" | "signup" | "forgot" | "sent";
 
-/** Only same-site paths are valid redirect targets (no open redirect). */
-export function safeRedirect(raw: string | null): string {
-  return raw && raw.startsWith("/") && !raw.startsWith("//") ? raw : "/dashboard";
-}
-
 const LOGIN_ERRORS: Record<string, string> = {
   invalid_credentials: "E-Mail oder Passwort ist falsch.",
   email_not_confirmed: "Bitte bestätige zuerst deine E-Mail-Adresse.",
@@ -27,7 +23,8 @@ const LOGIN_ERRORS: Record<string, string> = {
 
 const Auth = () => {
   const [params] = useSearchParams();
-  const redirect = safeRedirect(params.get("redirect"));
+  // Only same-site paths are valid redirect targets (no open redirect)
+  const redirect = safeInternalPath(params.get("redirect"), "/dashboard");
   const initialMode: Mode = params.get("forgot") ? "forgot" : params.get("mode") === "signup" ? "signup" : "login";
 
   const [mode, setMode] = useState<Mode>(initialMode);

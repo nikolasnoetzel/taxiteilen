@@ -1,5 +1,8 @@
 // Typed wrappers around the edge functions, with German error translation.
 import { supabase } from "@/integrations/supabase/client";
+import { safeInternalPath } from "@/lib/redirect";
+
+const GENERIC_ERROR = "Etwas ist schiefgelaufen. Bitte versuche es erneut.";
 
 const ERROR_MESSAGES: Record<string, string> = {
   not_authenticated: "Bitte melde dich zuerst an.",
@@ -35,7 +38,22 @@ const ERROR_MESSAGES: Record<string, string> = {
   not_an_airport_pickup: "Flugnummern gibt es nur bei Fahrten ab dem Flughafen.",
   ride_closed: "Diese Fahrt ist bereits abgeschlossen.",
   invalid_request: "Ungültige Anfrage.",
+  method_not_allowed: "Ungültige Anfrage.",
+  missing_fields: "Da fehlt noch eine Angabe. Bitte prüfe deine Eingaben.",
+  invalid_direction: "Bitte wähle, ob du zum oder vom Flughafen fährst.",
+  invalid_departure: "Bitte wähle ein gültiges Datum und eine Uhrzeit.",
+  create_failed: "Das hat gerade nicht geklappt. Bitte versuche es erneut.",
+  profile_not_found: "Dein Profil wurde nicht gefunden. Bitte melde dich neu an.",
+  reserve_failed: "Der Platz konnte gerade nicht reserviert werden. Bitte versuche es erneut.",
+  checkout_in_progress: "Deine Zahlung wird gerade schon vorbereitet. Bitte versuche es in ein paar Sekunden erneut.",
+  reservation_expired: "Deine Platzreservierung ist abgelaufen. Bitte lade die Seite neu und versuche es erneut.",
+  email_rate_limited:
+    "An diese Adresse haben wir gerade erst eine E-Mail geschickt. Bitte warte ein wenig und versuch es dann noch einmal.",
+  email_failed: "Wir konnten dir gerade keine E-Mail schicken. Bitte versuch es in ein paar Minuten noch einmal.",
+  internal: GENERIC_ERROR,
 };
+
+const NETWORK_ERROR = "Keine Verbindung. Bitte prüfe dein Internet und versuche es noch einmal.";
 
 export interface AdminDispute {
   dispute: {
@@ -61,32 +79,43 @@ export interface AdminDispute {
 async function invoke<T>(fn: string, body: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.functions.invoke(fn, { body });
   if (error) {
-    // supabase-js wraps non-2xx responses; try to extract our error code
+    // No response at all (offline, flaky mobile network): context is the fetch error
+    if (error.name === "FunctionsFetchError") throw new Error(NETWORK_ERROR);
+    // supabase-js wraps non-2xx responses; read our { error, message } body if there is one
     let code = "internal";
-    try {
-      const ctx = (error as { context?: Response }).context;
-      if (ctx) {
+    let serverMessage: string | undefined;
+    const ctx = (error as { context?: Partial<Response> }).context;
+    if (typeof ctx?.json === "function") {
+      try {
         const parsed = await ctx.json();
-        code = parsed.error ?? code;
-        if (!ERROR_MESSAGES[code] && parsed.message) {
-          throw new Error(parsed.message);
+        if (typeof parsed?.error === "string") code = parsed.error;
+        // ApiError(code) without a text sends the code itself as message: never show that raw
+        if (typeof parsed?.message === "string" && parsed.message && parsed.message !== code) {
+          serverMessage = parsed.message;
         }
+      } catch {
+        /* not JSON, e.g. a gateway error page */
       }
-    } catch (inner) {
-      if (inner instanceof Error && inner.message && !("context" in (inner as object))) throw inner;
     }
-    throw new Error(ERROR_MESSAGES[code] ?? "Etwas ist schiefgelaufen. Bitte versuche es erneut.");
+    throw new Error(ERROR_MESSAGES[code] ?? serverMessage ?? GENERIC_ERROR);
   }
   if (data?.error) {
-    throw new Error(ERROR_MESSAGES[data.error] ?? data.message ?? "Etwas ist schiefgelaufen.");
+    const serverMessage =
+      typeof data.message === "string" && data.message && data.message !== data.error ? data.message : undefined;
+    throw new Error(ERROR_MESSAGES[data.error] ?? serverMessage ?? GENERIC_ERROR);
   }
   return data as T;
 }
 
-/** Stripe's return_url is fixed — remember where onboarding was started. */
+/** Where StripeOnboarding continues after Stripe sends the user back. */
+export const ONBOARDING_NEXT_KEY = "taxiteilen.onboarding.next";
+
+/** Stripe's return_url is fixed — remember where onboarding was started (same-site paths only). */
 export function rememberOnboardingReturn(path: string) {
+  const next = safeInternalPath(path, null);
   try {
-    sessionStorage.setItem("taxiteilen.onboarding.next", path);
+    if (next) sessionStorage.setItem(ONBOARDING_NEXT_KEY, next);
+    else sessionStorage.removeItem(ONBOARDING_NEXT_KEY);
   } catch {
     /* private mode: falls back to /fahrt-erstellen */
   }

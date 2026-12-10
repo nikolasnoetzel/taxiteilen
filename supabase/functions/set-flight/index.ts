@@ -1,8 +1,11 @@
 // A member of an airport → city ride stores (or clears) their flight number.
-// cron-flight-status then watches it and warns the group about delays.
+// cron-flight-status then watches it and warns the group about delays — but
+// only when FLIGHT_API_KEY is configured. `monitoring` tells the frontend
+// whether to promise those alerts.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { normalizeFlightNumber } from "../_shared/flights.ts";
+import { cfg } from "../_shared/config.ts";
 
 serve(handler(async (req) => {
   const user = await requireUser(req);
@@ -41,5 +44,6 @@ serve(handler(async (req) => {
     .maybeSingle();
   if (error) throw error;
   if (!updated) throw new ApiError("not_a_member", 403);
-  return json({ ok: true, flight_number: flightNumber });
+  // Same rule as flight_monitoring_enabled(): a blank key does not count.
+  return json({ ok: true, flight_number: flightNumber, monitoring: Boolean(cfg("FLIGHT_API_KEY")?.trim()) });
 }));

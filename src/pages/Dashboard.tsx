@@ -1,6 +1,7 @@
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2, CreditCard, Crown, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import Navbar from "@/components/Navbar";
@@ -10,18 +11,40 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProfile } from "@/hooks/use-profile";
 import { useMyRides, type MyRide } from "@/hooks/use-rides";
+import type { MembershipStatus, PaymentRow } from "@/integrations/supabase/types";
 import { useRoutes } from "@/hooks/use-routes";
 import { api, rememberOnboardingReturn } from "@/lib/api";
 import { formatDepartureShort, formatEuro } from "@/lib/format";
 
+// The badge says what happened to the booking; the money line next to it says
+// what happened to the money (from the payment row, see moneyOutcome).
 const membershipLabel: Record<string, { label: string; cls: string }> = {
   pending_payment: { label: "Zahlung ausstehend", cls: "bg-accent text-accent-foreground" },
   active: { label: "Dabei", cls: "bg-success text-success-foreground" },
-  cancelled_free: { label: "Storniert (erstattet)", cls: "bg-muted text-muted-foreground" },
-  cancelled_late: { label: "Storniert (einbehalten)", cls: "bg-muted text-muted-foreground" },
+  cancelled_free: { label: "Storniert", cls: "bg-muted text-muted-foreground" },
+  cancelled_late: { label: "Storniert", cls: "bg-muted text-muted-foreground" },
   no_show: { label: "Nicht erschienen", cls: "bg-destructive text-destructive-foreground" },
   expired: { label: "Abgelaufen", cls: "bg-muted text-muted-foreground" },
 };
+
+/**
+ * What happened to the rider's money — same rule as RideDetail's "Deine
+ * letzte Buchung": a late cancel without a completed checkout charged
+ * nothing, and dissolves / won disputes refund while the membership keeps
+ * cancelled_late or no_show.
+ */
+type MoneyOutcome = "none" | "paid" | "refunded" | "kept" | "processing";
+
+function moneyOutcome(membership: MembershipStatus, payment: PaymentRow | null): MoneyOutcome {
+  const status = payment?.status;
+  if (!status || status === "requires_payment" || status === "failed") return "none";
+  if (status === "refunded") return "refunded";
+  const live = membership === "active" || membership === "pending_payment";
+  if (status === "retained" || (!live && (status === "transferred" || status === "transfer_failed"))) return "kept";
+  // Paid, but the seat is gone: the refund or retention is still being booked
+  if (!live) return "processing";
+  return "paid";
+}
 
 const Dashboard = () => {
   const { user, loading } = useAuth();
@@ -31,7 +54,12 @@ const Dashboard = () => {
   const { data: routes } = useRoutes();
   const routeMap = new Map((routes ?? []).map((r) => [r.id, r]));
 
-  const { data: connect } = useQuery({
+  const queryClient = useQueryClient();
+  const [connectBusy, setConnectBusy] = useState(false);
+
+  // isPending (not isLoading): also true while auth is still resolving and the
+  // query is disabled, so "Einrichten" never flashes for an onboarded user
+  const { data: connect, isPending: connectLoading } = useQuery({
     queryKey: ["connect-status", user?.id],
     enabled: Boolean(user),
     queryFn: api.connectStatus,
@@ -42,19 +70,65 @@ const Dashboard = () => {
     return null;
   }
 
+  /** Not set up yet: Stripe onboarding runs in this tab. */
   const startOnboarding = async () => {
+    setConnectBusy(true);
     try {
       const res = await api.connectOnboarding();
       if (res.url) {
         rememberOnboardingReturn("/dashboard");
         window.location.href = res.url;
-      } else if (res.dashboard_url) {
-        window.open(res.dashboard_url, "_blank", "noopener");
       } else {
         toast.success("Zahlungsempfang ist bereits eingerichtet.");
+        queryClient.invalidateQueries({ queryKey: ["connect-status"] });
       }
     } catch (err) {
       toast.error((err as Error).message);
+    } finally {
+      setConnectBusy(false);
+    }
+  };
+
+  /**
+   * Stripe Express dashboard in a new tab. Safari/iOS only allows window.open
+   * inside the tap itself, not after the awaited login-link request — so the
+   * tab opens right away and is pointed at Stripe once the link is there.
+   */
+  const openPayouts = async () => {
+    const tab = window.open("", "_blank");
+    if (tab) {
+      try {
+        tab.document.title = "Stripe";
+        tab.document.body.textContent = "Stripe wird geöffnet …";
+      } catch {
+        /* cosmetic only */
+      }
+    }
+    setConnectBusy(true);
+    try {
+      const res = await api.connectOnboarding();
+      if (res.dashboard_url) {
+        if (!tab) {
+          // Popup blocked: open Stripe in this tab instead
+          window.location.href = res.dashboard_url;
+        } else if (!tab.closed) {
+          tab.opener = null;
+          tab.location.href = res.dashboard_url;
+        }
+      } else if (res.url) {
+        // The account needs attention again: onboarding continues in this tab
+        tab?.close();
+        rememberOnboardingReturn("/dashboard");
+        window.location.href = res.url;
+      } else {
+        tab?.close();
+        toast.error("Die Auszahlungsübersicht ist gerade nicht erreichbar. Bitte versuch es gleich noch einmal.");
+      }
+    } catch (err) {
+      tab?.close();
+      toast.error((err as Error).message);
+    } finally {
+      setConnectBusy(false);
     }
   };
 
@@ -76,6 +150,24 @@ const Dashboard = () => {
       ride.group.status === "cancelled"
         ? { label: "Fahrt abgesagt", cls: "bg-muted text-muted-foreground" }
         : membershipLabel[ride.membership.status] ?? membershipLabel.active;
+    const live = ["active", "pending_payment"].includes(ride.membership.status);
+    const outcome = moneyOutcome(ride.membership.status, ride.payment);
+    const amount = ride.payment ? formatEuro(ride.payment.amount_cents) : "";
+    // Initiators pay the driver, not the app: only a refund (after a takeover) concerns them
+    const moneyText =
+      outcome === "refunded"
+        ? `${amount} erstattet`
+        : isInitiator
+          ? null
+          : outcome === "kept"
+            ? `${amount} einbehalten`
+            : outcome === "processing"
+              ? `${amount} in Bearbeitung`
+              : outcome === "paid"
+                ? `${amount} gezahlt`
+                : live
+                  ? null
+                  : "nichts abgebucht";
 
     return (
       <Link
@@ -95,9 +187,7 @@ const Dashboard = () => {
                 <Crown className="h-3 w-3" /> Initiator
               </span>
             )}
-            {ride.payment && ["paid", "retained", "transferred"].includes(ride.payment.status) && !isInitiator && (
-              <span className="text-muted-foreground">{formatEuro(ride.payment.amount_cents)} gezahlt</span>
-            )}
+            {moneyText && <span className="text-muted-foreground">{moneyText}</span>}
           </div>
         </div>
         <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-1" />
@@ -120,7 +210,11 @@ const Dashboard = () => {
 
           {/* Connect status */}
           <div className="mt-8 rounded-2xl border border-border/70 bg-card p-5 shadow-lift">
-            {connect?.onboarded ? (
+            {connectLoading ? (
+              <p className="flex items-center gap-2.5 text-sm text-muted-foreground">
+                <Loader2 className="h-5 w-5 shrink-0 animate-spin" /> Zahlungsempfang wird geprüft …
+              </p>
+            ) : connect?.onboarded ? (
               <div className="flex flex-wrap items-center justify-between gap-4 sm:gap-3">
                 <p className="flex items-start gap-2.5 text-sm sm:items-center">
                   <CheckCircle2 className="h-5 w-5 shrink-0 text-success" />
@@ -129,7 +223,14 @@ const Dashboard = () => {
                     <span className="text-muted-foreground">Auszahlungen laufen automatisch auf dein Konto.</span>
                   </span>
                 </p>
-                <Button size="sm" variant="outline" className="h-11 w-full sm:w-auto md:h-9" onClick={startOnboarding}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-11 w-full sm:w-auto md:h-9"
+                  onClick={openPayouts}
+                  disabled={connectBusy}
+                >
+                  {connectBusy && <Loader2 className="animate-spin" />}
                   Auszahlungen ansehen
                 </Button>
               </div>
@@ -142,7 +243,8 @@ const Dashboard = () => {
                     <span className="text-muted-foreground">um Fahrten anbieten zu können.</span>
                   </span>
                 </p>
-                <Button size="sm" className="h-11 w-full sm:w-auto md:h-9" onClick={startOnboarding}>
+                <Button size="sm" className="h-11 w-full sm:w-auto md:h-9" onClick={startOnboarding} disabled={connectBusy}>
+                  {connectBusy && <Loader2 className="animate-spin" />}
                   Einrichten
                 </Button>
               </div>

@@ -7,7 +7,7 @@
   "id": "/",
   "start_url": "/",
   "scope": "/",
-  "display": "standalone",
+  "display": "browser",
   "background_color": "#FAF9F5",
   "theme_color": "#FAF9F5",
   "icons": [

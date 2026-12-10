@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2, Landmark, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
-import { api } from "@/lib/api";
+import { api, ONBOARDING_NEXT_KEY } from "@/lib/api";
+import { safeInternalPath } from "@/lib/redirect";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import Navbar from "@/components/Navbar";
@@ -12,11 +14,9 @@ import Footer from "@/components/Footer";
 type Status = "idle" | "checking" | "complete" | "incomplete";
 
 // Where to continue after Stripe sends the user back (return_url is fixed)
-const NEXT_KEY = "taxiteilen.onboarding.next";
 const readNext = () => {
   try {
-    const v = sessionStorage.getItem(NEXT_KEY);
-    return v && v.startsWith("/") && !v.startsWith("//") ? v : null;
+    return safeInternalPath(sessionStorage.getItem(ONBOARDING_NEXT_KEY), null);
   } catch {
     return null;
   }
@@ -29,13 +29,15 @@ const StripeOnboarding = () => {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
   const [requirementsDue, setRequirementsDue] = useState(0);
+  const queryClient = useQueryClient();
+  const userId = user?.id;
 
   const returning = searchParams.get("success") === "true" || searchParams.get("refresh") === "true";
 
   useEffect(() => {
-    const next = searchParams.get("next");
-    if (next && next.startsWith("/") && !next.startsWith("//")) {
-      try { sessionStorage.setItem(NEXT_KEY, next); } catch { /* private mode */ }
+    const next = safeInternalPath(searchParams.get("next"), null);
+    if (next) {
+      try { sessionStorage.setItem(ONBOARDING_NEXT_KEY, next); } catch { /* private mode */ }
     }
   }, [searchParams]);
 
@@ -43,13 +45,15 @@ const StripeOnboarding = () => {
     setStatus("checking");
     try {
       const data = await api.connectStatus();
+      // Dashboard and "Fahrt anbieten" read the same status from the query cache
+      if (userId) queryClient.setQueryData(["connect-status", userId], data);
       setRequirementsDue(data.requirements_due ?? 0);
       setStatus(data.onboarded ? "complete" : data.has_account ? "incomplete" : "idle");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Status konnte nicht geladen werden.");
       setStatus("idle");
     }
-  }, []);
+  }, [queryClient, userId]);
 
   useEffect(() => {
     if (user) checkStatus();
@@ -60,13 +64,53 @@ const StripeOnboarding = () => {
     try {
       const data = await api.connectOnboarding();
       if (data.already_complete) {
-        if (data.dashboard_url) window.open(data.dashboard_url, "_blank", "noopener");
+        queryClient.invalidateQueries({ queryKey: ["connect-status"] });
         setStatus("complete");
         return;
       }
       if (data.url) window.location.href = data.url;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Die Einrichtung konnte nicht gestartet werden.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Express dashboard in a new tab. Safari/iOS only allows a popup during the
+  // tap itself, not after the await, so the tab opens right away and gets its
+  // address once the login link is there.
+  const openDashboard = async () => {
+    const tab = window.open("", "_blank");
+    if (tab) {
+      try {
+        tab.opener = null; // the Stripe page must not reach back into ours
+        const viewport = tab.document.createElement("meta");
+        viewport.name = "viewport";
+        viewport.content = "width=device-width, initial-scale=1";
+        tab.document.head.appendChild(viewport);
+        tab.document.title = "Stripe wird geöffnet …";
+        tab.document.body.textContent = "Stripe wird geöffnet …";
+        tab.document.body.style.font = "16px system-ui, sans-serif";
+        tab.document.body.style.padding = "24px";
+      } catch {
+        /* cosmetic only */
+      }
+    }
+    setBusy(true);
+    try {
+      const data = await api.connectOnboarding();
+      if (data.already_complete && data.dashboard_url) {
+        if (tab && !tab.closed) tab.location.href = data.dashboard_url;
+        else window.location.href = data.dashboard_url; // popup blocked: go there in this tab
+        return;
+      }
+      tab?.close();
+      // Stripe needs more details again: continue the setup in this tab
+      if (data.url) window.location.href = data.url;
+      else checkStatus();
+    } catch (err) {
+      tab?.close();
+      toast.error(err instanceof Error ? err.message : "Stripe konnte gerade nicht geöffnet werden.");
     } finally {
       setBusy(false);
     }
@@ -104,12 +148,12 @@ const StripeOnboarding = () => {
               </p>
               <div className="mt-6 flex flex-col gap-3">
                 <Button size="lg" onClick={() => {
-                  try { sessionStorage.removeItem(NEXT_KEY); } catch { /* ignore */ }
+                  try { sessionStorage.removeItem(ONBOARDING_NEXT_KEY); } catch { /* ignore */ }
                   navigate(continueTo ?? "/fahrt-erstellen");
                 }}>
                   {continueTo ? "Weiter" : "Fahrt anbieten"} <ArrowRight />
                 </Button>
-                <Button variant="outline" onClick={startOnboarding} disabled={busy}>
+                <Button variant="outline" onClick={openDashboard} disabled={busy}>
                   {busy ? (
                     <Loader2 className="animate-spin" />
                   ) : (

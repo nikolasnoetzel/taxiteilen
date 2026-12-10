@@ -18,12 +18,16 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
 
-    <!-- Home-screen app (iOS + Android) -->
+    <!-- Home-screen icon (iOS + Android). Deliberately no standalone mode
+         (manifest display "browser", no *-web-app-capable): Stripe Checkout,
+         Stripe Connect onboarding and the e-mail links leave the app, and an
+         iOS standalone web app does not share its login with Safari, so
+         users would come back logged out. On Android and up to iOS 18 the
+         icon then opens the site in the browser. iOS 26 preselects "Open as
+         Web App" for every site added to the Home Screen; we just don't ask
+         for it, and users can switch it off. -->
     <meta name="application-name" content="TaxiTeilen" />
     <meta name="apple-mobile-web-app-title" content="TaxiTeilen" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   </head>
 
   <body>

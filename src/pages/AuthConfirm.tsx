@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import { safeRedirect } from "./Auth";
+import { safeInternalPath } from "@/lib/redirect";
 
 const ALLOWED_TYPES: EmailOtpType[] = ["signup", "recovery", "email", "magiclink", "invite", "email_change"];
 
@@ -41,7 +41,7 @@ const AuthConfirm = () => {
         navigate("/reset-password", { replace: true });
       } else {
         toast.success("E-Mail bestätigt — willkommen bei TaxiTeilen!");
-        navigate(safeRedirect(params.get("next")), { replace: true });
+        navigate(safeInternalPath(params.get("next"), "/dashboard"), { replace: true });
       }
     });
   }, [params, navigate]);

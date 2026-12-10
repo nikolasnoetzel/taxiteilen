@@ -1,8 +1,8 @@
 // Trip page: join & pay, participants, chat, taxi companies, cancellation,
 // no-show marking and dispute reporting — the heart of the product.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle, ArrowLeft, CalendarDays, Clock, Crown, Loader2,
@@ -25,6 +25,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useAuth } from "@/contexts/AuthContext";
+import { supabase } from "@/integrations/supabase/client";
+import type { MembershipStatus, PaymentRow } from "@/integrations/supabase/types";
+import { useProfile } from "@/hooks/use-profile";
 import { useRideDetail } from "@/hooks/use-rides";
 import { useRoutes, useRouteTaxiCompanies } from "@/hooks/use-routes";
 import { api } from "@/lib/api";
@@ -38,6 +41,28 @@ const statusBadge: Record<string, { label: string; cls: string }> = {
   completed: { label: "Abgeschlossen", cls: "bg-success text-success-foreground" },
   cancelled: { label: "Abgesagt", cls: "bg-muted text-muted-foreground" },
 };
+
+/**
+ * What happened to the rider's money. Read from the payment row, never from
+ * the membership alone: a late cancel without a completed checkout charged
+ * nothing, and dissolves / won disputes refund while the membership keeps
+ * cancelled_late or no_show. (Same rule as the Dashboard rows.)
+ */
+type MoneyOutcome = "none" | "paid" | "refunded" | "kept" | "processing";
+
+function moneyOutcome(membership: MembershipStatus, payment: PaymentRow | null): MoneyOutcome {
+  const status = payment?.status;
+  if (!status || status === "requires_payment" || status === "failed") return "none";
+  if (status === "refunded") return "refunded";
+  const live = membership === "active" || membership === "pending_payment";
+  if (status === "retained" || (!live && (status === "transferred" || status === "transfer_failed"))) return "kept";
+  // Paid, but the seat is gone: the refund or retention is still being booked
+  if (!live) return "processing";
+  return "paid";
+}
+
+/** cron-payout runs every 15 min — only call a payout late after this grace period. */
+const PAYOUT_GRACE_MS = 60 * 60_000;
 
 const RideDetail = () => {
   const { id } = useParams<{ id: string }>();
@@ -75,11 +100,21 @@ const RideDetail = () => {
     return () => observer.disconnect();
   }, [ctaEl]);
 
+  // Back from Checkout: Stripe has the money, but only the webhook activates
+  // the seat. Until then the page polls and never offers "Jetzt bezahlen" again.
+  const [checkoutReturned, setCheckoutReturned] = useState(false);
+  const [awaitingSeat, setAwaitingSeat] = useState(false);
+  const confirmToastId = useRef<string | number | undefined>(undefined);
+  const pollUntil = useRef(0);
+
   // Checkout redirect feedback
   useEffect(() => {
     const payment = params.get("payment");
     if (payment === "success") {
-      toast.success("Zahlung erfolgreich — du bist dabei! Bestätigung kommt per E-Mail.");
+      confirmToastId.current = toast.info("Zahlung eingegangen — wir bestätigen deinen Platz gleich per E-Mail.");
+      pollUntil.current = Date.now() + 20_000;
+      setCheckoutReturned(true);
+      setAwaitingSeat(true);
       queryClient.invalidateQueries({ queryKey: ["ride-detail", id] });
     } else if (payment === "cancelled") {
       toast.info("Zahlung abgebrochen. Dein Platz bleibt noch kurze Zeit reserviert — du kannst die Zahlung direkt erneut starten.");
@@ -90,6 +125,60 @@ const RideDetail = () => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const seatActive = detail?.myMembership?.status === "active";
+  // Seat left the pending state some other way (expired → auto-refund): nothing left to wait for
+  const seatSettled = Boolean(detail?.myMembership && detail.myMembership.status !== "pending_payment");
+  const seatToastShown = useRef(false);
+  useEffect(() => {
+    if (!checkoutReturned || !seatActive || seatToastShown.current) return;
+    seatToastShown.current = true;
+    // Replaces the "Zahlung eingegangen" toast if it is still showing
+    toast.success("Du bist dabei.", { id: confirmToastId.current });
+    setAwaitingSeat(false);
+  }, [checkoutReturned, seatActive]);
+
+  // Poll every 2 s (max. ~20 s) until the webhook has activated the seat;
+  // a later activation still arrives through the realtime subscription.
+  useEffect(() => {
+    if (!awaitingSeat || seatSettled) return;
+    const timer = window.setInterval(() => {
+      if (Date.now() >= pollUntil.current) {
+        window.clearInterval(timer);
+        setAwaitingSeat(false);
+        return;
+      }
+      // cancelRefetch: false — on a slow connection the ride query takes longer
+      // than 2 s; cancelling it every tick would mean it never finishes.
+      queryClient.invalidateQueries({ queryKey: ["ride-detail", id] }, { cancelRefetch: false });
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [awaitingSeat, seatSettled, id, queryClient]);
+
+  // Payout card (initiator, departed, not paid out yet): cron-payout skips
+  // groups with an open dispute. RLS "Members view group disputes" lets the
+  // initiator (always an active member) read them. The key sits under
+  // ["ride-detail", id], so every refresh of the ride refreshes it too.
+  const { data: profile } = useProfile();
+  const watchPayout = Boolean(
+    user && detail &&
+    detail.group.initiator_id === user.id &&
+    detail.group.status === "locked" &&
+    new Date(detail.group.departure_at).getTime() < Date.now()
+  );
+  const { data: openDisputes, isPending: disputesPending } = useQuery({
+    queryKey: ["ride-detail", id, "open-disputes", user?.id],
+    enabled: watchPayout,
+    queryFn: async () => {
+      const { count, error } = await supabase
+        .from("disputes")
+        .select("id", { count: "exact", head: true })
+        .eq("ride_group_id", id!)
+        .eq("status", "open");
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
 
   if (isLoading || !routes) {
     return (
@@ -127,9 +216,64 @@ const RideDetail = () => {
   const joinable =
     !departed && ["open", "locked"].includes(group.status) && seatsLeft > 0 && !isActiveMember && hoursUntil(group.departure_at) > 1;
   const isPaid = myPayment?.status === "paid" || myPayment?.status === "transferred";
-  const needsPayment = isActiveMember && !isInitiator && !isPaid && myMembership?.status === "pending_payment";
+  // Just back from a successful Checkout: the seat is confirmed by the webhook, not paid again
+  const confirmingSeat = checkoutReturned && myMembership?.status === "pending_payment";
+  const needsPayment =
+    isActiveMember && !isInitiator && !isPaid && myMembership?.status === "pending_payment" && !confirmingSeat;
   const stickyAction: "login" | "join" | "pay" | null = joinable ? (user ? "join" : "login") : needsPayment ? "pay" : null;
   const authHref = `/auth?redirect=${encodeURIComponent(`/fahrt/${group.id}`)}`;
+  const onboardingHref = `/stripe-onboarding?next=${encodeURIComponent(`/fahrt/${group.id}`)}`;
+  // Flight data is shared with active members (incl. the initiator) — everyone else only sees their own
+  const canSeeFlights = isInitiator || myMembership?.status === "active";
+  // Same rule as open-dispute: the initiator, or riders who were on board, marked no-show or cancelled late
+  const canReport =
+    departed && group.status !== "completed" &&
+    (isInitiator || ["active", "no_show", "cancelled_late"].includes(myMembership?.status ?? ""));
+
+  // Rider's earlier booking (cancelled / no-show / expired): what happened, then what happened to the money
+  const pastBookingText = (() => {
+    if (!myMembership) return null;
+    const amount = myPayment ? formatEuro(myPayment.amount_cents) : "";
+    const what =
+      myMembership.status === "cancelled_late"
+        ? "Du hast weniger als 24 Stunden vor Abfahrt storniert."
+        : myMembership.status === "no_show"
+          ? "Du wurdest als nicht erschienen markiert."
+          : myMembership.status === "expired"
+            ? "Deine Reservierung ist abgelaufen."
+            : myMembership.role === "initiator"
+              ? "Du hast die Fahrt abgesagt."
+              : group.status === "cancelled"
+                ? "Die Fahrt wurde abgesagt."
+                : "Du hast deine Buchung storniert.";
+    const outcome = moneyOutcome(myMembership.status, myPayment);
+    const money =
+      outcome === "refunded"
+        ? `${amount} wurden dir erstattet. Die Gutschrift auf deiner Karte dauert je nach Bank 5–10 Werktage.`
+        : outcome === "kept"
+          ? ["cancelled_late", "no_show"].includes(myMembership.status)
+            ? `Laut Stornoregeln wurden ${amount} einbehalten.${
+                myMembership.status === "no_show" && canReport ? " Falls das nicht stimmt, melde unten ein Problem." : ""
+              }`
+            : `${amount} wurden einbehalten.`
+          : outcome === "processing"
+            ? `Deine Zahlung über ${amount} wird gerade verbucht.`
+            : "Es wurde nichts abgebucht.";
+    return `${what} ${money}`;
+  })();
+
+  // Initiator payout after departure — never promise a date that has passed
+  const payoutDueMs = new Date(group.payout_due_at).getTime();
+  const connectIncomplete = profile ? !profile.stripe_connect_onboarding_complete : false;
+  // "loading": don't flash a date promise before we know whether a problem was reported
+  const payoutState: "done" | "loading" | "paused" | "connect" | "review" | "running" | "scheduled" =
+    group.status === "completed" ? "done"
+    : watchPayout && disputesPending ? "loading"
+    : (openDisputes ?? 0) > 0 ? "paused"
+    : connectIncomplete ? "connect"
+    : Date.now() > payoutDueMs + PAYOUT_GRACE_MS ? "review"
+    : Date.now() > payoutDueMs ? "running"
+    : "scheduled";
 
   const run = async (fn: () => Promise<unknown>, successMsg?: string) => {
     setBusy(true);
@@ -260,7 +404,9 @@ const RideDetail = () => {
                           {m.role === "initiator" ? "Initiator · bestellt das Taxi" : `${m.num_persons} ${m.num_persons === 1 ? "Person" : "Personen"}`}
                           {m.status === "pending_payment" && " · Zahlung ausstehend"}
                         </p>
-                        {group.direction === "from_hub" && <FlightLine flight={m} />}
+                        {group.direction === "from_hub" && (canSeeFlights || m.user_id === user?.id) && (
+                          <FlightLine flight={m} />
+                        )}
                       </div>
                       {m.role === "initiator" && <Crown className="h-4 w-4 text-accent-foreground/60" />}
                       {isInitiator && departed && m.role === "rider" && m.status === "active" &&
@@ -414,20 +560,12 @@ const RideDetail = () => {
                 </div>
               )}
 
-              {/* Past booking (cancelled / no-show) — keep the refund status visible */}
-              {myMembership && !isActiveMember && !isInitiator &&
-                ["cancelled_free", "cancelled_late", "no_show"].includes(myMembership.status) && (
+              {/* Past booking (cancelled / no-show / expired) — the money status comes from the payment row */}
+              {myMembership && !isActiveMember && !isInitiator && pastBookingText &&
+                ["cancelled_free", "cancelled_late", "no_show", "expired"].includes(myMembership.status) && (
                 <div className={card}>
                   <h2 className="mb-2 font-display text-lg font-bold">Deine letzte Buchung</h2>
-                  <p className="text-sm text-muted-foreground">
-                    {myMembership.status === "cancelled_free"
-                      ? myPayment?.status === "refunded"
-                        ? `Storniert — ${formatEuro(myPayment.amount_cents)} wurden erstattet (Gutschrift meist in 3–5 Werktagen).`
-                        : "Storniert."
-                      : myMembership.status === "cancelled_late"
-                        ? `Weniger als 24 Stunden vor Abfahrt storniert — ${myPayment ? formatEuro(myPayment.amount_cents) : "der Betrag"} wurde einbehalten.`
-                        : "Als nicht erschienen markiert — der Betrag wurde einbehalten. Falls das nicht stimmt, melde unten ein Problem."}
-                  </p>
+                  <p className="text-sm text-muted-foreground">{pastBookingText}</p>
                 </div>
               )}
 
@@ -435,9 +573,24 @@ const RideDetail = () => {
               {isActiveMember && !isInitiator && (
                 <div className={card}>
                   <h2 className="mb-3 font-display text-lg font-bold">Deine Buchung</h2>
-                  {myPayment?.status === "paid" || myPayment?.status === "transferred" ? (
+                  {myMembership && myPayment && moneyOutcome(myMembership.status, myPayment) === "paid" ? (
                     <p className="flex items-center gap-2 text-sm text-success">
                       <ShieldCheck className="h-4 w-4" /> Bezahlt — {formatEuro(myPayment.amount_cents)}
+                    </p>
+                  ) : myPayment?.status === "refunded" ? (
+                    // e.g. a reported problem decided in the rider's favour; the seat itself stays
+                    <p className="text-sm text-muted-foreground">
+                      {formatEuro(myPayment.amount_cents)} wurden dir erstattet. Die Gutschrift auf deiner
+                      Karte dauert je nach Bank 5–10 Werktage.
+                    </p>
+                  ) : confirmingSeat ? (
+                    <p className="flex items-start gap-2 text-sm text-muted-foreground" aria-live="polite">
+                      {awaitingSeat && <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />}
+                      <span>
+                        {awaitingSeat
+                          ? "Zahlung eingegangen — wir bestätigen deinen Platz gleich."
+                          : "Zahlung eingegangen. Die Bestätigung dauert etwas länger — du bekommst eine E-Mail, sobald dein Platz bestätigt ist."}
+                      </span>
                     </p>
                   ) : myMembership?.status === "pending_payment" ? (
                     <div ref={setCtaEl} className="space-y-3">
@@ -486,25 +639,62 @@ const RideDetail = () => {
               {isInitiator && departed && ["locked", "completed"].includes(group.status) && (
                 <div className={card}>
                   <h2 className="mb-2 font-display text-lg font-bold">Deine Auszahlung</h2>
-                  <p className="text-sm text-muted-foreground">
-                    {group.status === "completed" ? (
-                      <>
-                        <strong className="text-foreground">{formatEuro(payoutCents ?? 0)}</strong>{" "}
-                        sind an dein Konto überwiesen — Gutschrift meist in 1–3 Werktagen.
-                      </>
-                    ) : (
-                      <>
-                        {formatEuro(payoutCents ?? 0)} werden am{" "}
-                        <strong className="text-foreground">
-                          {new Date(group.payout_due_at).toLocaleString("de-DE", {
-                            timeZone: "Europe/Berlin", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
-                          })}{" "}
-                          Uhr
-                        </strong>{" "}
-                        automatisch an dich überwiesen.
-                      </>
-                    )}
-                  </p>
+                  {payoutState === "loading" ? (
+                    <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> Wird geladen …
+                    </p>
+                  ) : payoutState === "paused" || payoutState === "connect" || payoutState === "review" ? (
+                    <>
+                      <p className="text-sm font-semibold">
+                        {payoutState === "paused"
+                          ? "Auszahlung pausiert"
+                          : payoutState === "connect"
+                            ? "Auszahlungskonto unvollständig"
+                            : "Auszahlung wird geprüft"}
+                      </p>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {payoutState === "paused"
+                          ? "Zu dieser Fahrt wurde ein Problem gemeldet. Die Auszahlung wartet, bis wir den Fall geprüft haben — wir melden uns per E-Mail."
+                          : payoutState === "connect"
+                            ? `Dein Auszahlungskonto ist nicht vollständig eingerichtet. Sobald es fertig ist, überweisen wir dir ${formatEuro(payoutCents ?? 0)} automatisch.`
+                            : "Die Auszahlung verzögert sich. Wir prüfen gerade die Fahrt und melden uns per E-Mail."}
+                      </p>
+                      {payoutState === "connect" && (
+                        <Button variant="outline" className="mt-3 w-full" asChild>
+                          <Link to={onboardingHref}>Zahlungsempfang einrichten</Link>
+                        </Button>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {payoutState === "done" ? (
+                        (payoutCents ?? 0) > 0 ? (
+                          <>
+                            <strong className="text-foreground">{formatEuro(payoutCents ?? 0)}</strong>{" "}
+                            sind an dein Konto überwiesen — Gutschrift meist in 1–3 Werktagen.
+                          </>
+                        ) : (
+                          "Für diese Fahrt gab es nichts auszuzahlen."
+                        )
+                      ) : payoutState === "running" ? (
+                        <>
+                          <strong className="text-foreground">{formatEuro(payoutCents ?? 0)}</strong>{" "}
+                          werden gerade an dich überwiesen.
+                        </>
+                      ) : (
+                        <>
+                          {formatEuro(payoutCents ?? 0)} werden am{" "}
+                          <strong className="text-foreground">
+                            {new Date(group.payout_due_at).toLocaleString("de-DE", {
+                              timeZone: "Europe/Berlin", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
+                            })}{" "}
+                            Uhr
+                          </strong>{" "}
+                          automatisch an dich überwiesen.
+                        </>
+                      )}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -546,7 +736,7 @@ const RideDetail = () => {
               )}
 
               {/* Dispute */}
-              {myMembership && departed && group.status !== "completed" && (
+              {canReport && (
                 <div className={card}>
                   <h2 className="mb-2 font-display text-lg font-bold">Gab es ein Problem?</h2>
                   <p className="mb-3 text-sm text-muted-foreground">

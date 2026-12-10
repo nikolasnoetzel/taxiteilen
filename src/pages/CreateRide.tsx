@@ -1,7 +1,7 @@
 // "Fahrt anbieten" — the explicit ride-creation flow (v1 had none).
 // Route & direction → date/time/seats → meeting point → price preview →
 // Connect onboarding gate → publish.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
@@ -19,6 +19,80 @@ import type { RideDirection } from "@/integrations/supabase/types";
 import { api, rememberOnboardingReturn } from "@/lib/api";
 import { seatPriceCents, formatEuro } from "@/lib/pricing";
 import { berlinToIso, formatDepartureShort } from "@/lib/format";
+
+/**
+ * Stripe onboarding leaves the app (return_url is fixed), so the form is kept
+ * as a draft in sessionStorage and restored once when the page mounts again.
+ */
+const DRAFT_KEY = "taxiteilen.createRide.draft";
+const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+interface RideDraft {
+  routeId: string;
+  direction: RideDirection;
+  hubId: string;
+  date: string;
+  time: string;
+  seats: number;
+  persons: number;
+  meetingPoint: string;
+  /** Query string of the page the form was left from (null in older drafts) */
+  search: string | null;
+}
+
+function saveDraft(draft: RideDraft) {
+  try {
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, savedAt: Date.now() }));
+  } catch {
+    /* private mode: the form starts empty again */
+  }
+}
+
+function discardDraft() {
+  try {
+    sessionStorage.removeItem(DRAFT_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Reads (does not delete) a draft; null if missing, expired or malformed. */
+function readDraft(): RideDraft | null {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw);
+    const isInt = (n: unknown, min: number, max: number) =>
+      typeof n === "number" && Number.isInteger(n) && n >= min && n <= max;
+    if (
+      typeof d?.savedAt !== "number" ||
+      Date.now() - d.savedAt > DRAFT_MAX_AGE_MS ||
+      typeof d.routeId !== "string" ||
+      (d.direction !== "to_hub" && d.direction !== "from_hub") ||
+      typeof d.hubId !== "string" ||
+      typeof d.date !== "string" || !/^(\d{4}-\d{2}-\d{2})?$/.test(d.date) ||
+      typeof d.time !== "string" || !/^(\d{2}:\d{2})?$/.test(d.time) ||
+      !isInt(d.seats, 2, 8) ||
+      !isInt(d.persons, 1, d.seats - 1) ||
+      typeof d.meetingPoint !== "string"
+    ) {
+      return null;
+    }
+    return {
+      routeId: d.routeId,
+      direction: d.direction,
+      hubId: d.hubId,
+      date: d.date,
+      time: d.time,
+      seats: d.seats,
+      persons: d.persons,
+      meetingPoint: d.meetingPoint.slice(0, 200),
+      search: typeof d.search === "string" ? d.search : null,
+    };
+  } catch {
+    return null;
+  }
+}
 
 /**
  * −/+ stepper. Lives at module level so React keeps the buttons mounted
@@ -68,16 +142,31 @@ const CreateRide = () => {
   const preset = parseDirectionalKey(
     params.get("route") && params.get("richtung") ? `${params.get("route")}:${params.get("richtung")}` : "",
   );
-  const [direction, setDirection] = useState<RideDirection>(preset?.direction ?? "from_hub");
-  const [routeId, setRouteId] = useState(preset?.routeId ?? "");
-  const [hubId, setHubId] = useState("");
+  const presetDate = params.get("datum") ?? "";
+  // Draft from before a Stripe onboarding round trip. Back on the very address
+  // the form was left from (browser back button), the draft is the newer state.
+  // Otherwise the link's own presets win: a draft for another route or date is
+  // from an older attempt and is dropped.
+  const [draft] = useState(() => {
+    const d = readDraft();
+    if (!d) return null;
+    if (d.search !== null && d.search === params.toString()) return d;
+    if (preset && (preset.routeId !== d.routeId || preset.direction !== d.direction)) return null;
+    if (presetDate && presetDate !== d.date) return null;
+    return d;
+  });
+  useEffect(() => discardDraft(), []); // restore once only
+  const [direction, setDirection] = useState<RideDirection>(draft?.direction ?? preset?.direction ?? "from_hub");
+  const [routeId, setRouteId] = useState(draft ? draft.routeId : (preset?.routeId ?? ""));
+  const [hubId, setHubId] = useState(draft?.hubId ?? "");
   const selectedKey = routeId ? `${routeId}:${direction}` : "";
-  const [date, setDate] = useState(params.get("datum") ?? "");
-  const [time, setTime] = useState("08:00");
-  const [seats, setSeats] = useState(4);
-  const [persons, setPersons] = useState(1);
-  const [meetingPoint, setMeetingPoint] = useState("");
+  const [date, setDate] = useState(draft ? draft.date : presetDate);
+  const [time, setTime] = useState(draft?.time ?? "08:00");
+  const [seats, setSeats] = useState(draft?.seats ?? 4);
+  const [persons, setPersons] = useState(draft?.persons ?? 1);
+  const [meetingPoint, setMeetingPoint] = useState(draft?.meetingPoint ?? "");
   const [submitting, setSubmitting] = useState(false);
+  const [onboardingBusy, setOnboardingBusy] = useState(false);
 
   const selected = options.find((o) => o.key === selectedKey) ?? null;
   const hubs = useMemo(() => {
@@ -94,7 +183,7 @@ const CreateRide = () => {
   );
   const seatPrice = selected ? seatPriceCents(selected.route.fixed_price_cents, seats) : 0;
 
-  const { data: connect, isLoading: connectLoading } = useQuery({
+  const { data: connect, isLoading: connectLoading, refetch: refetchConnect } = useQuery({
     queryKey: ["connect-status", user?.id],
     enabled: Boolean(user),
     queryFn: api.connectStatus,
@@ -126,6 +215,9 @@ const CreateRide = () => {
         seats_total: seats,
         num_persons: persons,
       });
+      // A copy left over from a Stripe trip (page kept alive by the back/forward
+      // cache) must not prefill the next ride with this one
+      discardDraft();
       toast.success("Deine Fahrt ist online!");
       navigate(`/fahrt/${ride_group_id}`);
     } catch (err) {
@@ -136,16 +228,31 @@ const CreateRide = () => {
   };
 
   const startOnboarding = async () => {
+    setOnboardingBusy(true);
+    // Keep what was entered so far; Stripe sends the user back to a fixed URL
+    saveDraft({ routeId, direction, hubId, date, time, seats, persons, meetingPoint, search: params.toString() });
     try {
       const res = await api.connectOnboarding();
       if (res.url) {
-        rememberOnboardingReturn("/fahrt-erstellen");
+        const back = new URLSearchParams();
+        if (routeId) {
+          back.set("route", routeId);
+          back.set("richtung", direction);
+        }
+        if (date) back.set("datum", date);
+        const query = back.toString();
+        rememberOnboardingReturn(query ? `/fahrt-erstellen?${query}` : "/fahrt-erstellen");
         window.location.href = res.url;
-      } else if (res.already_complete) {
-        window.location.reload();
+        return;
       }
+      discardDraft();
+      // Already set up (e.g. in another tab): refresh the gate, the form stays as it is
+      if (res.already_complete) await refetchConnect();
     } catch (err) {
+      discardDraft();
       toast.error((err as Error).message);
+    } finally {
+      setOnboardingBusy(false);
     }
   };
 
@@ -385,7 +492,8 @@ const CreateRide = () => {
                         Damit wir dir die Anteile deiner Mitfahrer auszahlen können,
                         verbinde einmalig dein Bankkonto (über Stripe, dauert ~2 Minuten).
                       </p>
-                      <Button className="mt-4 w-full sm:w-auto" onClick={startOnboarding}>
+                      <Button className="mt-4 w-full sm:w-auto" onClick={startOnboarding} disabled={onboardingBusy}>
+                        {onboardingBusy ? <Loader2 className="animate-spin" /> : null}
                         Jetzt einrichten
                       </Button>
                     </div>
