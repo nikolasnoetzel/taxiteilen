@@ -1,15 +1,44 @@
 // Admin-only (profiles.is_admin): resolves a dispute.
 // resolved_refund   → refund every refundable payment of the reporter
 // resolved_payout   → nothing else; cron-payout resumes automatically
-// resolved_dissolve → P7 / initiator no-show: refund EVERYONE, cancel the
-//                     group, optionally strike the initiator (strike_initiator: true)
+// resolved_dissolve → P7 / initiator no-show: cancel the group, refund
+//                     EVERYONE, optionally strike the initiator
+//                     (strike_initiator: true). Refunds that fail for a
+//                     passing reason are finished by cron-payout's sweep.
+// Before any refund, every payment the decision touches is looked up at
+// Stripe (refund / dissolve come after the payout date only too often): a
+// share that is with the initiator — a payout that went through after all
+// (lost response, DB write never made) or one recorded as 'transferred' —
+// stops the decision (transfer_exists_check_by_hand), no automatic refund.
+// The case stays open, also on a retry or a double click: once an admin has
+// fully reversed the transfer in the Stripe dashboard, the same decision
+// refunds that share as well.
+// Card chargebacks (automated disputes "Stripe chargeback (<dispute id>)"):
+// Stripe refuses refunds of a disputed charge, so refund / dissolve are
+// rejected (chargeback_decision_required). Allowed are
+// resolved_payout          → the platform won, or carries the loss itself:
+//                            the initiator is paid as usual
+// resolved_chargeback_lost → the bank gave the rider the money back: the
+//                            payment is marked 'refunded' WITHOUT a Stripe
+//                            refund, so cron-payout never transfers its share
+//                            (stored as dispute status resolved_refund)
 // Afterwards the reporter and the initiator learn the decision by e-mail
 // (queued; a mail problem never fails or undoes the resolution).
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
-import { stripeClient } from "../_shared/stripe.ts";
-import { dissolveGroup, refundPayment, PaymentRow } from "../_shared/money.ts";
+import { type Stripe, stripeClient } from "../_shared/stripe.ts";
+import {
+  dissolveRide,
+  HELD_STATUSES,
+  isChargeDisputedError,
+  lookUpPayout,
+  markChargebackLost,
+  planPayout,
+  refundPayment,
+  stripeErrorCode,
+  type PaymentRow,
+} from "../_shared/money.ts";
 import { loadGroup, loadProfile, loadProfiles } from "../_shared/rides.ts";
 import { enqueueEmail, templates, type DisputePayoutState, type DisputeResolution } from "../_shared/emails.ts";
 
@@ -21,11 +50,30 @@ import { enqueueEmail, templates, type DisputePayoutState, type DisputeResolutio
  */
 const AUTOMATED_REASON = /^(Stripe chargeback \(|Stripe-Teilerstattung \()/;
 
+/**
+ * Opened by stripe-webhook, not by a person. The reason prefix is what
+ * stripe-webhook always writes and works before the dispute_integrity
+ * migration (no source column yet); afterwards disputes.source says the same:
+ * the migration's backfill and insert trigger classify by these prefixes, and
+ * open-dispute never lets a rider's text start with them.
+ */
+function isAutomated(dispute: DisputeRow): boolean {
+  return (dispute.source != null && dispute.source !== "user") || AUTOMATED_REASON.test(dispute.reason ?? "");
+}
+
+/** Chargeback disputes opened by stripe-webhook; group 1 = the Stripe dispute id. */
+const CHARGEBACK_REASON = /^Stripe chargeback \(([^)\s]+)\)/;
+
+const DECISIONS = ["resolved_refund", "resolved_payout", "resolved_dissolve", "resolved_chargeback_lost"] as const;
+type Decision = (typeof DECISIONS)[number];
+
 interface DisputeRow {
   id: string;
   ride_group_id: string;
   raised_by: string;
   reason: string | null;
+  /** 'user' | 'stripe_chargeback' | 'stripe_partial_refund'; absent before the dispute_integrity migration. */
+  source?: string | null;
 }
 
 /** The ride as it was before the decision. */
@@ -35,6 +83,24 @@ interface GroupBefore {
   initiator_id: string;
   departure_at: string;
   payout_due_at: string;
+}
+
+/**
+ * The ride's status before this decision (for the mail rules). A dissolve
+ * decision that is repeated — the first attempt cancelled the ride, then
+ * failed — finds the ride cancelled by itself (cancel_reason
+ * platform_dissolved). It was in a takeover window (P4) if that window is
+ * still recorded (a dissolve never clears takeover_deadline, a claimed
+ * takeover does); otherwise it was the initiator's open/locked ride.
+ */
+function statusBefore(
+  group: { status: string; cancel_reason: string | null; takeover_deadline: string | null },
+  decision: Decision,
+): string {
+  if (decision === "resolved_dissolve" && group.status === "cancelled" && group.cancel_reason === "platform_dissolved") {
+    return group.takeover_deadline ? "initiator_needed" : "locked";
+  }
+  return group.status;
 }
 
 /** What the decision did, for the e-mails. */
@@ -48,6 +114,32 @@ interface Outcome {
   strikeCount: number | null;
 }
 
+const chargebackDecisionRequired = () =>
+  new ApiError(
+    "chargeback_decision_required",
+    409,
+    "Bei einer Kartenrückbuchung können wir nicht selbst erstatten – das Geld läuft über die Bank. " +
+      "Entscheide mit „Auszahlung freigeben“ (gewonnen oder Verlust übernommen) oder „Rückbuchung verloren“.",
+  );
+
+const chargebackOpen = () =>
+  new ApiError(
+    "chargeback_open",
+    409,
+    "Für diese Zahlung läuft eine Kartenrückbuchung, Stripe lässt keine Erstattung zu. " +
+      "Entscheide zuerst die Rückbuchung und dann diesen Fall.",
+  );
+
+const transferFound = (count: number) =>
+  new ApiError(
+    "transfer_exists_check_by_hand",
+    409,
+    `Für ${count === 1 ? "eine Zahlung" : `${count} Zahlungen`} ist die Auszahlung an den Initiator schon erfolgt. ` +
+      "Deshalb wurde nichts erstattet, und der Fall bleibt offen. Buche den Transfer im Stripe-Dashboard " +
+      "vollständig zurück und wähle dann dieselbe Entscheidung noch einmal – oder schließe den Fall mit " +
+      "„Auszahlung freigeben“.",
+  );
+
 serve(handler(async (req) => {
   const user = await requireUser(req);
   const admin = adminClient();
@@ -56,75 +148,162 @@ serve(handler(async (req) => {
   if (!caller.is_admin) throw new ApiError("forbidden", 403);
 
   const { dispute_id, resolution, note, strike_initiator } = await req.json();
-  if (!dispute_id || !["resolved_refund", "resolved_payout", "resolved_dissolve"].includes(resolution)) {
+  if (!dispute_id || !(DECISIONS as readonly string[]).includes(resolution)) {
     throw new ApiError("missing_fields");
   }
   // Checked before any money moves (a bad note would otherwise fail the
   // final update after the refunds, on every retry)
   if (note != null && typeof note !== "string") throw new ApiError("invalid_request");
+  const decision = resolution as Decision;
 
-  const { data: dispute } = await admin
+  const { data: dispute, error: disputeError } = await admin
     .from("disputes")
     .select("*")
     .eq("id", dispute_id)
     .eq("status", "open")
     .maybeSingle();
+  if (disputeError) throw new Error(`dispute lookup failed: ${disputeError.message}`);
   if (!dispute) throw new ApiError("dispute_not_found", 404);
 
   const { data: group, error: groupError } = await admin
     .from("ride_groups")
-    .select("id, status, initiator_id, departure_at, payout_due_at")
+    .select("id, status, initiator_id, departure_at, payout_due_at, takeover_deadline, cancel_reason")
     .eq("id", dispute.ride_group_id)
     .maybeSingle();
   if (groupError) throw new Error(`ride group lookup failed: ${groupError.message}`);
   if (!group) throw new ApiError("group_not_found", 404);
+
+  const chargebackId = CHARGEBACK_REASON.exec(dispute.reason ?? "")?.[1] ?? null;
+  if (chargebackId && (decision === "resolved_refund" || decision === "resolved_dissolve")) {
+    throw chargebackDecisionRequired();
+  }
+  if (!chargebackId && decision === "resolved_chargeback_lost") {
+    throw new ApiError("not_a_chargeback", 409, "„Rückbuchung verloren“ gibt es nur für Kartenrückbuchungen.");
+  }
+  // The disputes CHECK constraint knows four states; a lost chargeback is
+  // stored as a refund decision (the rider got the money back).
+  const storedStatus: DisputeResolution = decision === "resolved_chargeback_lost" ? "resolved_refund" : decision;
 
   // After the payout the shares are with the initiator (e.g. a chargeback that
   // arrives later): a refund would find nothing to refund, a dissolve would
   // mark a paid-out ride as cancelled, and both would tell everyone the
   // opposite of what happened. Such money is handled by hand (transfer
   // reversal / bank dispute); the case itself is closed with resolved_payout.
-  if (group.status === "completed" && resolution !== "resolved_payout") {
+  if (group.status === "completed" && decision !== "resolved_payout") {
     throw new ApiError("payout_already_done", 409);
   }
+  const before: GroupBefore = { ...group, status: statusBefore(group, decision) };
 
   let refunds = 0;
+  let refundsPending = 0;
+  let chargebackPending = 0;
   const outcome: Outcome = { reporterRefundCents: 0, withheldCents: 0, strike: false, strikeCount: null };
 
   // Money first, closing the dispute last: while it is open, cron-payout
   // leaves the whole group alone (P8), so no share can be transferred while
-  // it is being refunded.
-  if (resolution === "resolved_refund") {
-    // All refundable payments of the reporter (rejoin can create several rows)
-    const { data: payments } = await admin
+  // it is being refunded. Every step below is safe to repeat: a retry after
+  // an error finishes what is left (refunds are keyed per payment, a
+  // cancelled ride is not cancelled twice).
+  if (decision === "resolved_refund") {
+    await assertNoOpenChargeback(admin, dispute as DisputeRow, { reporterOnly: true });
+    const stripe = await stripeClient();
+    // All payments of the reporter that may still be refunded (rejoin can
+    // create several rows) — and those recorded as paid out: their share is
+    // with the initiator, which this decision must not silently skip.
+    const { data: payments, error: paymentsError } = await admin
       .from("payments")
       .select("*")
       .eq("ride_group_id", dispute.ride_group_id)
       .eq("user_id", dispute.raised_by)
-      .in("status", ["paid", "retained"]);
-    for (const payment of (payments ?? []) as PaymentRow[]) {
-      await refundPayment(admin, await stripeClient(), payment);
-      refunds++;
-      // refundPayment skips rows without a PaymentIntent
-      if (payment.stripe_payment_intent_id) {
+      .in("status", [...HELD_STATUSES, "transferred"]);
+    if (paymentsError) throw new Error(`payments lookup failed: ${paymentsError.message}`);
+    const rows = (payments ?? []) as PaymentRow[];
+
+    // Before anything is refunded: is any of these shares with the initiator?
+    // Then nothing is refunded (all or nothing for the reporter).
+    const paidOut = await countPaidOut(admin, stripe, rows);
+    if (paidOut > 0) throw transferFound(paidOut);
+
+    for (const payment of rows) {
+      let result;
+      try {
+        result = await refundPayment(admin, stripe, payment, { checkTransfers: true });
+      } catch (err) {
+        if (isChargeDisputedError(err)) throw chargebackOpen();
+        throw err;
+      }
+      if (result.outcome === "refunded") {
+        refunds++;
         outcome.reporterRefundCents += payment.amount_cents;
         outcome.withheldCents += payment.share_cents;
+      } else if (result.outcome === "already_transferred") {
+        throw transferFound(1); // refundPayment recorded and logged it
       }
     }
   }
 
-  if (resolution === "resolved_dissolve") {
-    const refunded = await dissolveGroup(admin, await stripeClient(), dispute.ride_group_id, "platform_dissolved");
-    refunds = refunded.length;
-    outcome.reporterRefundCents = refunded
+  if (decision === "resolved_dissolve") {
+    const stripe = await stripeClient();
+    // Before the ride is cancelled: a share that is with the initiator (paid
+    // out by an earlier run, or a payout that went through after all) stops
+    // the dissolve — it would tell everyone "all contributions are refunded".
+    // The admin decides (reverse the transfer, then dissolve again).
+    const { data: ridePayments, error: ridePaymentsError } = await admin
+      .from("payments")
+      .select("*")
+      .eq("ride_group_id", dispute.ride_group_id)
+      .in("status", [...HELD_STATUSES, "transferred"]);
+    if (ridePaymentsError) throw new Error(`payments lookup failed: ${ridePaymentsError.message}`);
+    const paidOut = await countPaidOut(admin, stripe, (ridePayments ?? []) as PaymentRow[]);
+    if (paidOut > 0) throw transferFound(paidOut);
+
+    // The reporter and the initiator get the decision mail below — not the
+    // generic ride_dissolved mail as well.
+    const mail = decisionMail(dispute as DisputeRow, before, Boolean(strike_initiator));
+    const skipMailTo = [
+      ...(mail.tellInitiator ? [group.initiator_id] : []),
+      ...(mail.tellReporter ? [dispute.raised_by] : []),
+    ];
+    const result = await dissolveRide(admin, stripe, dispute.ride_group_id, "platform_dissolved", {
+      skipMailTo,
+      checkTransfers: true,
+    });
+    if (result.blockedBy === "completed") throw new ApiError("payout_already_done", 409);
+    if (result.blockedBy) {
+      throw new ApiError("group_not_dissolvable", 409, `Die Fahrt kann im Status „${result.blockedBy}“ nicht aufgelöst werden.`);
+    }
+    // A share that turned up as paid out between the check above and the
+    // refunds: the admin decides. The case stays open (the sweep leaves the
+    // ride alone meanwhile); a retry stops at the check above until the
+    // transfer is fully reversed, then finishes the dissolve without mails.
+    if (result.alreadyTransferred.length > 0) throw transferFound(result.alreadyTransferred.length);
+    // Refunds that failed for a passing reason do not keep the case open: the
+    // ride is cancelled, and cron-payout's sweep refunds held money on
+    // cancelled rides once no dispute is open on them — an open case would
+    // hold that money back until someone retried. Card disputes are settled
+    // by the bank or by the chargeback decision.
+    const pending = result.failed.filter((f) => !f.chargeDisputed).map((f) => f.payment);
+    if (pending.length > 0) {
+      console.error("resolve-dispute: dissolve done, some refunds failed — cron-payout's sweep retries them", {
+        dispute_id, payments: pending.map((p) => p.id),
+      });
+    }
+    refundsPending = pending.length;
+    chargebackPending = result.failed.length - pending.length;
+    refunds = result.refunded.length;
+    outcome.reporterRefundCents = [...result.refunded, ...pending]
       .filter((p) => p.user_id === dispute.raised_by)
       .reduce((sum, p) => sum + p.amount_cents, 0);
+  }
+
+  if (decision === "resolved_chargeback_lost") {
+    outcome.withheldCents = await settleLostChargeback(admin, await stripeClient(), group.id, chargebackId!);
   }
 
   const { data: closed, error: updateError } = await admin
     .from("disputes")
     .update({
-      status: resolution,
+      status: storedStatus,
       resolution_note: note?.slice(0, 2000) ?? null,
       resolved_by: user.id,
       resolved_at: new Date().toISOString(),
@@ -141,29 +320,150 @@ serve(handler(async (req) => {
     // Another request (second tab, second admin) closed the dispute in the
     // meantime. That request strikes and sends the mails, not this one.
     const { data: current } = await admin.from("disputes").select("status").eq("id", dispute_id).maybeSingle();
-    if (current?.status !== resolution) {
+    if (current?.status !== storedStatus) {
       console.error("resolve-dispute: dispute was closed concurrently with another decision — check by hand", {
-        dispute_id, requested: resolution, stored: current?.status ?? null, refunds,
+        dispute_id, requested: decision, stored: current?.status ?? null, refunds,
       });
       throw new ApiError("dispute_not_found", 409);
     }
-    return json({ status: resolution, refunds });
+    return json({ status: storedStatus, decision, refunds });
   }
 
   // Only the request that closed the dispute strikes: a retry after a failed
   // update or a concurrent click must not strike the same no-show twice.
-  if (resolution === "resolved_dissolve" && strike_initiator) {
-    Object.assign(outcome, await strikeInitiator(admin, group as GroupBefore, dispute_id));
+  if (decision === "resolved_dissolve" && strike_initiator) {
+    Object.assign(outcome, await strikeInitiator(admin, before, dispute_id));
   }
 
   try {
-    await notifyParties(admin, dispute as DisputeRow, group as GroupBefore, resolution as DisputeResolution, outcome);
+    await notifyParties(admin, dispute as DisputeRow, before, storedStatus, outcome);
   } catch (err) {
     console.error("resolve-dispute: notification failed", { dispute_id, error: (err as Error).message });
   }
 
-  return json({ status: resolution, refunds });
+  return json({
+    status: storedStatus,
+    decision,
+    refunds,
+    ...(refundsPending > 0 ? { refunds_pending: refundsPending } : {}),
+    ...(chargebackPending > 0 ? { chargeback_pending: chargebackPending } : {}),
+  });
 }));
+
+/**
+ * A refund decision must not run into a charge with an open card dispute:
+ * Stripe refuses that refund and the decision would end half-done. For a
+ * refund only the reporter's own chargebacks matter; a dissolve copes with
+ * them (see above).
+ */
+async function assertNoOpenChargeback(
+  admin: SupabaseClient,
+  dispute: DisputeRow,
+  opts: { reporterOnly: boolean },
+): Promise<void> {
+  const { data: open, error } = await admin
+    .from("disputes")
+    .select("id, raised_by, reason")
+    .eq("ride_group_id", dispute.ride_group_id)
+    .eq("status", "open");
+  if (error) throw new Error(`open disputes lookup failed: ${error.message}`);
+  const blocking = ((open ?? []) as DisputeRow[]).filter((d) =>
+    d.id !== dispute.id &&
+    CHARGEBACK_REASON.test(d.reason ?? "") &&
+    (!opts.reporterOnly || d.raised_by === dispute.raised_by)
+  );
+  if (blocking.length > 0) throw chargebackOpen();
+}
+
+/**
+ * How many of these payments have their share with the initiator, per Stripe
+ * (lookUpPayout): a transfer found for a held payment is recorded
+ * ('transferred'), a fully reversed one does not count. The caller then
+ * refunds nothing and tells the admin.
+ */
+async function countPaidOut(admin: SupabaseClient, stripe: Stripe, payments: PaymentRow[]): Promise<number> {
+  let found = 0;
+  for (const payment of payments) {
+    const payout = await lookUpPayout(admin, stripe, payment);
+    if (!payout.paidOut) continue;
+    console.error("resolve-dispute: share already with the initiator — nothing refunded, the admin decides", {
+      payment: payment.id, status: payment.status, transfer: payout.transferId,
+    });
+    found++;
+  }
+  return found;
+}
+
+/**
+ * resolved_chargeback_lost: the Stripe dispute must be lost (or accepted);
+ * then the charged-back payment is marked so it is never paid out. Returns
+ * the share that is withheld from the initiator.
+ */
+async function settleLostChargeback(
+  admin: SupabaseClient,
+  stripe: Stripe,
+  groupId: string,
+  stripeDisputeId: string,
+): Promise<number> {
+  let stripeDispute: Stripe.Dispute;
+  try {
+    stripeDispute = await stripe.disputes.retrieve(stripeDisputeId);
+  } catch (err) {
+    if (stripeErrorCode(err) === "resource_missing") {
+      throw new ApiError("chargeback_not_found", 404,
+        "Diese Rückbuchung finden wir bei Stripe nicht. Prüfe sie im Stripe-Dashboard.");
+    }
+    throw err;
+  }
+  if (stripeDispute.status !== "lost") {
+    throw new ApiError("chargeback_not_lost", 409,
+      `Stripe führt die Rückbuchung noch als „${stripeDispute.status}“. „Rückbuchung verloren“ geht erst, wenn sie ` +
+        "verloren oder akzeptiert ist – trägt die Plattform den Verlust, gib stattdessen die Auszahlung frei.");
+  }
+  const chargeId = typeof stripeDispute.charge === "string" ? stripeDispute.charge : stripeDispute.charge.id;
+
+  const { data: payment, error } = await admin
+    .from("payments")
+    .select("*")
+    .eq("ride_group_id", groupId)
+    .eq("stripe_charge_id", chargeId)
+    .maybeSingle();
+  if (error) throw new Error(`payments lookup failed: ${error.message}`);
+  if (!payment) {
+    throw new ApiError("chargeback_payment_not_found", 404, "Zu dieser Rückbuchung gibt es in der Fahrt keine Zahlung.");
+  }
+
+  const marked = await markChargebackLost(admin, stripe, payment as PaymentRow);
+  if (marked === "already_transferred") {
+    console.error("resolve-dispute: chargeback lost on a share that is already paid out — reverse the transfer by hand if wanted", {
+      payment: payment.id, stripe_dispute: stripeDisputeId,
+    });
+    throw new ApiError("payout_already_done", 409,
+      "Der Anteil dieser Zahlung ist schon an den Initiator ausgezahlt. Schließe den Fall mit " +
+        "„Auszahlung freigeben“ – oder buche den Transfer im Stripe-Dashboard vollständig zurück und wähle dann " +
+        "noch einmal „Rückbuchung verloren“.");
+  }
+  console.info("resolve-dispute: chargeback lost — payment marked refunded, never paid out", {
+    payment: payment.id, stripe_dispute: stripeDisputeId, result: marked,
+  });
+  return (payment as PaymentRow).share_cents;
+}
+
+/**
+ * Who gets a decision mail (one rule for the dissolve's mail skip list and
+ * for notifyParties). The decision concerns the initiator while the ride
+ * (and its payout) is still theirs: not after the payout, not for a
+ * cancelled ride, and not during a takeover window (P4) — there initiator_id
+ * is still the person who cancelled. A strike is always told. Nobody to
+ * answer for automated disputes; an initiator who reported the problem gets
+ * the initiator mail only, not two.
+ */
+function decisionMail(dispute: DisputeRow, group: GroupBefore, strike: boolean) {
+  const tellInitiator = ["open", "locked"].includes(group.status) || strike;
+  const tellReporter =
+    !isAutomated(dispute) && !(dispute.raised_by === group.initiator_id && tellInitiator);
+  return { tellInitiator, tellReporter };
+}
 
 /**
  * P7 strike (no_show_initiator) — at most one per ride: a second report on
@@ -197,6 +497,12 @@ async function strikeInitiator(
     ride_group_id: group.id,
     reason: "no_show_initiator",
   });
+  // 23505: idx_strikes_one_no_show_per_ride (dispute_integrity migration) —
+  // a concurrent decision on another report of this ride struck already.
+  if (strikeError?.code === "23505") {
+    console.warn("resolve-dispute: no-show strike for this ride was recorded concurrently", { dispute_id: disputeId });
+    return none;
+  }
   if (strikeError) {
     console.error("resolve-dispute: strike insert failed — add it by hand", {
       dispute_id: disputeId, user: group.initiator_id, error: strikeError,
@@ -219,15 +525,7 @@ async function notifyParties(
 ): Promise<void> {
   const { emailCtx } = await loadGroup(admin, group.id);
   const initiatorId = group.initiator_id;
-  // The decision concerns the initiator while the ride (and its payout) is
-  // still theirs: not after the payout, not for a cancelled ride, and not
-  // during a takeover window (P4) — there initiator_id is still the person
-  // who cancelled. A strike is always told.
-  const tellInitiator = ["open", "locked"].includes(group.status) || outcome.strike;
-  // Nobody to answer for automated disputes. An initiator who reported the
-  // problem gets the initiator mail only, not two.
-  const tellReporter =
-    !AUTOMATED_REASON.test(dispute.reason ?? "") && !(dispute.raised_by === initiatorId && tellInitiator);
+  const { tellInitiator, tellReporter } = decisionMail(dispute, group, outcome.strike);
 
   const profiles = await loadProfiles(admin, [...new Set([initiatorId, dispute.raised_by])]);
 
@@ -259,15 +557,9 @@ async function notifyParties(
       // Riders can still join or cancel: nothing final to say yet
       payout = "before_departure";
     } else {
-      // Any share cron-payout could still transfer (a superset of what it
-      // will transfer, so "none" is never said while money is owed)
-      const { count: owed, error: owedError } = await admin
-        .from("payments")
-        .select("id", { count: "exact", head: true })
-        .eq("ride_group_id", group.id)
-        .in("status", ["paid", "retained", "transfer_failed"]);
-      if (owedError) throw new Error(`payout lookup failed: ${owedError.message}`);
-      payout = (owed ?? 0) === 0
+      // Exactly the shares cron-payout will transfer (same rule: planPayout)
+      const { payable } = await planPayout(admin, group.id, initiatorId);
+      payout = payable.length === 0
         ? "none"
         : new Date(group.payout_due_at).getTime() <= Date.now() ? "due" : "scheduled";
     }

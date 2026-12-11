@@ -54,9 +54,6 @@ export function FlightLine({ flight }: { flight: FlightFields }) {
   );
 }
 
-/** set-flight also reports whether delay alerts actually go out (FLIGHT_API_KEY set). */
-type SetFlightResult = Awaited<ReturnType<typeof api.setFlight>> & { monitoring?: boolean };
-
 /**
  * Lets a member of an airport pickup register their own flight. Promises
  * automatic delay alerts only while monitoring is on; the flag from the last
@@ -73,7 +70,8 @@ export function MyFlightCard({ groupId, current, className }: { groupId: string;
   const save = async (flight: string | null) => {
     setSaving(true);
     try {
-      const res: SetFlightResult = await api.setFlight(groupId, flight);
+      // res.monitoring: whether delay alerts actually go out (FLIGHT_API_KEY set)
+      const res = await api.setFlight(groupId, flight);
       let active = monitoring;
       if (typeof res.monitoring === "boolean") {
         active = res.monitoring;

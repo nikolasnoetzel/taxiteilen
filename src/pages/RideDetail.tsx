@@ -61,6 +61,9 @@ const RideDetail = () => {
   const [persons, setPersons] = useState(1);
   const [busy, setBusy] = useState(false);
   const [disputeReason, setDisputeReason] = useState("");
+  // Re-renders the page when the cancel dialog opens (or its text went stale),
+  // so the 24-h text is decided by the clock at that moment, not at the last render.
+  const [, setCancelDialogTick] = useState(0);
 
   // Mobile sticky action bar: it is only shown while the in-page primary
   // button (join card / pending payment) is out of view, so the CTA never
@@ -210,6 +213,26 @@ const RideDetail = () => {
   const canReport =
     departed && group.status !== "completed" &&
     (isInitiator || ["active", "no_show", "cancelled_late"].includes(myMembership?.status ?? ""));
+
+  // Cancel dialog, from the payment row like cancel-membership decides: only
+  // charged money is refunded (P1) or retained (P2). Read at call time:
+  // hoursUntil() reads the clock.
+  const cancelDialogTextNow = (): string => {
+    const outcome = myMembership ? moneyOutcome(myMembership.status, myPayment) : "none";
+    // "Nothing charged" only for a reserved seat whose checkout has not
+    // completed. An active rider seat was always paid: no payment row there
+    // means the read failed, never that it is free. Right after a completed
+    // Checkout (confirmingSeat) the row may still read "not paid" although the
+    // card was charged. Both keep the P1/P2 text (never a promise we can't keep).
+    if (outcome === "none" && myMembership?.status === "pending_payment" && !confirmingSeat) {
+      return "Deine Zahlung ist noch nicht abgeschlossen — dir wird nichts berechnet.";
+    }
+    if (outcome === "refunded") return "Deine Zahlung wurde dir bereits erstattet — dir wird nichts mehr berechnet.";
+    // 'kept' on a live seat: a late cancel whose retain step already ran (P2 stays P2)
+    if (outcome !== "kept" && hoursUntil(group.departure_at) >= 24) return "Du bekommst den vollen Betrag zurückerstattet.";
+    return "Achtung: Weniger als 24 Stunden bis zur Abfahrt — der Betrag wird einbehalten und geht an den Initiator.";
+  };
+  const cancelDialogText = cancelDialogTextNow();
 
   // Rider's earlier booking (cancelled / no-show / expired): what happened, then what happened to the money
   const pastBookingText = (() => {
@@ -591,22 +614,31 @@ const RideDetail = () => {
                       <PolicyNote departureAt={group.departure_at} />
                     )}
                     {!departed && (
-                      <AlertDialog>
+                      <AlertDialog onOpenChange={(open) => { if (open) setCancelDialogTick((t) => t + 1); }}>
                         <AlertDialogTrigger asChild>
                           <Button variant="outline" className="w-full" disabled={busy}>Stornieren</Button>
                         </AlertDialogTrigger>
                         <AlertDialogContent>
                           <AlertDialogHeader>
                             <AlertDialogTitle>Wirklich stornieren?</AlertDialogTitle>
-                            <AlertDialogDescription>
-                              {hoursUntil(group.departure_at) >= 24
-                                ? "Du bekommst den vollen Betrag zurückerstattet."
-                                : "Achtung: Weniger als 24 Stunden bis zur Abfahrt — der Betrag wird einbehalten und geht an den Initiator."}
-                            </AlertDialogDescription>
+                            <AlertDialogDescription>{cancelDialogText}</AlertDialogDescription>
                           </AlertDialogHeader>
                           <AlertDialogFooter>
                             <AlertDialogCancel>Zurück</AlertDialogCancel>
-                            <AlertDialogAction onClick={() => run(() => api.cancelMembership(group.id), "Storniert.")}>
+                            <AlertDialogAction
+                              onClick={(e) => {
+                                // Opened before the 24-h cutoff, confirmed after it: the text
+                                // shown promised a refund that no longer applies (P2). Keep the
+                                // dialog open with the current text instead of cancelling.
+                                if (cancelDialogTextNow() !== cancelDialogText) {
+                                  e.preventDefault();
+                                  setCancelDialogTick((t) => t + 1);
+                                  toast.info("Die kostenlose Stornierung ist gerade abgelaufen. Bitte lies den Hinweis noch einmal.");
+                                  return;
+                                }
+                                run(() => api.cancelMembership(group.id), "Storniert.");
+                              }}
+                            >
                               Stornieren
                             </AlertDialogAction>
                           </AlertDialogFooter>

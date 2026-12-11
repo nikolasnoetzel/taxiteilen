@@ -50,7 +50,15 @@ serve(handler(async (req) => {
     .in("status", ["active", "no_show", "cancelled_late"])
     .limit(1);
   if (membershipError) throw new Error(`memberships read failed: ${membershipError.message}`);
-  if (!memberships?.length && group.initiator_id !== user.id) throw new ApiError("not_a_member", 403);
+  // The initiator reports as initiator only while the ride is theirs. During a
+  // takeover window (P4, 'initiator_needed') initiator_id still names the
+  // initiator who cancelled the ride: they have left it (seat cancelled_free)
+  // and must not pause the payout of whoever takes it over. A dissolved ride
+  // pays them nothing, and an open dispute there would only hold up the
+  // riders' refund retries (cron-payout's sweep leaves disputed rides alone).
+  // A completed ride is answered with payout_already_done below.
+  const isInitiator = group.initiator_id === user.id && ["open", "locked", "completed"].includes(group.status);
+  if (!memberships?.length && !isInitiator) throw new ApiError("not_a_member", 403);
 
   // Disputes only make sense before the payout has run
   if (group.status === "completed") throw new ApiError("payout_already_done", 409);

@@ -1,12 +1,93 @@
 # Roadmap & Handoff
 
-Stand: 10.12.2026 (Session 4: Ablösung von Lovable, Live-E2E). Einstieg für
-die nächste Arbeits-Session: erst `README.md`, dann `docs/policies.md`, dann
-dieses Dokument, dann `docs/go-live.md`.
+Stand: 11.12.2026 (Session 5: Mobile-Pass, drei Review-Runden, Geld- und
+Dispute-Härtung). Einstieg für die nächste Arbeits-Session: erst `README.md`,
+dann `docs/policies.md`, dann dieses Dokument, dann `docs/go-live.md`.
 
 **Arbeits-Branch:** `claude/taxi-talen-rebuild-rfp67x` — das ist der Stand,
 der auf Vercel und dem neuen Supabase-Projekt läuft. `main` wird noch von
 Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
+
+## Handoff 11.12.2026
+
+### Was in dieser Session passiert ist
+
+- **Mobile-first-Pass über alle Seiten** (iPhone SE 320 px und iPhone 13
+  390 px, 16 Ansichten je Gerät als Gast, Initiator und Mitfahrer):
+  - Vorher: Layout-Viewport 519 px statt 320 px (Seite rausgezoomt), 362 zu
+    kleine Tap-Ziele, 18 Eingabefelder unter 16 px (iOS zoomt beim Tippen),
+    18 Texte unter 12 px. Landing bei 320 px **10.713 px** hoch.
+  - Nachher: in allen 32 Ansichten kein Überlauf, 0 zu kleine Tap-Ziele
+    (≥ 40–44 px), 0 Eingabefelder unter 16 px, 0 Mini-Texte. Landing bei
+    320 px **~4.850 px** (iPhone 13: 10.331 → ~4.500 px).
+  - Fahrt-Seite mit gestapeltem Strecken-Kopf und fester Buchungsleiste
+    (Safe Area), Landing mit Strecken nach Flughafen gruppiert, Erstellen mit
+    Flughafen-Kacheln und fester Veröffentlichen-Leiste, deutsche 404,
+    Web-Manifest und App-Icons.
+- **Review-Runde 1** (Backend, `4b71896`): Konto-Übernahme durch
+  Vorab-Registrierung geschlossen, ehrliche Drossel, `auth-recover` verrät
+  keine Konten mehr, Bezahl-Wiederholung robust, Connect-Status wird live bei
+  Stripe geprüft, Flugdaten nur noch für Gruppenmitglieder.
+- **Review-Runde 2** (`65bd33d`, `7356305`): sichere Weiterleitungen
+  (`?next=`), Auszahlungs-Links öffnen auch in Safari, ehrliche Geld- und
+  Flugtexte, unbezahlte Stornos ohne Geld-Mail, Webhook-Backstop liest neu
+  statt zu raten, Auszahlung nur nach der Regel `payoutBlocker`,
+  Entscheidungs-Mails an Melder und Initiator.
+- **Review-Runde 3** (in diesem Stand, noch nicht deployt):
+  - *Transfers/Erstattungen:* Vor jeder Erstattung nach der Auszahlung wird bei
+    Stripe nachgeschlagen, ob der Anteil schon beim Initiator liegt
+    (`lookUpPayout`); ein vollständig zurückgebuchter Transfer zählt nicht.
+    Doppelklick nach `transfer_exists_check_by_hand` schließt keinen Fall mehr
+    ohne Geld. Neue Entscheidung „Rückbuchung verloren". Aufräum-Lauf in
+    `cron-payout` erstattet hängengebliebenes Geld auf aufgelösten Fahrten.
+    Eine abgelaufene Übernahme löst keine gerade übernommene Fahrt mehr auf.
+  - *Dispute-Integrität:* Spalte `disputes.source` (automatische Fälle zählen
+    nicht als Meldung des Mitfahrers), eine offene Meldung pro Person und Fahrt
+    und ein No-Show-Strike pro Fahrt per Unique-Index, Meldefrist bis
+    `payout_due_at`, No-Show-Mail genau einmal, nie den eigenen Platz als
+    No-Show.
+  - *Frontend-Reste:* Storno-Dialog entscheidet seinen Text beim Öffnen und
+    beim Bestätigen nach der Uhr, Abmelden meldet Netzfehler, Admin-Texte des
+    Servers werden unverändert gezeigt.
+  - *Verdrahtung:* deutsche Texte für alle neuen Fehlercodes (Test
+    `src/test/error-codes.test.ts` prüft künftig jeden `ApiError`-Code),
+    `/admin` mit „Rückbuchung verloren" und Kennzeichnung automatischer Fälle,
+    `resolve-dispute` erkennt automatische Fälle an `source` oder am Präfix.
+- **Migrationen am 11.12. angewendet:** `20261210130100_flight_privacy` (nach
+  dem neuen Frontend) und `20261210140000_flight_monitoring_flag`.
+- **Neue Migration, noch NICHT angewendet:**
+  `20261211090000_dispute_integrity.sql` — muss **vor** dem Deploy der neuen
+  `stripe-webhook`/`open-dispute`/`admin-list-disputes` laufen (sie lesen bzw.
+  schreiben `disputes.source`).
+
+### Ausrollen dieser Runde (Reihenfolge)
+
+1. Stand committen und pushen, SHA notieren (die Functions laden ihren Code
+   per Einzeiler von GitHub an diesem SHA).
+2. **Migration** `20261211090000_dispute_integrity.sql` anwenden. Sie ist
+   idempotent und läuft gefahrlos neben dem alten Function-Code (ein Trigger
+   ordnet die Fälle des alten Webhooks über den Reason-Präfix zu). Bricht sie
+   mit einer Duplikat-Liste ab: HINT befolgen, dann erneut ausführen.
+   Prüfen: `select source, count(*) from disputes group by 1;`
+3. **`cron-payout`** deployen — vor oder zusammen mit `resolve-dispute`: Der
+   alte Cron (ohne Stripe-Suche vor dem Retry) könnte eine
+   `transfer_failed`-Zahlung doppelt auszahlen.
+4. **`stripe-webhook`, `open-dispute`, `admin-list-disputes`** (brauchen
+   Schritt 2).
+5. **`resolve-dispute`, `mark-no-show`, `cancel-membership`, `cancel-ride`,
+   `cron-lock-rides`, `takeover-initiator`** — `cancel-ride` und
+   `cron-lock-rides` sind selbst unverändert, importieren aber das geänderte
+   `_shared/money.ts`. Zusammen mit 3 und 4 sind das 10 Functions;
+   `verify_jwt` wie bisher (aus nur für `stripe-webhook`, `cron-*`,
+   `process-email-queue`, `auth-signup`, `auth-recover`).
+6. Nach dem Deploy von `mark-no-show`: **Abschnitt 3 der Migration** (das
+   `INSERT INTO public.ride_group_events … ON CONFLICT DO NOTHING`) noch einmal
+   ausführen.
+7. **Frontend** (Vercel) erst danach: „Rückbuchung verloren" braucht das neue
+   `resolve-dispute` (das alte antwortet mit `missing_fields`).
+8. Live-Check: `net._http_response` nach den nächsten Cron-Läufen nur 200er;
+   die Antwort von `cron-payout` enthält `transfers_recovered`,
+   `swept_refunds`, `sweep_needs_admin`; `/admin` lädt.
 
 ## Was fertig ist
 
@@ -20,53 +101,134 @@ Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
   (`docs/routes.md`).
 - **Zahlungsschiene:** Stripe Checkout auf das Plattform-Konto, 15 %
   Servicegebühr, Auszahlung per Transfer an den Initiator 48 h nach Abfahrt,
-  Storno-Regeln P1–P8 (`docs/policies.md`). Karte, Apple Pay, Google Pay;
+  Storno-Regeln P1–P8, Meldungen, Kartenrückbuchungen und Teilerstattungen mit
+  Admin-Entscheidung (`docs/policies.md`). Karte, Apple Pay, Google Pay;
   immer EUR.
-- **Flug-Alerts:** Mitfahrer hinterlegen ihre Flugnummer; `cron-flight-status`
-  meldet Verspätungen an die Gruppe (aktiv, sobald `FLIGHT_API_KEY` gesetzt
-  ist).
-- **Frontend:** Premium-Design, Erstellen-Wizard mit Richtung → Flughafen →
-  Stadt, Suche, Fahrt-Seite mit Gruppenchat, Buchungs- und Auszahlungsstatus,
-  Dashboard, `/admin` für Disputes.
+- **Flug-Alerts:** Mitfahrer hinterlegen ihre Flugnummer (nur für die Gruppe
+  sichtbar); `cron-flight-status` meldet Verspätungen an die Gruppe — aktiv,
+  sobald `FLIGHT_API_KEY` im Vault liegt. Ohne Key verspricht die Fahrtseite
+  keine Alerts (`flight_monitoring_enabled()`).
+- **Frontend:** Premium-Design, mobil auf 320 px geprüft, Erstellen-Wizard
+  mit Richtung → Flughafen → Stadt, Suche, Fahrt-Seite mit Gruppenchat,
+  Buchungs- und Auszahlungsstatus, Dashboard, `/admin` für Fälle.
 - **Live-E2E (10.12.):** kompletter Geldfluss gegen das echte Backend mit
   Stripe-Sandbox grün — Details in `docs/go-live.md`, Phase 3.
-- **Tests:** 31 Vitest-Tests (Preise, Fristen, Telefon-Format, Lebenszyklus-
-  Simulation mit Geld-Erhaltungssatz), `tsc` sauber, Build grün, UI-Smoke
+- **Tests:** 151 Vitest-Tests in 8 Dateien (Preise, Fristen, Telefon-Format,
+  Weiterleitungen, Geld-Status-Texte, Fehlercodes, Lebenszyklus-Simulation mit
+  Geld-Erhaltungssatz inkl. Transfer-Rückbuchung, Rückbuchung, Übernahme),
+  `deno check` für alle 20 Functions, `tsc` sauber, Build grün, UI-Smoke
   (`node scripts/ui-smoke.mjs`).
 
 ## Offene Punkte
 
-1. **Nikolas (Dashboards):** Vercel Production Branch + Domain, DNS bei
-   Namecheap (Vercel + Resend), Stripe-Branding — siehe `docs/go-live.md`,
-   Phasen 4–5. Danach setzt Claude `SITE_URL`/`EMAIL_FROM` um.
-2. **Rechtstexte + AV-Verträge** (Supabase, Vercel, Resend, Stripe).
-3. **Stripe live** (KYB der UG) — `docs/go-live.md`, Phase 7.
-4. **Tech-Debt (bewusst vertagt):**
-   - N+1-Queries in `cron-lock-rides`/`cron-payout`/`cron-reminders` batchen.
-   - Payout-TOCTOU: ein Dispute genau zwischen Dispute-Check und Transfer
-     pausiert nicht mehr (Fix: erneuter Check direkt vor dem Transfer).
-   - Chargeback nach bereits erfolgtem Transfer: heute nur Log → manueller
-     `transfers.createReversal`.
-5. **Produkt-Backlog:** weitere Zubringerstädte (Ausbau-Reihenfolge in
-   `docs/routes.md`), Initiator-Pfand per SetupIntent (P5), Profilseite
-   (Name/Telefon, DSGVO-Löschung), Bewertungen, Ungelesen-Zähler im Chat,
-   Admin-Link im Dashboard für `is_admin`-Nutzer.
+1. **Ausrollen Runde 3** (siehe oben).
+2. **Echter iPhone-Test** (Safari und Home-Bildschirm-Icon): Beitritt über
+   Stripe Checkout, Express-Onboarding, Mail-Links (Bestätigung, Passwort,
+   Fahrt-Links) — kommt man jeweils eingeloggt zurück? Besonders **iOS 26**:
+   Es schlägt beim Hinzufügen zum Home-Bildschirm „Als Web-App öffnen" vor.
+   Wir fordern keinen Standalone-Modus an (`display: browser`), aber wer das
+   Icon als Web-App öffnet, teilt die Anmeldung nicht mit Safari — prüfen, ob
+   der Rückweg aus Checkout und aus Mail-Links dann funktioniert.
+3. **Flug-Key:** `select public.set_app_secret('FLIGHT_API_KEY', '…');` —
+   im Vault, nicht nur als Function Secret, sonst sieht
+   `flight_monitoring_enabled()` ihn nicht und die App kündigt keine Alerts an.
+4. **[N] Supabase:** Authentication → „Allow new users to sign up" **aus**
+   (Registrierung läuft über `auth-signup`); danach testet Claude eine
+   Registrierung. Sich selbst per SQL zum Admin machen (`docs/go-live.md`).
+5. **[N] Vercel:** Production Branch = `claude/taxi-talen-rebuild-rfp67x`,
+   Deployment Protection, Domain — `docs/go-live.md`, Phase 4.
+6. **[N] Domain-Umzug** `taxi-teilen.de` (Namecheap → Vercel + Resend), danach
+   [C] `SITE_URL`/`EMAIL_FROM` — Phase 5.
+7. **Rechtstexte + AV-Verträge** (Supabase, Vercel, Resend, Stripe) — Phase 6.
+8. **Stripe live** (KYB der UG) — Phase 7.
+9. **Produkt-Backlog:** weitere Zubringerstädte (`docs/routes.md`),
+   Initiator-Pfand per SetupIntent (P5), Profilseite (Name/Telefon,
+   DSGVO-Löschung), Bewertungen, Ungelesen-Zähler im Chat, Admin-Link im
+   Dashboard für `is_admin`-Nutzer, Eskalation für dauerhaft blockierte
+   Auszahlungen (`payout_blocked`).
+
+## Bekannte Grenzen (aus den Reviews, bewusst offen)
+
+**Geld — alle geloggt, keine bekannte Lücke im Normalbetrieb:**
+
+- *Transfer vs. Erstattung in derselben Millisekunde:* Stripe-Suche, erneutes
+  Lesen und `transfers.create` sind nicht atomar. Landet eine Erstattung genau
+  dazwischen, kann ein Anteil doppelt fließen (Log „payment moved on
+  meanwhile"). Schließen: Claim-Status `transferring` (CHECK
+  `payments_status_check` erweitern) und bewachtes Update vor dem Transfer.
+- *Zwei Admins, derselbe Fall, verschiedene Entscheidungen gleichzeitig:* Das
+  Geld des Verlierers ist bewegt, die Mails des Gewinners gehen raus; der
+  Verlierer bekommt 409 und ein Log „check by hand". Schließen: Claim
+  `resolving` auf `disputes` (Migration).
+- *`cancel-ride`:* Doppelklick bei P5 löst zweimal auf und vergibt den Strike
+  `late_cancel_initiator` doppelt (kein Unique-Index); der P4-Pfad
+  (`initiator_needed`, eigene Mitgliedschaft) ist ungeschützt und prüft keine
+  DB-Fehler. Fix: `dissolveRide` nutzen, Strike nur bei `cancelledNow`.
+- *`cron-lock-rides`:* zählt `dissolved` auch, wenn nichts aufgelöst wurde
+  (kosmetisch); `money.ts` schützt übernommene Fahrten schon.
+- *Stripe-Idempotenz 24 h:* Eine Erstattung, die wegen laufender Rückbuchung
+  abgelehnt wurde, scheitert bei Wiederholung innerhalb von 24 h erneut
+  (gecachter Fehler), auch wenn die Rückbuchung inzwischen gewonnen ist; danach
+  klappt sie (Aufräum-Lauf, Wiederholung).
+- *`stripe-webhook`:* `charge.dispute.created` und `charge.refunded` finden die
+  Zahlung nur über `stripe_charge_id`. Kommt so ein Event vor
+  `checkout.session.completed` an, wird es ohne Pause quittiert (bei Karte sehr
+  unwahrscheinlich; Fix: Fallback über die PaymentIntent-ID). Die Dedupe
+  automatischer Fälle ist Check-then-Insert (zwei gleichzeitige Zustellungen
+  öffnen höchstens zwei Fälle, das verlängert nur die Pause). Nach einer
+  Admin-Rückbuchung eines Transfers mit anschließender Erstattung loggt er
+  fälschlich „manual transfer reversal needed".
+- *Rückbuchung nach der Auszahlung:* Transfer-Rückbuchung nur von Hand im
+  Stripe-Dashboard; auf einer `completed`-Fahrt lässt `resolve-dispute` nur
+  „Auszahlung freigeben" zu.
+- *Blockierte Auszahlung:* Geld bleibt ohne Eskalation geparkt, bis das
+  Connect-Konto repariert ist.
+- *Meldung in letzter Sekunde:* Eine Meldung Millisekunden vor
+  `payout_due_at` kann einen schon laufenden Transfer verpassen (`cron-payout`
+  prüft vor jedem Transfer neu, das Fenster ist minimal).
+
+**Mails und Oberfläche:**
+
+- Wiederholt der Admin nach `update_failed` dieselbe Entscheidung, nennen die
+  Entscheidungs-Mails 0 € (die Zahlungen sind schon erstattet). Das Geld stimmt.
+- Für „Rückbuchung verloren" gibt es kein eigenes Mail-Template; der Initiator
+  bekommt die Erstattungs-Entscheidung mit dem entfallenden Anteil.
+- `src/hooks/use-rides.ts` ignoriert Lesefehler (Mitglieder, eigene Buchung,
+  Zahlung, Gruppenzahlungen): Eine bezahlte Buchung kann dann als unbezahlt,
+  eine Auszahlung als 0 € erscheinen. Der Server entscheidet trotzdem richtig.
+- Fahrt-Seite zeigt „Problem melden" auch nach `payout_due_at` und dem
+  Initiator außerhalb von `open`/`locked`; der Server lehnt sauber ab.
+- `cancel-membership` kennt kein `expected`-Feld gegen Uhrzeit-Versatz am
+  24-h-Cutoff (der Dialog prüft die Uhr beim Öffnen und beim Bestätigen, der
+  Server entscheidet). Eine P1-Doppelanfrage verschickt keine Storno-Mail
+  (bewusst, sonst doppelte Mails in anderen Fällen).
+- `_shared/rides.ts`: `loadProfiles` ignoriert DB-Fehler, `loadGroup` macht aus
+  jedem DB-Fehler `group_not_found`.
+- Tests: Die Function-Einstiegspunkte laufen nicht in Vitest (Deno-`serve`);
+  `open-dispute`, `mark-no-show` und `cancel-membership` sind nur per Review
+  abgedeckt, nicht per Simulation.
+- **Tech-Debt:** N+1-Queries in `cron-lock-rides`/`cron-payout`/
+  `cron-reminders` batchen.
 
 ## Betriebs-Wissen in Kürze
 
 - **Geld-Regeln:** `docs/policies.md`. Code: `_shared/pricing.ts` (15 %),
-  `_shared/policy.ts` (Fristen), `_shared/money.ts` (refund/transfer/
-  dissolve — Geld NUR hierüber bewegen).
+  `_shared/policy.ts` (Fristen), `_shared/money.ts` (Erstattung, Transfer,
+  Auflösung, Auszahlungs-Regel — Geld NUR hierüber bewegen).
 - **Edge Functions deployen:** Jede Function ist auf Supabase ein Einzeiler,
   der den Code aus GitHub an einem festen Commit lädt:
   `import "https://raw.githubusercontent.com/nikolasnoetzel/taxiteilen/<SHA>/supabase/functions/<name>/index.ts";`
   Nach einer Code-Änderung: pushen, dann die betroffenen Functions mit dem
-  neuen SHA neu deployen (Supabase-Connector `deploy_edge_function`).
+  neuen SHA neu deployen (Supabase-Connector `deploy_edge_function`) — auch
+  alle, die eine geänderte `_shared`-Datei importieren
+  (`grep -l "_shared/money.ts" supabase/functions/*/index.ts`).
   `verify_jwt`: **an** für alle Nutzer-Functions (Fahrt erstellen,
   beitreten, stornieren, Connect, Disputes, Flug), **aus** nur für
   `stripe-webhook` (Stripe-Signatur), die fünf `cron-*`/`process-email-queue`
   (Cron-Secret) und `auth-signup`/`auth-recover` (öffentlich, gedrosselt).
   Beim Redeploy die bisherige Einstellung beibehalten.
+- **Migrationen:** immer vor den Functions, die sie brauchen; jede neue
+  Migration ist idempotent geschrieben. Stand in `docs/go-live.md`, Phase 1.
 - **Frontend deployen:** Vercel baut den Production Branch automatisch; per
   Connector geht es mit `create_deployment` (gitSource, Ref = Branch, SHA).
 - **Secrets:** `select public.set_app_secret('NAME', 'wert');` im SQL-Editor.
@@ -74,8 +236,13 @@ Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
 - **Crons prüfen:** `select jobname, schedule from cron.job;` und die
   Antworten in `net._http_response` (alle 200 erwartet).
 - **Admin:** `/admin` bzw. `resolve-dispute` mit `resolution:
-  resolved_refund | resolved_payout | resolved_dissolve`. Admin =
+  resolved_refund | resolved_payout | resolved_dissolve |
+  resolved_chargeback_lost` (letzteres nur für Kartenrückbuchungen). Bei
+  `transfer_exists_check_by_hand`: Transfer im Stripe-Dashboard vollständig
+  zurückbuchen und dieselbe Entscheidung wiederholen, oder „Auszahlung
+  freigeben". Bei `update_failed`: dieselbe Entscheidung wiederholen. Admin =
   `profiles.is_admin`, nur per SQL setzbar.
 - **Zeitreise für Tests:** `docs/stripe-setup.md`.
-- **Lokal:** `npx vitest run` · `npx tsc --noEmit` · `npm run build` ·
-  `node scripts/ui-smoke.mjs`.
+- **Lokal:** `npx vitest run` · `npx tsc --noEmit -p tsconfig.app.json` ·
+  `npm run build` · `node scripts/ui-smoke.mjs` · `deno check` je Function
+  (Deno-Binary und `deno.json` mit `nodeModulesDir: none`).

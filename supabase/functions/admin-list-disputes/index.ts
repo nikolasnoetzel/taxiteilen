@@ -54,8 +54,13 @@ serve(handler(async (req) => {
         payout_due_at: ctx.group.payout_due_at,
         initiator_id: ctx.group.initiator_id,
       };
-    } catch (_err) {
-      // Gruppe gelöscht — Dispute trotzdem anzeigen
+    } catch (err) {
+      // Show the dispute anyway (its payments below still tell the money
+      // side), but leave a trace: disputes are deleted with their ride, so
+      // this is a failed read, not a missing ride.
+      console.error("admin-list-disputes: ride lookup failed", {
+        dispute: dispute.id, ride: dispute.ride_group_id, error: (err as Error).message,
+      });
     }
     const { data: payments, error: paymentsError } = await admin
       .from("payments")

@@ -27,10 +27,13 @@
 --
 -- Idempotent. Läuft gefahrlos, während noch der alte Function-Code aktiv ist:
 -- der alte stripe-webhook setzt source nicht — der Default 'user' hält seine
--- Inserts gültig. Webhook-Disputes, die zwischen Migration und Deploy so noch
--- entstehen, ordnet ein erneuter Lauf von Abschnitt 1b zu (siehe unten).
+-- Inserts gültig, und der Trigger aus 1a ordnet sie beim Insert über den
+-- Reason-Präfix richtig zu (sonst würden sie als Meldung des Mitfahrers zählen
+-- bzw. am neuen Unique-Index scheitern, wenn der Mitfahrer schon selbst eine
+-- offene Meldung hat).
 -- Reihenfolge beim Ausrollen: erst diese Migration, dann die Functions
--- (die neuen Functions lesen/schreiben disputes.source).
+-- (die neuen Functions lesen/schreiben disputes.source). Nach dem Deploy von
+-- mark-no-show Abschnitt 3 einmal erneut ausführen (siehe dort).
 -- ============================================================================
 
 -- 1a. Spalte ------------------------------------------------------------------
@@ -43,9 +46,34 @@ COMMENT ON COLUMN public.disputes.source IS
   'Wer den Fall eröffnet hat: user (open-dispute), stripe_chargeback / stripe_partial_refund (stripe-webhook). '
   'raised_by ist bei Stripe-Fällen der betroffene Mitfahrer, nicht der Melder.';
 
+-- Übergang: der alte stripe-webhook legt seine Disputes ohne source an. Der
+-- Trigger ordnet sie beim Insert über dieselben Präfixe zu wie 1b — BEFORE
+-- INSERT, also vor der Prüfung des Unique-Index aus 2a. Mit dem neuen Code
+-- greift er nie: stripe-webhook setzt source selbst, und open-dispute stellt
+-- Nutzertexten mit diesen Präfixen 'Meldung: ' voran.
+CREATE OR REPLACE FUNCTION public.disputes_classify_source()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+  IF NEW.source = 'user' THEN
+    IF starts_with(NEW.reason, 'Stripe chargeback (') THEN
+      NEW.source := 'stripe_chargeback';
+    ELSIF starts_with(NEW.reason, 'Stripe-Teilerstattung (') THEN
+      NEW.source := 'stripe_partial_refund';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS disputes_classify_source ON public.disputes;
+CREATE TRIGGER disputes_classify_source
+  BEFORE INSERT ON public.disputes
+  FOR EACH ROW EXECUTE FUNCTION public.disputes_classify_source();
+
 -- 1b. Bestand zuordnen (Präfixe wie in stripe-webhook / resolve-dispute).
---     Idempotent — nach dem Deploy des neuen stripe-webhook einmal erneut
---     ausführen, falls der alte Webhook in der Zwischenzeit Disputes angelegt hat.
 UPDATE public.disputes
 SET source = 'stripe_chargeback'
 WHERE source = 'user'
@@ -83,7 +111,7 @@ BEGIN
   ) d;
 
   IF duplicates IS NOT NULL THEN
-    RAISE EXCEPTION 'dispute_integrity: mehrere offene Nutzer-Meldungen derselben Person zur selben Fahrt — Migration abgebrochen, nichts geändert.'
+    RAISE EXCEPTION 'dispute_integrity: mehrere offene Nutzer-Meldungen derselben Person zur selben Fahrt — Migration abgebrochen, Index nicht angelegt.'
       USING DETAIL = duplicates,
             HINT = 'Pro Zeile alle bis auf die älteste Meldung von Hand schließen, z. B. '
                    'UPDATE public.disputes SET status = ''resolved_payout'', resolution_note = ''Duplikat von <älteste id>'', resolved_at = now() '
@@ -120,7 +148,7 @@ BEGIN
   ) s;
 
   IF duplicates IS NOT NULL THEN
-    RAISE EXCEPTION 'dispute_integrity: doppelte no_show_initiator-Strikes für dieselbe Fahrt — Migration abgebrochen, nichts geändert.'
+    RAISE EXCEPTION 'dispute_integrity: doppelte no_show_initiator-Strikes für dieselbe Fahrt — Migration abgebrochen, Index nicht angelegt.'
       USING DETAIL = duplicates,
             HINT = 'Pro Zeile alle bis auf den ältesten Strike löschen (DELETE FROM public.strikes WHERE id IN (<neuere ids>)). '
                    'Danach profiles.blocked_at der Betroffenen prüfen: eine Sperre, die erst durch den doppelten Strike '
@@ -133,6 +161,10 @@ BEGIN
 END $$;
 
 -- 3. no_show_marked-Mails der bestehenden No-Shows als verschickt markieren ---
+--    Idempotent. Nach dem Deploy des neuen mark-no-show einmal erneut
+--    ausführen: No-Shows, die der alte Code zwischen Migration und Deploy noch
+--    markiert (und gemailt) hat, haben sonst keinen Marker, und ein erneuter
+--    Aufruf von mark-no-show für denselben Mitfahrer würde ein zweites Mal mailen.
 INSERT INTO public.ride_group_events (ride_group_id, event)
 SELECT m.ride_group_id, 'no_show_marked:' || m.id::text
 FROM public.memberships m

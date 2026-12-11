@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, RotateCcw, ShieldX } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CreditCard, RotateCcw, ShieldX } from "lucide-react";
 import { toast } from "sonner";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -16,40 +16,108 @@ import { useProfile } from "@/hooks/use-profile";
 import { api, type AdminDispute } from "@/lib/api";
 import { formatEuro, formatDepartureLong } from "@/lib/format";
 
-const RESOLUTIONS = [
-  {
-    key: "resolved_payout" as const,
-    label: "Auszahlung freigeben",
-    icon: CheckCircle2,
-    hint: "Meldung unbegründet — cron-payout läuft normal weiter.",
-  },
-  {
-    key: "resolved_refund" as const,
-    label: "Melder erstatten",
-    icon: RotateCcw,
-    hint: "Nur die Zahlung des Melders wird zurückerstattet.",
-  },
-  {
-    key: "resolved_dissolve" as const,
-    label: "Fahrt auflösen",
-    icon: ShieldX,
-    hint: "P7: ALLE Zahlungen der Gruppe werden erstattet, die Fahrt wird storniert.",
-  },
-];
+type DisputeKind = "user" | "stripe_chargeback" | "stripe_partial_refund";
+
+/**
+ * Who opened the case. Same rule as resolve-dispute: the source column when
+ * it says so, otherwise the reason prefix stripe-webhook writes (works with
+ * and without the dispute_integrity migration).
+ */
+function disputeKind(dispute: AdminDispute["dispute"]): DisputeKind {
+  if (dispute.source && dispute.source !== "user") return dispute.source;
+  if (dispute.reason.startsWith("Stripe chargeback (")) return "stripe_chargeback";
+  if (dispute.reason.startsWith("Stripe-Teilerstattung (")) return "stripe_partial_refund";
+  return "user";
+}
+
+const KIND_LABEL: Record<DisputeKind, string | null> = {
+  user: null,
+  stripe_chargeback: "Kartenrückbuchung (automatisch angelegt)",
+  stripe_partial_refund: "Teilerstattung im Stripe-Dashboard (automatisch angelegt)",
+};
+
+type ResolutionKey = "resolved_payout" | "resolved_refund" | "resolved_dissolve" | "resolved_chargeback_lost";
+
+/**
+ * Which decisions a case offers. Card chargebacks: Stripe refuses refunds of
+ * a disputed charge, so resolve-dispute only accepts "Auszahlung freigeben"
+ * (won, or the platform carries the loss) and "Rückbuchung verloren".
+ */
+function resolutionsFor(kind: DisputeKind) {
+  const all = [
+    {
+      key: "resolved_payout" as ResolutionKey,
+      label: "Auszahlung freigeben",
+      icon: CheckCircle2,
+      hint:
+        kind === "stripe_chargeback"
+          ? "Rückbuchung gewonnen oder Verlust übernommen — cron-payout zahlt den Anteil normal aus."
+          : "Meldung unbegründet — cron-payout läuft normal weiter.",
+      show: true,
+    },
+    {
+      key: "resolved_refund" as ResolutionKey,
+      label: kind === "user" ? "Melder erstatten" : "Mitfahrer erstatten",
+      icon: RotateCcw,
+      hint:
+        kind === "stripe_partial_refund"
+          ? "Der Restbetrag der Zahlung wird an den Mitfahrer erstattet, sein Anteil nicht ausgezahlt."
+          : "Nur die Zahlung des Melders wird zurückerstattet.",
+      show: kind !== "stripe_chargeback",
+    },
+    {
+      key: "resolved_dissolve" as ResolutionKey,
+      label: "Fahrt auflösen",
+      icon: ShieldX,
+      hint: "P7: ALLE Zahlungen der Gruppe werden erstattet, die Fahrt wird storniert.",
+      show: kind !== "stripe_chargeback",
+    },
+    {
+      key: "resolved_chargeback_lost" as ResolutionKey,
+      label: "Rückbuchung verloren",
+      icon: CreditCard,
+      hint:
+        "Die Bank hat dem Mitfahrer das Geld zurückgegeben: sein Anteil wird nie ausgezahlt. " +
+        "Geht erst, wenn Stripe die Rückbuchung als verloren führt.",
+      show: kind === "stripe_chargeback",
+    },
+  ];
+  return all.filter((r) => r.show);
+}
+
+/** Toast after a decision; mentions refunds that are still on their way. */
+function resolvedText(result: { refunds_pending?: number; chargeback_pending?: number }): string {
+  const parts = ["Fall entschieden."];
+  if (result.refunds_pending) {
+    parts.push(
+      `${result.refunds_pending} Erstattung(en) haben gerade nicht geklappt — die Auszahlungs-Routine holt sie automatisch nach.`,
+    );
+  }
+  if (result.chargeback_pending) {
+    parts.push(
+      `Bei ${result.chargeback_pending} Zahlung(en) läuft eine Kartenrückbuchung, dort entscheidet die Bank.`,
+    );
+  }
+  return parts.join(" ");
+}
 
 const DisputeCard = ({ item, onDone }: { item: AdminDispute; onDone: () => void }) => {
   const [busy, setBusy] = useState<string | null>(null);
   const [strikeInitiator, setStrikeInitiator] = useState(false);
 
-  const resolve = async (resolution: (typeof RESOLUTIONS)[number]["key"]) => {
+  const kind = disputeKind(item.dispute);
+  const resolutions = resolutionsFor(kind);
+  const canDissolve = resolutions.some((r) => r.key === "resolved_dissolve");
+
+  const resolve = async (resolution: ResolutionKey) => {
     setBusy(resolution);
     try {
-      await api.resolveDispute({
+      const result = await api.resolveDispute({
         dispute_id: item.dispute.id,
         resolution,
         strike_initiator: resolution === "resolved_dissolve" ? strikeInitiator : undefined,
       });
-      toast.success("Fall entschieden.");
+      toast.success(resolvedText(result));
       onDone();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unbekannter Fehler");
@@ -58,9 +126,9 @@ const DisputeCard = ({ item, onDone }: { item: AdminDispute; onDone: () => void 
     }
   };
 
-  const paidTotal = item.payments
-    .filter((p) => ["paid", "retained"].includes(p.status))
-    .reduce((sum, p) => sum + p.amount_cents, 0);
+  // Money still on the platform account (HELD_STATUSES in _shared/money.ts)
+  const heldPayments = item.payments.filter((p) => ["paid", "retained", "transfer_failed"].includes(p.status));
+  const paidTotal = heldPayments.reduce((sum, p) => sum + p.amount_cents, 0);
 
   return (
     <Card className="min-w-0">
@@ -79,9 +147,14 @@ const DisputeCard = ({ item, onDone }: { item: AdminDispute; onDone: () => void 
       </CardHeader>
       <CardContent className="space-y-4 p-5 pt-0 sm:p-6 sm:pt-0">
         <div className="rounded-lg bg-muted/60 p-3 text-sm">
+          {KIND_LABEL[kind] && (
+            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-foreground">{KIND_LABEL[kind]}</p>
+          )}
           <p className="mb-1 font-medium text-foreground [overflow-wrap:anywhere]">
+            {/* Stripe cases: raised_by is the affected rider, nobody reported anything */}
+            {kind !== "user" && "Betroffener Mitfahrer: "}
             {item.reporter?.name ?? "Unbekannt"}
-            {item.reporter?.is_initiator ? " (Initiator)" : " (Mitfahrer)"}
+            {kind === "user" && (item.reporter?.is_initiator ? " (Initiator)" : " (Mitfahrer)")}
             {item.reporter?.email ? ` · ${item.reporter.email}` : ""}
           </p>
           <p className="break-words text-muted-foreground">„{item.dispute.reason}"</p>
@@ -90,12 +163,19 @@ const DisputeCard = ({ item, onDone }: { item: AdminDispute; onDone: () => void 
         <p className="text-sm text-muted-foreground">
           Eingefrorenes Geld:{" "}
           <strong className="text-foreground">{formatEuro(paidTotal)}</strong>{" "}
-          aus {item.payments.filter((p) => ["paid", "retained"].includes(p.status)).length} Zahlung(en)
+          aus {heldPayments.length} Zahlung(en)
         </p>
+
+        {kind === "stripe_chargeback" && (
+          <p className="text-sm text-muted-foreground">
+            Bei einer Kartenrückbuchung entscheidet die Bank, erstatten oder auflösen geht hier nicht. Führt Stripe sie
+            als verloren: „Rückbuchung verloren“. Gewonnen, oder trägt die Plattform den Verlust: „Auszahlung freigeben“.
+          </p>
+        )}
 
         {/* Phones: one full-width 44px button per decision; sm+: the original inline row */}
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-          {RESOLUTIONS.map(({ key, label, icon: Icon, hint }) => (
+          {resolutions.map(({ key, label, icon: Icon, hint }) => (
             <Button
               key={key}
               variant={key === "resolved_payout" ? "default" : "outline"}
@@ -109,13 +189,15 @@ const DisputeCard = ({ item, onDone }: { item: AdminDispute; onDone: () => void 
               {busy === key ? "Wird ausgeführt…" : label}
             </Button>
           ))}
-          <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-muted-foreground sm:ml-1 sm:min-h-0 sm:gap-2 sm:text-xs">
-            <Checkbox
-              checked={strikeInitiator}
-              onCheckedChange={(v) => setStrikeInitiator(v === true)}
-            />
-            Beim Auflösen: Strike für den Initiator (No-Show)
-          </label>
+          {canDissolve && (
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-muted-foreground sm:ml-1 sm:min-h-0 sm:gap-2 sm:text-xs">
+              <Checkbox
+                checked={strikeInitiator}
+                onCheckedChange={(v) => setStrikeInitiator(v === true)}
+              />
+              Beim Auflösen: Strike für den Initiator (No-Show)
+            </label>
+          )}
         </div>
       </CardContent>
     </Card>

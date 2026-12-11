@@ -25,8 +25,33 @@ const ERROR_MESSAGES: Record<string, string> = {
   ride_not_departed: "Das geht erst nach der Abfahrt.",
   window_closed: "Das Zeitfenster dafür ist abgelaufen.",
   dispute_already_open: "Du hast bereits ein Problem gemeldet.",
+  dispute_window_closed:
+    "Probleme kannst du nur bis 48 Stunden nach der Abfahrt melden. Diese Frist ist abgelaufen.",
   payout_already_done: "Die Auszahlung ist bereits erfolgt.",
   dispute_not_found: "Dieser Fall ist bereits entschieden oder existiert nicht.",
+  membership_changed:
+    "Deine Buchung hat sich gerade geändert. Bitte lade die Seite neu und prüfe den aktuellen Stand.",
+  // mark-no-show: the initiator marks someone else's seat, so not "Deine Buchung"
+  rider_booking_changed:
+    "Die Buchung dieses Mitfahrers hat sich gerade geändert, zum Beispiel durch eine Stornierung. Bitte lade die Seite neu und prüfe den aktuellen Stand.",
+  // Admin (resolve-dispute). These only stand in when the function sends no
+  // text of its own (see SERVER_TEXT_FIRST).
+  chargeback_decision_required:
+    "Bei einer Kartenrückbuchung entscheidet die Bank über das Geld — erstatten oder auflösen geht hier nicht. Schließe den Fall mit „Auszahlung freigeben“ (Rückbuchung gewonnen oder Verlust übernommen) oder mit „Rückbuchung verloren“.",
+  transfer_exists_check_by_hand:
+    "Die Auszahlung an den Initiator ist doch erfolgt (jetzt vermerkt), deshalb wurde nichts erstattet. Erstatte erst, nachdem du den Transfer im Stripe-Dashboard zurückgebucht hast — oder schließe den Fall mit „Auszahlung freigeben“.",
+  chargeback_open:
+    "Für diese Zahlung läuft eine Kartenrückbuchung, Stripe lässt keine Erstattung zu. Entscheide zuerst die Rückbuchung und dann diesen Fall.",
+  not_a_chargeback: "„Rückbuchung verloren“ gibt es nur für Kartenrückbuchungen.",
+  chargeback_not_found: "Diese Rückbuchung finden wir bei Stripe nicht. Prüfe sie im Stripe-Dashboard.",
+  chargeback_not_lost:
+    "Stripe führt die Rückbuchung noch nicht als verloren. „Rückbuchung verloren“ geht erst, wenn sie verloren oder akzeptiert ist – trägt die Plattform den Verlust, gib stattdessen die Auszahlung frei.",
+  chargeback_payment_not_found: "Zu dieser Rückbuchung gibt es in der Fahrt keine Zahlung.",
+  group_not_dissolvable: "Die Fahrt kann in ihrem jetzigen Status nicht aufgelöst werden. Bitte lade die Seite neu.",
+  // Thrown after the money step: only closing the case failed. The same
+  // decision again is safe (refunds are idempotent, strike and mails follow the close).
+  update_failed:
+    "Die Entscheidung wurde ausgeführt, der Fall konnte aber nicht als entschieden gespeichert werden. Bitte wähle dieselbe Entscheidung noch einmal.",
   forbidden: "Dafür fehlt dir die Berechtigung.",
   invalid_email: "Bitte gib eine gültige E-Mail-Adresse ein.",
   weak_password: "Dein Passwort braucht mindestens 8 Zeichen.",
@@ -55,6 +80,28 @@ const ERROR_MESSAGES: Record<string, string> = {
 
 const NETWORK_ERROR = "Keine Verbindung. Bitte prüfe dein Internet und versuche es noch einmal.";
 
+/**
+ * Codes whose server text carries what the admin needs for this very case
+ * (how many payments, which decision is left): that text wins, the entry in
+ * ERROR_MESSAGES is only the fallback. For every other code our own text wins.
+ */
+const SERVER_TEXT_FIRST = new Set([
+  "chargeback_decision_required",
+  "transfer_exists_check_by_hand",
+  "payout_already_done",
+  "chargeback_open",
+  "not_a_chargeback",
+  "chargeback_not_found",
+  "chargeback_not_lost", // names Stripe's current dispute status
+  "chargeback_payment_not_found",
+  "group_not_dissolvable", // names the ride's status
+]);
+
+function errorText(code: string, serverMessage: string | undefined): string {
+  if (SERVER_TEXT_FIRST.has(code)) return serverMessage ?? ERROR_MESSAGES[code] ?? GENERIC_ERROR;
+  return ERROR_MESSAGES[code] ?? serverMessage ?? GENERIC_ERROR;
+}
+
 export interface AdminDispute {
   dispute: {
     id: string;
@@ -63,6 +110,12 @@ export interface AdminDispute {
     reason: string;
     status: string;
     created_at: string;
+    /**
+     * Who opened the case (migration 20261211090000_dispute_integrity).
+     * Missing while an older admin-list-disputes is deployed: then the reason
+     * prefix tells (see disputeKind in Admin.tsx).
+     */
+    source?: "user" | "stripe_chargeback" | "stripe_partial_refund";
   };
   group: {
     id: string;
@@ -97,18 +150,21 @@ async function invoke<T>(fn: string, body: Record<string, unknown>): Promise<T> 
         /* not JSON, e.g. a gateway error page */
       }
     }
-    throw new Error(ERROR_MESSAGES[code] ?? serverMessage ?? GENERIC_ERROR);
+    throw new Error(errorText(code, serverMessage));
   }
   if (data?.error) {
     const serverMessage =
       typeof data.message === "string" && data.message && data.message !== data.error ? data.message : undefined;
-    throw new Error(ERROR_MESSAGES[data.error] ?? serverMessage ?? GENERIC_ERROR);
+    throw new Error(errorText(String(data.error), serverMessage));
   }
   return data as T;
 }
 
 /** Where StripeOnboarding continues after Stripe sends the user back. */
 export const ONBOARDING_NEXT_KEY = "taxiteilen.onboarding.next";
+
+/** CreateRide's form draft (sessionStorage), kept across the Stripe onboarding detour. */
+export const CREATE_RIDE_DRAFT_KEY = "taxiteilen.createRide.draft";
 
 /** Stripe's return_url is fixed — remember where onboarding was started (same-site paths only). */
 export function rememberOnboardingReturn(path: string) {
@@ -181,10 +237,20 @@ export const api = {
 
   resolveDispute: (input: {
     dispute_id: string;
-    resolution: "resolved_refund" | "resolved_payout" | "resolved_dissolve";
+    // resolved_chargeback_lost: card chargebacks only (resolve-dispute), the bank refunded the rider
+    resolution: "resolved_refund" | "resolved_payout" | "resolved_dissolve" | "resolved_chargeback_lost";
     note?: string;
     strike_initiator?: boolean;
-  }) => invoke<{ status: string }>("resolve-dispute", input),
+  }) =>
+    invoke<{
+      status: string;
+      decision?: string;
+      refunds?: number;
+      /** Dissolve: refunds that failed for a passing reason; cron-payout's sweep finishes them. */
+      refunds_pending?: number;
+      /** Dissolve: refunds Stripe refused because of an open card chargeback; the bank decides. */
+      chargeback_pending?: number;
+    }>("resolve-dispute", input),
 
   connectStatus: () =>
     invoke<{

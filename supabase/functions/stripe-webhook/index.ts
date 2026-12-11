@@ -145,10 +145,18 @@ serve(async (req) => {
             console.warn("Duplicate checkout completion — refunding the extra charge", {
               paymentId, duplicateIntent: piId, keptIntent: existingPayment.stripe_payment_intent_id,
             });
-            await stripe.refunds.create(
-              { payment_intent: piId },
-              { idempotencyKey: `dup-refund-${piId}` }
-            );
+            try {
+              await stripe.refunds.create(
+                { payment_intent: piId },
+                { idempotencyKey: `dup-refund-${piId}` }
+              );
+            } catch (err) {
+              // A redelivery more than 24 h after a refund whose response was
+              // lost: the idempotency key has expired and Stripe refuses a
+              // second refund — the money is back with the rider, done.
+              if ((err as { code?: string })?.code !== "charge_already_refunded") throw err;
+              console.info("Duplicate charge was already refunded", { paymentId, duplicateIntent: piId });
+            }
             break;
           }
           if (existingPayment?.status === "paid" && existingPayment.stripe_payment_intent_id === piId) {
@@ -480,10 +488,12 @@ serve(async (req) => {
       case "account.updated": {
         const account = event.data.object as Stripe.Account;
         const complete = connectReady(account);
-        await admin
+        const { error: profileError } = await admin
           .from("profiles")
           .update({ stripe_connect_onboarding_complete: complete })
           .eq("stripe_connect_account_id", account.id);
+        // A lost update would leave the cached flag stale → 500, Stripe retries.
+        if (profileError) throw new Error(`profiles update failed: ${profileError.message}`);
         break;
       }
 

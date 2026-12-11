@@ -71,10 +71,14 @@ export async function loadProfile(admin: SupabaseClient, userId: string): Promis
 
 export async function loadProfiles(admin: SupabaseClient, userIds: string[]): Promise<Map<string, ProfileRow>> {
   if (userIds.length === 0) return new Map();
-  const { data } = await admin
+  const { data, error } = await admin
     .from("profiles")
     .select("user_id, full_name, email, stripe_customer_id, stripe_connect_account_id, stripe_connect_onboarding_complete, blocked_at, is_admin")
     .in("user_id", userIds);
+  // Callers use this for e-mail recipients after money has moved, so a read
+  // error must not turn a finished action into an error response — but it
+  // must not vanish either.
+  if (error) console.error("loadProfiles failed", { userIds: userIds.length, error: error.message });
   return new Map((data ?? []).map((p: ProfileRow) => [p.user_id, p]));
 }
 

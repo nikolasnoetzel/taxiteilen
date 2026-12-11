@@ -95,8 +95,15 @@ SELECT public.invoke_edge_function('cron-payout');
 
 ## Offene Risiken / später
 
-- **Chargeback nach Auszahlung:** Webhook loggt „manual transfer reversal
-  needed" — im Dashboard `Transfers → Reverse` ausführen. Automatisierung später.
+- **Kartenrückbuchung (Chargeback):** Der Webhook legt automatisch einen Fall
+  an (`source = 'stripe_chargeback'`), der die Auszahlung pausiert; im
+  Admin-Tool „Auszahlung freigeben" oder „Rückbuchung verloren" (Regeln in
+  `docs/policies.md`). Nach der Auszahlung loggt er zusätzlich „manual
+  transfer reversal needed" — die Rückbuchung des Transfers
+  (`Transfers → Reverse`) bleibt Handarbeit.
+- **Admin-Entscheidung trifft auf einen schon ausgezahlten Anteil**
+  (`transfer_exists_check_by_hand`): Transfer im Dashboard vollständig
+  zurückbuchen, dann dieselbe Entscheidung im Admin-Tool wiederholen.
 - **Initiator-Pfand:** P5 bestraft aktuell nur mit Strikes. Option später:
   SetupIntent beim Erstellen, Strafgebühr bei Late-Cancel.
 - **Extended Authorization** (Holds >7 Tage) wäre eine Alternative zur

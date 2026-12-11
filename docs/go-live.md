@@ -1,7 +1,8 @@
 # Go-Live-Checkliste: taxi-teilen.de mit Stripe Connect
 
-Stand: 10.12.2026. Seit dieser Session läuft TaxiTeilen **ohne Lovable** auf
-eigener Infrastruktur. Legende: ✅ erledigt · **[N]** macht Nikolas
+Stand: 11.12.2026. TaxiTeilen läuft seit dem 10.12. **ohne Lovable** auf
+eigener Infrastruktur. Was diese Runde noch auszurollen ist, steht in
+`docs/ROADMAP.md` → „Ausrollen dieser Runde". Legende: ✅ erledigt · **[N]** macht Nikolas
 (Dashboards, zu denen nur er Zugang hat) · **[C]** macht Claude.
 
 ## Architektur (neu)
@@ -24,13 +25,31 @@ ohne Redeploy). Bekannte Schlüssel: `STRIPE_SECRET_KEY`,
 Das alte Lovable-Projekt (Supabase `gabdgtrutcbozhpltxxn`) bleibt
 unangetastet als v1 bestehen und hält bis zum Umzug noch die Domain.
 
-## Phase 1 — Backend ✅
+## Phase 1 — Backend ✅ (bis auf Runde 3)
 
-- ✅ Alle Migrationen auf `bkkvhislnpgfbcnarsls` angewendet (v2-Schema,
-  Härtung, 13 Flughäfen / 28 Strecken / 40 Taxizentralen, Mail-Drossel).
-- ✅ 20 Edge Functions deployt, 5 pg_cron-Jobs laufen (E-Mail-Queue jede
-  Minute, Fahrt-Fixierung alle 10 min, Auszahlung alle 15 min,
-  Flugstatus alle 15 min, Erinnerungen stündlich).
+Migrationen auf `bkkvhislnpgfbcnarsls`, in Dateinamen-Reihenfolge aus
+`supabase/migrations/`:
+
+| Migration | Inhalt | Stand |
+|---|---|---|
+| `20260311…` bis `20260415…` | v1-Basis aus der Lovable-Zeit | ✅ 10.12. |
+| `20260707100000_v2_rebuild` | v2-Schema, Basis aller CHECK-Constraints | ✅ 10.12. |
+| `20260826174500_signup_metadata_in_trigger` | AGB-Zustimmung + Telefon über den Signup-Trigger | ✅ 10.12. |
+| `20260826181000_profiles_column_grants` | Spaltenrechte `profiles` (kein Selbst-Admin) | ✅ 10.12. |
+| `20260826182000_ride_history_visibility` | Mitfahrer sehen abgesagte/vergangene Fahrten | ✅ 10.12. |
+| `20261210100000_standalone_hardening` | Standalone-Härtung (RPCs nur `service_role`, Cron-Ziel) | ✅ 10.12. |
+| `20261210110000_routes_germany` | 13 Flughäfen, 28 Strecken, 40 Taxizentralen | ✅ 10.12. |
+| `20261210120000_auth_email_throttle_rpc` | Mail-Drossel für Auth-Mails | ✅ 10.12. |
+| `20261210130000_auth_hardening` | Auth-Härtung (Konto-Vorbelegung, Limits) | ✅ 10.12. |
+| `20261210130100_flight_privacy` | Flugdaten nur für die Gruppe (`get_ride_flights`) | ✅ 11.12. (nach dem neuen Frontend) |
+| `20261210140000_flight_monitoring_flag` | `flight_monitoring_enabled()` | ✅ 11.12. |
+| `20261211090000_dispute_integrity` | `disputes.source`, eine offene Meldung pro Person, ein No-Show-Strike pro Fahrt, No-Show-Mail-Marker | **offen** — **vor** den neuen `stripe-webhook`/`open-dispute`/`admin-list-disputes`; nach dem Deploy von `mark-no-show` Abschnitt 3 noch einmal |
+
+- ✅ 20 Edge Functions deployt (Stand `7356305`), 5 pg_cron-Jobs laufen
+  (E-Mail-Queue jede Minute, Fahrt-Fixierung alle 10 min, Auszahlung alle
+  15 min, Flugstatus alle 15 min, Erinnerungen stündlich).
+- [C] Runde 3 ausrollen: Migration oben, dann 10 Functions in der
+  Reihenfolge aus `docs/ROADMAP.md`, dann das Frontend.
 - ✅ Vault: Stripe-Keys + beide Webhook-Secrets, Resend-Key, `SITE_URL`
   (= `https://taxiteilen.vercel.app`), `ALLOWED_ORIGINS`.
 - [N] Supabase Dashboard → Authentication → Sign In / Providers →
@@ -140,6 +159,12 @@ Die Domain `taxi-teilen.de` liegt bei Namecheap (Nameserver
 - Festpreise einmal gegen den Markt prüfen (`docs/routes.md`), Taxizentralen
   stichprobenartig anrufen.
 - Optional: Flugdaten-API (AeroDataBox über RapidAPI) für automatische
-  Verspätungs-Hinweise — Key in den Vault als `FLIGHT_API_KEY`. Ohne Key
-  bleibt die Flugkarte rein informativ.
+  Verspätungs-Hinweise — Key in den Vault:
+  `select public.set_app_secret('FLIGHT_API_KEY', '…');`. Nur der Vault
+  zählt: `flight_monitoring_enabled()` sieht keine Function Secrets, und ohne
+  Key verspricht die Fahrtseite keine Alerts (die Flugkarte bleibt rein
+  informativ).
+- Echter iPhone-Test vor dem Launch (Safari und Home-Bildschirm-Icon, iOS 26
+  „Als Web-App öffnen"): Checkout, Onboarding und Mail-Links kommen
+  eingeloggt zurück — siehe `docs/ROADMAP.md`, Offene Punkte.
 - Erste echte Fahrt mit Freunden spielen.

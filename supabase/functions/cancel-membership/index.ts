@@ -61,6 +61,14 @@ serve(handler(async (req) => {
   // failed rows carry an amount_cents too, but nothing was charged.
   const wasPaid = payment?.status === "paid";
   const unpaid = !payment || ["requires_payment", "failed"].includes(payment.status);
+  // A live seat next to a 'retained' payment is a P2 cancel whose retain step
+  // already ran but whose seat cancel did not (DB error, or a concurrent
+  // request of the same rider won the seat compare-and-swap and failed). Only
+  // cancel-membership retains a live seat's payment (mark-no-show sets the
+  // seat to no_show first), and the attempt that retained it sent no mail —
+  // whichever request cancels the seat now tells the rider. Time only moves
+  // forward, so this cancel is late as well.
+  const finishesLateCancel = !free && payment?.status === "retained";
 
   /**
    * Cancel the seat. `from` is the compare-and-swap guard: a webhook that
@@ -130,6 +138,8 @@ serve(handler(async (req) => {
           free ? templates.cancelled_free(emailCtx, payment.amount_cents) : templates.cancelled_late(emailCtx, payment.amount_cents),
           free ? "cancelled_free" : "cancelled_late"
         );
+      } else if (finishesLateCancel) {
+        await enqueueEmail(admin, riderProfile.email, templates.cancelled_late(emailCtx, payment.amount_cents), "cancelled_late");
       } else if (unpaid) {
         // Checkout never completed: confirm the cancel without any money talk.
         // (A payment that was already refunded or retained elsewhere gets no

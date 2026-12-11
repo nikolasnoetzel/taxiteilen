@@ -12,18 +12,24 @@
 // webhook backstop (stripe-webhook SEAT_KEEPS_PAYMENT). Money another flow
 // settled meanwhile (refund by a dissolve or dispute decision) is never turned
 // into 'retained'.
-// The rider is told exactly once per membership (marker in ride_group_events).
+// The rider is told exactly once per membership (marker in ride_group_events),
+// and only while the ride still stands: a dissolve racing with this call
+// refunds retained money too (Auflösungs-Regel), so "kept" would be wrong.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { loadGroup, loadProfile } from "../_shared/rides.ts";
 import { enqueueEmail, templates } from "../_shared/emails.ts";
 
-/** The seat or its payment changed while we were marking (cancel, dissolve, second tab). */
+/**
+ * The rider's seat or payment changed while we were marking (the rider
+ * cancelled, the ride was dissolved). Not 'membership_changed': that code's
+ * text speaks of the caller's OWN booking ("Deine Buchung …").
+ */
 function changedMeanwhile(): ApiError {
   return new ApiError(
-    "membership_changed",
+    "rider_booking_changed",
     409,
-    "Die Buchung hat sich gerade geändert. Bitte lade die Seite neu und prüfe den aktuellen Stand.",
+    "Die Buchung dieses Mitfahrers hat sich gerade geändert, zum Beispiel durch eine Stornierung. Bitte lade die Seite neu und prüfe den aktuellen Stand.",
   );
 }
 
@@ -38,6 +44,10 @@ serve(handler(async (req) => {
 
   const { group, emailCtx } = await loadGroup(admin, ride_group_id);
   if (group.initiator_id !== user.id) throw new ApiError("not_initiator", 403);
+  // Never the caller's own seat: after a takeover (P4) whose role switch has
+  // not gone through yet, the new initiator's paid seat still says 'rider' —
+  // marking it would retain their own payment for themselves.
+  if (rider_user_id === user.id) throw new ApiError("not_a_member", 404);
   // A dissolved ride refunded everyone; a completed one has paid out.
   if (group.status === "completed") throw new ApiError("payout_already_done", 409);
   if (!["open", "locked"].includes(group.status)) throw new ApiError("ride_closed", 409);
@@ -120,8 +130,22 @@ serve(handler(async (req) => {
   // problem is logged, never answered with an error.
   if (retained && payment) {
     try {
-      const riderProfile = await loadProfile(admin, rider_user_id);
-      if (riderProfile.email) {
+      // Re-read after the awaits above: a dissolve that cancelled the ride in
+      // the meantime refunds the retained payment as well.
+      const { data: rideNow, error: rideError } = await admin
+        .from("ride_groups")
+        .select("status")
+        .eq("id", ride_group_id)
+        .maybeSingle();
+      if (rideError) throw new Error(`ride_groups read failed: ${rideError.message}`);
+      const rideStands = ["open", "locked"].includes(rideNow?.status ?? "");
+      if (!rideStands) {
+        console.warn("mark-no-show: ride no longer stands — no no_show_marked mail", {
+          membership: membership.id, rideStatus: rideNow?.status ?? null,
+        });
+      }
+      const riderProfile = rideStands ? await loadProfile(admin, rider_user_id) : null;
+      if (riderProfile?.email) {
         const { error: markerError } = await admin
           .from("ride_group_events")
           .insert({ ride_group_id, event: `no_show_marked:${membership.id}` });

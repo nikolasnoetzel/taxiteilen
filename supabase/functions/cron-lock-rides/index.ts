@@ -7,7 +7,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, handler, json, requireCronSecret } from "../_shared/http.ts";
 import { stripeClient } from "../_shared/stripe.ts";
 import { CANCEL_CUTOFF_HOURS } from "../_shared/policy.ts";
-import { dissolveGroup } from "../_shared/money.ts";
+import { dissolveRide } from "../_shared/money.ts";
 import { loadGroup, loadProfiles } from "../_shared/rides.ts";
 import { enqueueEmail, templates } from "../_shared/emails.ts";
 
@@ -30,8 +30,12 @@ serve(handler(async (req) => {
     .eq("status", "initiator_needed")
     .lt("takeover_deadline", nowIso);
   for (const g of lapsed ?? []) {
-    await dissolveGroup(admin, await stripeClient(), g.id, "takeover_expired");
-    results.dissolved++;
+    // Only a ride still waiting for a taker: one that was taken over in the
+    // last moment is left alone (compare-and-swap inside dissolveRide).
+    const r = await dissolveRide(admin, await stripeClient(), g.id, "takeover_expired", {
+      fromStatuses: ["initiator_needed"],
+    });
+    if (r.cancelledNow) results.dissolved++;
   }
 
   // 2+3. Groups reaching T-24h

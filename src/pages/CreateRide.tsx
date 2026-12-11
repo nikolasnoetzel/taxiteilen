@@ -16,15 +16,16 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useRoutes } from "@/hooks/use-routes";
 import { directionalRoutes, parseDirectionalKey } from "@/lib/directions";
 import type { RideDirection } from "@/integrations/supabase/types";
-import { api, rememberOnboardingReturn } from "@/lib/api";
+import { api, CREATE_RIDE_DRAFT_KEY, rememberOnboardingReturn } from "@/lib/api";
 import { seatPriceCents, formatEuro } from "@/lib/pricing";
 import { berlinToIso, formatDepartureShort } from "@/lib/format";
 
 /**
  * Stripe onboarding leaves the app (return_url is fixed), so the form is kept
  * as a draft in sessionStorage and restored once when the page mounts again.
+ * AuthContext removes it on sign-out / account switch (same key constant).
  */
-const DRAFT_KEY = "taxiteilen.createRide.draft";
+const DRAFT_KEY = CREATE_RIDE_DRAFT_KEY;
 const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 interface RideDraft {

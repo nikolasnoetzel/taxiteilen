@@ -130,12 +130,13 @@ export function useRideDetail(groupId: string | undefined) {
       if (error) throw error;
       if (!group) return null;
 
-      const { data: members } = await supabase
+      const { data: members, error: membersError } = await supabase
         .from("memberships")
         .select(MEMBERSHIP_COLUMNS)
         .eq("ride_group_id", groupId!)
         .in("status", ["active", "pending_payment"])
         .order("joined_at");
+      if (membersError) throw membersError;
 
       // Profile names are visible to co-members via RLS; fall back gracefully.
       // Flight data: co-members' flights only for active members (incl. the
@@ -164,7 +165,7 @@ export function useRideDetail(groupId: string | undefined) {
         myMembership = live ? withFlight(live, flights) : null;
         if (!myMembership) {
           // May exist with a cancelled/no_show status (not in the list above)
-          const { data: mine } = await supabase
+          const { data: mine, error: mineError } = await supabase
             .from("memberships")
             .select(MEMBERSHIP_COLUMNS)
             .eq("ride_group_id", groupId!)
@@ -172,14 +173,17 @@ export function useRideDetail(groupId: string | undefined) {
             .order("joined_at", { ascending: false })
             .limit(1)
             .maybeSingle();
+          if (mineError) throw mineError;
           myMembership = mine ? withFlight(mine, flights) : null;
         }
         if (myMembership) {
-          const { data: payment } = await supabase
+          // A failed read must not show a paid seat as unpaid (money texts).
+          const { data: payment, error: paymentError } = await supabase
             .from("payments")
             .select("*")
             .eq("membership_id", myMembership.id)
             .maybeSingle();
+          if (paymentError) throw paymentError;
           myPayment = payment ?? null;
         }
       }
@@ -191,11 +195,12 @@ export function useRideDetail(groupId: string | undefined) {
       let payoutCents: number | null = null;
       if (user && group.initiator_id === user.id) {
         // RLS: initiators may read their group's payment rows.
-        const { data: groupPayments } = await supabase
+        const { data: groupPayments, error: groupPaymentsError } = await supabase
           .from("payments")
           .select("share_cents, status")
           .eq("ride_group_id", groupId!)
           .in("status", ["paid", "retained", "transferred", "transfer_failed"]);
+        if (groupPaymentsError) throw groupPaymentsError;
         payoutCents = (groupPayments ?? []).reduce((sum, p) => sum + p.share_cents, 0);
       }
 
