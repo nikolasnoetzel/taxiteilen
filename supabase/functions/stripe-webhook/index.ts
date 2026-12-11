@@ -39,8 +39,15 @@ const SEAT_KEEPS_PAYMENT = new Set(["active", "no_show"]);
 
 /**
  * Prefix of the disputes this webhook opens for a partial refund made by hand
- * in the Stripe dashboard (see charge.refunded). Lets admin tooling tell them
- * apart from rider reports, like the "Stripe chargeback (" prefix.
+ * in the Stripe dashboard (see charge.refunded), like the "Stripe chargeback ("
+ * prefix for chargebacks. Keep both unchanged: resolve-dispute recognises
+ * automated disputes by them, and the redelivery check below finds an
+ * already opened dispute by its exact reason.
+ *
+ * Every dispute this webhook opens also carries `source` (disputes.source):
+ * raised_by is the affected rider, but it is not the rider's report — with
+ * source != 'user' it never counts as their open report (open-dispute) and is
+ * exempt from the one-open-report-per-person index.
  */
 const PARTIAL_REFUND_REASON_PREFIX = "Stripe-Teilerstattung (";
 
@@ -340,8 +347,8 @@ serve(async (req) => {
       // fully refunded, and 'refunded' would silently drop the remaining
       // share from the payout. Instead this webhook opens a dispute
       // (reason "Stripe-Teilerstattung (<charge id>): …", raised_by = the
-      // rider), which pauses cron-payout for the whole ride (P8) until an
-      // admin decides in the dispute tool:
+      // rider, source 'stripe_partial_refund'), which pauses cron-payout for
+      // the whole ride (P8) until an admin decides in the dispute tool:
       //   - "Erstatten" (resolved_refund) refunds the REST of the rider's
       //     payment (Stripe refunds the remaining amount) → 'refunded', no
       //     payout for this seat.
@@ -415,6 +422,7 @@ serve(async (req) => {
             ride_group_id: refundedPayment.ride_group_id,
             raised_by: refundedPayment.user_id,
             reason,
+            source: "stripe_partial_refund",
           });
           // No dispute = no payout pause → 500, Stripe retries.
           if (disputeError) throw new Error(`disputes insert failed: ${disputeError.message}`);
@@ -455,6 +463,7 @@ serve(async (req) => {
               ride_group_id: payment.ride_group_id,
               raised_by: payment.user_id,
               reason,
+              source: "stripe_chargeback",
             });
             if (disputeError) throw new Error(`disputes insert failed: ${disputeError.message}`);
           }

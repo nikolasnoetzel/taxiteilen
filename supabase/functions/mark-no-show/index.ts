@@ -1,51 +1,145 @@
 // P3: the initiator marks a rider as no-show (departure passed, within the
 // 48h dispute window). The rider's payment is retained; they can contest via
 // open-dispute.
+//
+// Both steps are compare-and-swaps on the status they expect, in this order:
+//   1. membership active → no_show
+//   2. payment    paid   → retained
+// A retry (network error, double click) picks up where an earlier attempt
+// stopped: a seat that is already no_show only gets its payment step
+// finished. A partial run is harmless in between: a 'paid' payment next to a
+// no_show seat is paid out like a retained one (cron-payout) and kept by the
+// webhook backstop (stripe-webhook SEAT_KEEPS_PAYMENT). Money another flow
+// settled meanwhile (refund by a dissolve or dispute decision) is never turned
+// into 'retained'.
+// The rider is told exactly once per membership (marker in ride_group_events).
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { loadGroup, loadProfile } from "../_shared/rides.ts";
 import { enqueueEmail, templates } from "../_shared/emails.ts";
+
+/** The seat or its payment changed while we were marking (cancel, dissolve, second tab). */
+function changedMeanwhile(): ApiError {
+  return new ApiError(
+    "membership_changed",
+    409,
+    "Die Buchung hat sich gerade geändert. Bitte lade die Seite neu und prüfe den aktuellen Stand.",
+  );
+}
 
 serve(handler(async (req) => {
   const user = await requireUser(req);
   const admin = adminClient();
 
   const { ride_group_id, rider_user_id } = await req.json();
-  if (!ride_group_id || !rider_user_id) throw new ApiError("missing_fields");
+  if (typeof ride_group_id !== "string" || !ride_group_id || typeof rider_user_id !== "string" || !rider_user_id) {
+    throw new ApiError("missing_fields");
+  }
 
   const { group, emailCtx } = await loadGroup(admin, ride_group_id);
   if (group.initiator_id !== user.id) throw new ApiError("not_initiator", 403);
+  // A dissolved ride refunded everyone; a completed one has paid out.
+  if (group.status === "completed") throw new ApiError("payout_already_done", 409);
+  if (!["open", "locked"].includes(group.status)) throw new ApiError("ride_closed", 409);
 
   const departure = new Date(group.departure_at).getTime();
   const now = Date.now();
   if (now < departure) throw new ApiError("ride_not_departed", 409);
   if (now > new Date(group.payout_due_at).getTime()) throw new ApiError("window_closed", 409);
 
-  const { data: membership } = await admin
+  // 'no_show' too: a retry after an attempt that marked the seat but failed
+  // before the payment step must finish that step, not answer not_a_member.
+  const { data: rows, error: membershipError } = await admin
     .from("memberships")
-    .select("*")
+    .select("id, status")
     .eq("ride_group_id", ride_group_id)
     .eq("user_id", rider_user_id)
     .eq("role", "rider")
-    .eq("status", "active")
-    .maybeSingle();
+    .in("status", ["active", "no_show"]);
+  if (membershipError) throw new Error(`memberships read failed: ${membershipError.message}`);
+  const membership = rows?.find((m) => m.status === "active") ?? rows?.find((m) => m.status === "no_show");
   if (!membership) throw new ApiError("not_a_member", 404);
 
-  await admin.from("memberships").update({ status: "no_show" }).eq("id", membership.id);
-  const { data: payment } = await admin
+  // 1. Seat: active → no_show
+  if (membership.status === "active") {
+    const { data: marked, error: markError } = await admin
+      .from("memberships")
+      .update({ status: "no_show" })
+      .eq("id", membership.id)
+      .eq("status", "active")
+      .select("id")
+      .maybeSingle();
+    if (markError) throw new Error(`memberships update failed: ${markError.message}`);
+    if (!marked) {
+      // Lost a race: fine if a concurrent request marked it too, otherwise
+      // the rider cancelled or the ride was dissolved in the meantime.
+      const { data: current, error: rereadError } = await admin
+        .from("memberships")
+        .select("status")
+        .eq("id", membership.id)
+        .maybeSingle();
+      if (rereadError) throw new Error(`memberships read failed: ${rereadError.message}`);
+      if (current?.status !== "no_show") throw changedMeanwhile();
+    }
+  }
+
+  // 2. Money: paid → retained (one payment per membership)
+  const { data: payment, error: paymentError } = await admin
     .from("payments")
-    .select("*")
+    .select("id, status, amount_cents")
     .eq("membership_id", membership.id)
-    .eq("status", "paid")
     .maybeSingle();
-  if (payment) {
-    await admin.from("payments").update({ status: "retained" }).eq("id", payment.id);
+  if (paymentError) throw new Error(`payments read failed: ${paymentError.message}`);
+
+  let retained = payment?.status === "retained";
+  if (payment?.status === "paid") {
+    const { data: updated, error: retainError } = await admin
+      .from("payments")
+      .update({ status: "retained" })
+      .eq("id", payment.id)
+      .eq("status", "paid")
+      .select("id")
+      .maybeSingle();
+    if (retainError) throw new Error(`payments update failed: ${retainError.message}`);
+    if (updated) {
+      retained = true;
+    } else {
+      // A concurrent request retained it (fine), or a refund settled it.
+      const { data: current, error: rereadError } = await admin
+        .from("payments")
+        .select("status")
+        .eq("id", payment.id)
+        .maybeSingle();
+      if (rereadError) throw new Error(`payments read failed: ${rereadError.message}`);
+      retained = current?.status === "retained";
+    }
   }
 
-  const riderProfile = await loadProfile(admin, rider_user_id);
-  if (riderProfile.email && payment) {
-    await enqueueEmail(admin, riderProfile.email, templates.no_show_marked(emailCtx, payment.amount_cents), "no_show_marked");
+  // 3. Tell the rider — only about money that is actually kept, and once per
+  // membership. The seat and the money are settled at this point: a mail
+  // problem is logged, never answered with an error.
+  if (retained && payment) {
+    try {
+      const riderProfile = await loadProfile(admin, rider_user_id);
+      if (riderProfile.email) {
+        const { error: markerError } = await admin
+          .from("ride_group_events")
+          .insert({ ride_group_id, event: `no_show_marked:${membership.id}` });
+        if (!markerError) {
+          await enqueueEmail(admin, riderProfile.email, templates.no_show_marked(emailCtx, payment.amount_cents), "no_show_marked");
+        } else if (markerError.code !== "23505") {
+          // 23505 = already told by an earlier attempt
+          console.error("mark-no-show: mail marker failed — rider not notified", {
+            membership: membership.id, error: markerError.message,
+          });
+        }
+      }
+    } catch (err) {
+      console.error("mark-no-show: notification failed (no-show already recorded)", {
+        membership: membership.id, error: (err as Error).message,
+      });
+    }
   }
 
-  return json({ status: "no_show" });
+  return json({ status: "no_show", retained });
 }));

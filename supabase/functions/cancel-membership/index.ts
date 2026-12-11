@@ -116,10 +116,10 @@ serve(handler(async (req) => {
     await cancelSeat([membership.status]);
   }
 
-  // Notify the rider and the initiator. The cancel is done at this point: a
-  // notification problem (e.g. a missing profile) must not answer it with an
-  // error — the rider would retry and get not_a_member for a seat that is
-  // already cancelled.
+  // Notify the rider and the (current) initiator. The cancel is done at this
+  // point: a notification problem (e.g. a missing profile) must not answer it
+  // with an error — the rider would retry and get not_a_member for a seat
+  // that is already cancelled.
   try {
     const riderProfile = await loadProfile(admin, user.id);
     if (riderProfile.email) {
@@ -137,9 +137,22 @@ serve(handler(async (req) => {
         await enqueueEmail(admin, riderProfile.email, templates.booking_cancelled_unpaid(emailCtx), "booking_cancelled_unpaid");
       }
     }
-    const initiatorProfile = await loadProfile(admin, group.initiator_id);
-    if (initiatorProfile.email) {
-      await enqueueEmail(admin, initiatorProfile.email, templates.seat_freed(emailCtx, firstName(riderProfile)), "seat_freed");
+    // seat_freed goes to the ride's CURRENT initiator only (re-read: a
+    // takeover or a dissolve may have finished while we cancelled). During
+    // the takeover window (P4, 'initiator_needed') initiator_id still names
+    // the initiator who cancelled the ride — they have left and are not told;
+    // a cancelled ride has nobody to tell either.
+    const { data: current, error: groupError } = await admin
+      .from("ride_groups")
+      .select("status, initiator_id")
+      .eq("id", ride_group_id)
+      .maybeSingle();
+    if (groupError) throw new Error(`ride_groups read failed: ${groupError.message}`);
+    if (current && ["open", "locked"].includes(current.status) && current.initiator_id !== user.id) {
+      const initiatorProfile = await loadProfile(admin, current.initiator_id);
+      if (initiatorProfile.email) {
+        await enqueueEmail(admin, initiatorProfile.email, templates.seat_freed(emailCtx, firstName(riderProfile)), "seat_freed");
+      }
     }
   } catch (err) {
     console.error("cancel-membership: notification failed (seat already cancelled)", {
