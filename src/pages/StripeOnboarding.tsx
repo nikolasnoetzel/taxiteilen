@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2, Landmark, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
-import { api, ONBOARDING_NEXT_KEY } from "@/lib/api";
+import { api, ONBOARDING_NEXT_KEY, openPendingTab } from "@/lib/api";
 import { safeInternalPath } from "@/lib/redirect";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -27,7 +27,8 @@ const StripeOnboarding = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<Status>("idle");
+  // Starts as "checking": a signed-in user never sees the setup card flash before the first answer
+  const [status, setStatus] = useState<Status>("checking");
   const [requirementsDue, setRequirementsDue] = useState(0);
   const queryClient = useQueryClient();
   const userId = user?.id;
@@ -41,23 +42,39 @@ const StripeOnboarding = () => {
     }
   }, [searchParams]);
 
+  // Only the latest check may set the card: an older answer (another account,
+  // or overtaken by "Status aktualisieren") is dropped.
+  const checkSeq = useRef(0);
   const checkStatus = useCallback(async () => {
+    const seq = ++checkSeq.current;
     setStatus("checking");
     try {
       const data = await api.connectStatus();
+      if (seq !== checkSeq.current) return;
       // Dashboard and "Fahrt anbieten" read the same status from the query cache
       if (userId) queryClient.setQueryData(["connect-status", userId], data);
       setRequirementsDue(data.requirements_due ?? 0);
       setStatus(data.onboarded ? "complete" : data.has_account ? "incomplete" : "idle");
     } catch (err) {
+      if (seq !== checkSeq.current) return;
       toast.error(err instanceof Error ? err.message : "Status konnte nicht geladen werden.");
       setStatus("idle");
     }
   }, [queryClient, userId]);
 
+  // Keyed on the id, not the user object: AuthContext hands out a new object on
+  // INITIAL_SESSION, getSession and every token refresh, which used to start a
+  // check (and the "Status wird geprüft …" card) each time. A new account's
+  // check supersedes the old one. Signed out, an answer still on its way is
+  // dropped and the next account starts from "checking" again.
   useEffect(() => {
-    if (user) checkStatus();
-  }, [user, checkStatus, returning]);
+    if (userId) {
+      checkStatus();
+    } else {
+      checkSeq.current += 1;
+      setStatus("checking");
+    }
+  }, [userId, checkStatus, returning]);
 
   const startOnboarding = async () => {
     setBusy(true);
@@ -80,22 +97,7 @@ const StripeOnboarding = () => {
   // tap itself, not after the await, so the tab opens right away and gets its
   // address once the login link is there.
   const openDashboard = async () => {
-    const tab = window.open("", "_blank");
-    if (tab) {
-      try {
-        tab.opener = null; // the Stripe page must not reach back into ours
-        const viewport = tab.document.createElement("meta");
-        viewport.name = "viewport";
-        viewport.content = "width=device-width, initial-scale=1";
-        tab.document.head.appendChild(viewport);
-        tab.document.title = "Stripe wird geöffnet …";
-        tab.document.body.textContent = "Stripe wird geöffnet …";
-        tab.document.body.style.font = "16px system-ui, sans-serif";
-        tab.document.body.style.padding = "24px";
-      } catch {
-        /* cosmetic only */
-      }
-    }
+    const tab = openPendingTab();
     setBusy(true);
     try {
       const data = await api.connectOnboarding();

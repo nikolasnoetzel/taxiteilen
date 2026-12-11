@@ -6,8 +6,43 @@ import { adminClient } from "../_shared/http.ts";
 import { connectReady, cryptoProvider, stripeClient } from "../_shared/stripe.ts";
 import { cfg } from "../_shared/config.ts";
 import { refundPayment, PaymentRow } from "../_shared/money.ts";
+import { formatEuro } from "../_shared/pricing.ts";
 import { loadGroup, loadProfiles, firstName } from "../_shared/rides.ts";
 import { enqueueEmail, templates } from "../_shared/emails.ts";
+
+/**
+ * Membership states that may hold a completed checkout's money when the seat
+ * was NOT activated by this delivery. In every other state the payment is
+ * refunded in full — provided it is still 'paid' with this delivery's intent
+ * when re-read (money another flow already refunded or retained is left as
+ * it is):
+ *
+ * - active   — activated by an earlier attempt of this delivery.
+ * - no_show  — only reachable from active (P3: the initiator keeps the share;
+ *              mark-no-show may have failed before setting 'retained').
+ * - expired, cancelled_free, missing row — money without a seat (P1 / lapsed
+ *              reservation / dissolved ride) → refund.
+ * - cancelled_late — refund as well. Decision: P2 retention only applies to a
+ *              seat the rider had actually paid for when cancelling.
+ *              cancel-membership turns a PAID payment into 'retained' before
+ *              it cancels the seat (and only cancels an unpaid seat with a
+ *              status compare-and-swap), so a payment that is still 'paid'
+ *              next to cancelled_late was not charged at cancel time: the
+ *              checkout completed after (or racing with) the late cancel.
+ *              That was never a valid booking — the rider was told nothing was
+ *              charged — so it is refunded like any other money without a seat.
+ *              A 'retained' payment next to cancelled_late is a valid P2 (the
+ *              rider had paid when cancelling) and is never refunded here.
+ * - pending_payment — cannot follow a failed activation; refund defensively.
+ */
+const SEAT_KEEPS_PAYMENT = new Set(["active", "no_show"]);
+
+/**
+ * Prefix of the disputes this webhook opens for a partial refund made by hand
+ * in the Stripe dashboard (see charge.refunded). Lets admin tooling tell them
+ * apart from rider reports, like the "Stripe chargeback (" prefix.
+ */
+const PARTIAL_REFUND_REASON_PREFIX = "Stripe-Teilerstattung (";
 
 serve(async (req) => {
   const stripe = await stripeClient(); // also loads config
@@ -130,52 +165,82 @@ serve(async (req) => {
         // the already-paid row whose seat is only activated now. The
         // activation is the compare-and-swap, so mails go out exactly once.
         const confirmed: PaymentRow | null = (payment as PaymentRow | null) ?? (activated ? settled : null);
+        // The money this delivery is about, whether or not its seat could be
+        // activated: paid just now, or (redelivery) still 'paid' from an
+        // earlier attempt with this same intent. Anything the money already
+        // moved on to (refunded, retained, transferred) is never touched here.
+        const held: PaymentRow | null = (payment as PaymentRow | null) ?? settled;
 
-        // Backstop: payment completed after the seat expired, the rider
-        // cancelled, or the ride was dissolved — money without a seat is
-        // always refunded immediately.
-        if (payment && !activated) {
+        // `held` is the row as this delivery saw it. The refund decisions
+        // below re-read it first: between the 'paid' update above and now,
+        // cancel-membership (P1 refund / P2 retain) or a dissolve may already
+        // have settled the money, and refundPayment trusts the status of the
+        // row it is given.
+        const reloadPayment = async (): Promise<PaymentRow | null> => {
+          const { data: current, error: reloadError } = await admin
+            .from("payments")
+            .select("*")
+            .eq("id", paymentId)
+            .maybeSingle();
+          if (reloadError) throw new Error(`payments read failed: ${reloadError.message}`);
+          return current as PaymentRow | null;
+        };
+
+        // Backstop: money without a valid seat is always refunded
+        // immediately (docs/policies.md, Auflösungs-Regel) — on the first
+        // delivery AND on every redelivery, so a backstop refund that failed
+        // (Stripe error → 500) is retried by Stripe's redelivery. Idempotent:
+        // refundPayment uses the Stripe idempotency key `refund-<payment id>`
+        // and only acts while the row is still paid/retained.
+        if (held && !activated) {
           const { data: membership, error: membershipError } = await admin
             .from("memberships")
             .select("status")
             .eq("id", membershipId)
             .maybeSingle();
           if (membershipError) throw new Error(`memberships read failed: ${membershipError.message}`);
-          if (membership?.status !== "active") {
-            console.warn("Checkout completed without an activatable membership — auto-refunding", {
-              paymentId, membershipId, membershipStatus: membership?.status,
-            });
-            await refundPayment(admin, stripe, payment as PaymentRow);
+          const membershipStatus: string | null = membership?.status ?? null;
+          if (!SEAT_KEEPS_PAYMENT.has(membershipStatus ?? "")) {
+            // Re-read AFTER the membership. cancel-membership retains a paid
+            // payment BEFORE it cancels the seat, so a rider who paid and then
+            // cancelled late (while this delivery was between its 'paid'
+            // update and the activation) shows up here as 'retained' — a
+            // valid P2 that is left alone. Only money still exactly as this
+            // completion left it ('paid', this intent) is refunded.
+            const current = await reloadPayment();
+            if (current?.status === "paid" && current.stripe_payment_intent_id === piId) {
+              console.warn(
+                payment
+                  ? "Checkout completed without an activatable membership — auto-refunding"
+                  : "Redelivered checkout completion for a seat that is no longer live — auto-refunding",
+                { paymentId, membershipId, membershipStatus },
+              );
+              await refundPayment(admin, stripe, current);
+            } else {
+              console.info("Checkout completion for a seat that is no longer live — money already settled, left alone", {
+                paymentId, membershipId, membershipStatus, paymentStatus: current?.status ?? null,
+              });
+            }
             break;
           }
         }
-        // Same backstop for a redelivery whose seat lapsed (lazy expiry) while
-        // Stripe was retrying. Only 'expired': a paid payment next to an
-        // active, no_show or cancelled membership is a legitimate later state.
-        if (!payment && settled && !activated) {
-          const { data: membership, error: membershipError } = await admin
-            .from("memberships")
-            .select("status")
-            .eq("id", membershipId)
-            .maybeSingle();
-          if (membershipError) throw new Error(`memberships read failed: ${membershipError.message}`);
-          if (membership?.status === "expired") {
-            console.warn("Redelivered checkout completion, seat expired meanwhile — auto-refunding", {
-              paymentId, membershipId,
-            });
-            await refundPayment(admin, stripe, settled);
-            break;
-          }
-        }
-        if (confirmed) {
-          const { data: groupRow } = await admin
+        // A cancelled (dissolved) ride never keeps money — also when an
+        // earlier attempt of this delivery had already activated the seat.
+        // Retained money is refunded too (Auflösungs-Regel).
+        if (held) {
+          const { data: groupRow, error: groupError } = await admin
             .from("ride_groups")
             .select("status")
             .eq("id", groupId)
             .maybeSingle();
+          // A DB error must not look like "ride still on" → 500, Stripe retries.
+          if (groupError) throw new Error(`ride_groups read failed: ${groupError.message}`);
           if (groupRow?.status === "cancelled") {
-            console.warn("Checkout completed for a cancelled ride — auto-refunding", { paymentId, groupId });
-            await refundPayment(admin, stripe, confirmed);
+            const current = await reloadPayment();
+            if (current && ["paid", "retained"].includes(current.status)) {
+              console.warn("Checkout completed for a cancelled ride — auto-refunding", { paymentId, groupId });
+              await refundPayment(admin, stripe, current);
+            }
             break;
           }
         }
@@ -266,13 +331,98 @@ serve(async (req) => {
       }
 
       // ----- reconcile refunds triggered outside our own flows -----
+      // Our own refunds (refundPayment) are always full and have already set
+      // 'refunded' — for them this is a no-op.
+      //
+      // FOR ADMINS — partial refunds: Stripe also sends charge.refunded when
+      // only PART of a charge was refunded (only possible by hand in the
+      // Stripe dashboard). Such a payment is NOT marked 'refunded' — it is not
+      // fully refunded, and 'refunded' would silently drop the remaining
+      // share from the payout. Instead this webhook opens a dispute
+      // (reason "Stripe-Teilerstattung (<charge id>): …", raised_by = the
+      // rider), which pauses cron-payout for the whole ride (P8) until an
+      // admin decides in the dispute tool:
+      //   - "Erstatten" (resolved_refund) refunds the REST of the rider's
+      //     payment (Stripe refunds the remaining amount) → 'refunded', no
+      //     payout for this seat.
+      //   - "Auszahlen" (resolved_payout) releases the payout: cron-payout then
+      //     transfers the FULL share to the initiator; the partially refunded
+      //     amount stays a cost of the platform.
+      // A partial refund of a payment that was already transferred only logs:
+      // the share is with the initiator; reverse the transfer by hand if needed.
+      // If the rest is refunded later (dashboard, rider cancel, dissolve), the
+      // payment becomes 'refunded' but the dispute stays open (it is never
+      // closed automatically, so an admin's own resolution is not raced) —
+      // resolve it so the other shares of the ride are paid out.
       case "charge.refunded": {
         const charge = event.data.object as Stripe.Charge;
-        await admin
+        const { data: refundedPayment, error: readError } = await admin
           .from("payments")
-          .update({ status: "refunded", refunded_at: new Date().toISOString() })
+          .select("id, ride_group_id, user_id, status, amount_cents")
           .eq("stripe_charge_id", charge.id)
-          .in("status", ["paid", "retained"]);
+          .maybeSingle();
+        if (readError) throw new Error(`payments read failed: ${readError.message}`);
+        // Not one of our kept charges (e.g. a duplicate the backstop refunded)
+        if (!refundedPayment) break;
+
+        const fullyRefunded = charge.refunded === true || charge.amount_refunded >= refundedPayment.amount_cents;
+        // Statuses whose money would still be transferred by cron-payout
+        const payable = ["paid", "retained", "transfer_failed"].includes(refundedPayment.status);
+
+        if (fullyRefunded) {
+          // transfer_failed included: otherwise cron-payout's retry would pay
+          // out a share whose money went back to the rider.
+          const { error: refundError } = await admin
+            .from("payments")
+            .update({ status: "refunded", refunded_at: new Date().toISOString() })
+            .eq("id", refundedPayment.id)
+            .in("status", ["paid", "retained", "transfer_failed"]);
+          if (refundError) throw new Error(`payments update failed: ${refundError.message}`);
+          if (refundedPayment.status === "transferred") {
+            console.error("Full refund on an already-transferred payment — share already paid out, manual transfer reversal needed", {
+              payment: refundedPayment.id, charge: charge.id,
+            });
+          }
+          break;
+        }
+
+        if (refundedPayment.status === "transferred") {
+          console.error("Partial refund on an already-transferred payment — share already paid out, check by hand", {
+            payment: refundedPayment.id, charge: charge.id, amountRefunded: charge.amount_refunded,
+          });
+          break;
+        }
+        if (!payable) break; // refunded already, or never paid
+
+        // One dispute per (charge, cumulative refunded amount): a redelivery
+        // finds the dispute it opened before (whatever its status) and does
+        // not pause a payout an admin has already released; a further partial
+        // refund (new total) opens a new one.
+        const reason =
+          `${PARTIAL_REFUND_REASON_PREFIX}${charge.id}): ${formatEuro(charge.amount_refunded)} von ` +
+          `${formatEuro(refundedPayment.amount_cents)} im Stripe-Dashboard erstattet. Auszahlung der Fahrt ` +
+          `pausiert. Erstatten = Restbetrag an den Mitfahrer erstatten; Auszahlen = vollen Anteil an den ` +
+          `Initiator überweisen.`;
+        const { data: existingDispute, error: disputeReadError } = await admin
+          .from("disputes")
+          .select("id")
+          .eq("ride_group_id", refundedPayment.ride_group_id)
+          .eq("reason", reason)
+          .limit(1);
+        if (disputeReadError) throw new Error(`disputes read failed: ${disputeReadError.message}`);
+        if (!existingDispute?.length) {
+          const { error: disputeError } = await admin.from("disputes").insert({
+            ride_group_id: refundedPayment.ride_group_id,
+            raised_by: refundedPayment.user_id,
+            reason,
+          });
+          // No dispute = no payout pause → 500, Stripe retries.
+          if (disputeError) throw new Error(`disputes insert failed: ${disputeError.message}`);
+        }
+        console.error("Partial refund outside our flows — payment left unchanged, payout paused via dispute", {
+          payment: refundedPayment.id, paymentStatus: refundedPayment.status, charge: charge.id,
+          amountRefunded: charge.amount_refunded, amount: refundedPayment.amount_cents,
+        });
         break;
       }
 
@@ -280,17 +430,34 @@ serve(async (req) => {
       case "charge.dispute.created": {
         const dispute = event.data.object as Stripe.Dispute;
         const chargeId = dispute.charge as string;
-        const { data: payment } = await admin
+        const { data: payment, error: readError } = await admin
           .from("payments")
           .select("id, ride_group_id, user_id, status")
           .eq("stripe_charge_id", chargeId)
           .maybeSingle();
+        // A swallowed DB error would mean no dispute and therefore no payout
+        // pause: the share would go to the initiator while the bank pulls
+        // the money back from the platform → 500, Stripe retries.
+        if (readError) throw new Error(`payments read failed: ${readError.message}`);
         if (payment) {
-          await admin.from("disputes").insert({
-            ride_group_id: payment.ride_group_id,
-            raised_by: payment.user_id,
-            reason: `Stripe chargeback (${dispute.id})`,
-          });
+          // One dispute per Stripe dispute: a redelivery must not open a
+          // second one (or re-pause a payout an admin has already released).
+          const reason = `Stripe chargeback (${dispute.id})`;
+          const { data: existingDispute, error: disputeReadError } = await admin
+            .from("disputes")
+            .select("id")
+            .eq("ride_group_id", payment.ride_group_id)
+            .eq("reason", reason)
+            .limit(1);
+          if (disputeReadError) throw new Error(`disputes read failed: ${disputeReadError.message}`);
+          if (!existingDispute?.length) {
+            const { error: disputeError } = await admin.from("disputes").insert({
+              ride_group_id: payment.ride_group_id,
+              raised_by: payment.user_id,
+              reason,
+            });
+            if (disputeError) throw new Error(`disputes insert failed: ${disputeError.message}`);
+          }
           if (payment.status === "transferred") {
             console.error("Chargeback on already-transferred payment — manual transfer reversal needed", {
               payment: payment.id, stripe_dispute: dispute.id,

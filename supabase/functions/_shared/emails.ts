@@ -4,6 +4,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { formatEuro } from "./pricing.ts";
 import { siteUrl } from "./config.ts";
+import { PAYOUT_DELAY_HOURS, STRIKES_UNTIL_BLOCKED } from "./policy.ts";
 
 const BRAND_INK = "#141414";
 const BRAND_PAPER = "#FAF9F6";
@@ -75,6 +76,34 @@ export function rideUrl(groupId: string): string {
 }
 
 export type Rendered = { subject: string; html: string; text: string };
+
+/** Admin decisions on a dispute (resolve-dispute, P7/P8). */
+export type DisputeResolution = "resolved_refund" | "resolved_payout" | "resolved_dissolve";
+
+/**
+ * Where the initiator's payout stands after a refund/payout decision
+ * (resolve-dispute). Deliberately without an amount: before departure riders
+ * can still join or cancel, and cron-payout skips shares that must be
+ * refunded. payout_sent names the amount that was actually transferred.
+ * - paused: another report on the ride is still open
+ * - before_departure: the ride has not departed yet, the normal payout applies
+ * - none: departed, no shares left to pay out
+ * - scheduled: departed, the payout date (48 h after departure) is still ahead
+ * - due: the payout date has passed, cron-payout transfers on its next run
+ */
+export type DisputePayoutState = "paused" | "before_departure" | "none" | "scheduled" | "due";
+
+/** What a dispute decision means for the initiator (resolve-dispute). */
+export interface DisputeInitiatorInfo {
+  /** resolved_refund: the reporter's share that is refunded instead of paid out. */
+  withheldCents: number;
+  /** resolved_refund / resolved_payout: where the payout stands now. */
+  payout: DisputePayoutState;
+  /** resolved_dissolve: a strike was recorded for the initiator. */
+  strike: boolean;
+  /** Their strikes including this one; null when unknown. */
+  strikeCount: number | null;
+}
 
 export const templates = {
   join_confirmed(ctx: RideEmailContext, amountCents: number): Rendered {
@@ -211,6 +240,95 @@ export const templates = {
       p(`Für die Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> wurde ein Problem gemeldet. Die Auszahlung ist pausiert, bis wir den Fall geprüft haben.`) +
       p(`Wir melden uns, sobald es eine Entscheidung gibt.`);
     return { subject, html: layout(subject, body), text: `Problem gemeldet für ${ctx.routeName}. Auszahlung pausiert.` };
+  },
+
+  // ----- dispute decisions (resolve-dispute) -----
+  // refundedCents: what this decision refunds to the reporter (amount incl. fee).
+  dispute_resolved_reporter(ctx: RideEmailContext, resolution: DisputeResolution, refundedCents: number): Rendered {
+    const subject = `Entscheidung zu deiner Meldung: ${ctx.routeName}`;
+    const checked = `Wir haben deine Meldung zur Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> geprüft`;
+    const checkedText = `Wir haben deine Meldung zur Fahrt ${ctx.routeName} am ${ctx.departureLabel} geprüft`;
+    const amount = formatEuro(refundedCents);
+    let decision: string;
+    let decisionText: string;
+    if (resolution === "resolved_refund" && refundedCents > 0) {
+      decision =
+        p(`${checked} und erstatten dir deinen Beitrag von <strong>${amount}</strong> vollständig.`) +
+        p(`Die Rückerstattung erscheint je nach Bank innerhalb von 5–10 Werktagen.`);
+      decisionText = `${checkedText} und erstatten dir deinen Beitrag von ${amount} vollständig (5–10 Werktage).`;
+    } else if (resolution === "resolved_refund") {
+      decision =
+        p(`${checked} und zu deinen Gunsten entschieden.`) +
+        p(`Eine Zahlung von dir, die wir erstatten könnten, ist für diese Fahrt nicht mehr offen.`);
+      decisionText = `${checkedText} und zu deinen Gunsten entschieden. Eine Zahlung von dir ist für diese Fahrt nicht mehr offen.`;
+    } else if (resolution === "resolved_dissolve") {
+      decision =
+        p(`${checked} und die Fahrt aufgelöst.`) +
+        p(refundedCents > 0
+          ? `Alle Beiträge werden vollständig erstattet — deine Rückerstattung über <strong>${amount}</strong> erscheint je nach Bank innerhalb von 5–10 Werktagen.`
+          : `Alle Beiträge der Gruppe werden vollständig erstattet.`);
+      decisionText = `${checkedText} und die Fahrt aufgelöst. Alle Beiträge werden vollständig erstattet${refundedCents > 0 ? `, deiner über ${amount} (5–10 Werktage)` : ""}.`;
+    } else {
+      decision =
+        p(`${checked}.`) +
+        p(`Die Abrechnung der Fahrt bleibt unverändert — eine Erstattung ist nicht vorgesehen.`);
+      decisionText = `${checkedText}. Die Abrechnung der Fahrt bleibt unverändert, eine Erstattung ist nicht vorgesehen.`;
+    }
+    const body = decision + p(`Danke, dass du uns Bescheid gegeben hast.`) + cta("Zur Fahrt", ctx.rideUrl);
+    return { subject, html: layout(subject, body), text: `${decisionText} ${ctx.rideUrl}` };
+  },
+
+  dispute_resolved_initiator(ctx: RideEmailContext, resolution: DisputeResolution, info: DisputeInitiatorInfo): Rendered {
+    const subject = `Entscheidung zur Meldung: ${ctx.routeName}`;
+    const lines: { html: string; text: string }[] = [{
+      html: `Wir haben das gemeldete Problem zu deiner Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> geprüft.`,
+      text: `Wir haben das gemeldete Problem zu deiner Fahrt ${ctx.routeName} am ${ctx.departureLabel} geprüft.`,
+    }];
+    const line = (html: string) => lines.push({ html, text: html.replace(/<\/?strong>/g, "") });
+
+    if (resolution === "resolved_dissolve") {
+      line(`Wir haben die Fahrt deshalb aufgelöst: Alle Mitfahrer erhalten ihren Beitrag vollständig zurück, eine Auszahlung an dich gibt es für diese Fahrt nicht.`);
+      if (info.strike) {
+        const reason = `Nach unserer Prüfung ist die Fahrt ausgefallen, weil du als Initiator nicht erschienen bist.`;
+        const count = info.strikeCount;
+        if (count !== null && count >= STRIKES_UNTIL_BLOCKED) {
+          line(`${reason} Dafür haben wir dir einen Strike vermerkt. Mit jetzt ${count} Strikes ist dein Konto gesperrt: Neue Fahrten anbieten oder buchen ist nicht mehr möglich.`);
+        } else {
+          line(`${reason} Dafür haben wir dir einen Strike vermerkt${count !== null ? ` (jetzt ${count} von ${STRIKES_UNTIL_BLOCKED})` : ""} — bei ${STRIKES_UNTIL_BLOCKED} Strikes wird das Konto gesperrt.`);
+        }
+      }
+    } else {
+      if (resolution === "resolved_payout") {
+        line(`An der Abrechnung der Fahrt ändert sich nichts.`);
+      } else if (info.withheldCents > 0) {
+        line(`Wir erstatten der meldenden Person ihren Beitrag. Ihr Anteil von <strong>${formatEuro(info.withheldCents)}</strong> wird deshalb nicht an dich ausgezahlt.`);
+      } else {
+        line(`Wir haben zugunsten der meldenden Person entschieden; an deiner Auszahlung ändert das nichts.`);
+      }
+      const confirmation = `Sobald das Geld unterwegs ist, bekommst du von uns eine Bestätigung mit dem Betrag.`;
+      const payoutLine: Record<DisputePayoutState, string> = {
+        paused: `Zu deiner Fahrt ist noch eine weitere Meldung offen. Die Auszahlung bleibt pausiert, bis wir auch diese geprüft haben — wir melden uns wieder per E-Mail.`,
+        before_departure: `Für die Auszahlung gilt der normale Ablauf: Etwa ${PAYOUT_DELAY_HOURS} Stunden nach Abfahrt überweisen wir dir die Anteile deiner Mitfahrer automatisch.`,
+        none: `Da keine Anteile mehr offen sind, gibt es für diese Fahrt keine Auszahlung.`,
+        scheduled: `Die Auszahlung ist freigegeben: Wir überweisen dir die Anteile deiner Mitfahrer wie geplant etwa ${PAYOUT_DELAY_HOURS} Stunden nach Abfahrt. ${confirmation}`,
+        due: `Die Auszahlung ist wieder freigegeben: Wir überweisen dir die Anteile deiner Mitfahrer in Kürze automatisch. ${confirmation}`,
+      };
+      line(payoutLine[info.payout]);
+    }
+
+    const body = lines.map((l) => p(l.html)).join("") + cta("Zur Fahrt", ctx.rideUrl);
+    return { subject, html: layout(subject, body), text: `${lines.map((l) => l.text).join(" ")} ${ctx.rideUrl}` };
+  },
+
+  // ----- booking cancelled before any money was taken (cancel-membership) -----
+  booking_cancelled_unpaid(ctx: RideEmailContext): Rendered {
+    const subject = `Buchung storniert: ${ctx.routeName}`;
+    const body =
+      p(`Deine Buchung für die Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> wurde storniert.`) +
+      p(`Da keine Zahlung abgeschlossen war, wurde dir nichts berechnet.`) +
+      p(`<span style="font-size:13px;color:#8A877F;">Ist eine Zahlung im selben Moment doch noch durchgegangen, erstatten wir sie automatisch in voller Höhe.</span>`) +
+      cta("Zur Fahrt", ctx.rideUrl);
+    return { subject, html: layout(subject, body), text: `Deine Buchung für ${ctx.routeName} am ${ctx.departureLabel} wurde storniert. Es wurde dir nichts berechnet. ${ctx.rideUrl}` };
   },
 
   // ----- account e-mails (sent directly by auth-signup / auth-recover) -----

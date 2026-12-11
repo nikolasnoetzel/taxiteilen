@@ -121,6 +121,33 @@ export function rememberOnboardingReturn(path: string) {
   }
 }
 
+/**
+ * Opens an empty tab for a Stripe page right away, inside the tap: Safari/iOS
+ * only allows window.open during the user gesture, not after an awaited
+ * request. The tab shows a short note until the caller sets its location (or
+ * closes it). null when the browser blocked the popup.
+ */
+export function openPendingTab(): Window | null {
+  const tab = window.open("", "_blank");
+  if (!tab) return null;
+  try {
+    tab.opener = null; // the Stripe page must not reach back into ours
+    const doc = tab.document;
+    doc.documentElement.lang = "de"; // screen readers read the note in German
+    const viewport = doc.createElement("meta");
+    viewport.name = "viewport";
+    viewport.content = "width=device-width, initial-scale=1";
+    doc.head.appendChild(viewport);
+    doc.title = "Stripe wird geöffnet …";
+    doc.body.textContent = "Stripe wird geöffnet …";
+    doc.body.style.font = "16px system-ui, sans-serif";
+    doc.body.style.padding = "24px";
+  } catch {
+    /* cosmetic only */
+  }
+  return tab;
+}
+
 export const api = {
   createRide: (input: {
     route_id: string;
@@ -172,7 +199,8 @@ export const api = {
     invoke<{ url?: string; already_complete?: boolean; dashboard_url?: string }>("stripe-connect-onboarding", {}),
 
   setFlight: (ride_group_id: string, flight_number: string | null) =>
-    invoke<{ ok: true; flight_number: string | null }>("set-flight", { ride_group_id, flight_number }),
+    // monitoring: whether delay alerts actually go out (FLIGHT_API_KEY configured)
+    invoke<{ ok: true; flight_number: string | null; monitoring?: boolean }>("set-flight", { ride_group_id, flight_number }),
 
   // Account e-mails are sent by our own functions (Resend), not Supabase Auth
   signUp: (input: { email: string; password: string; full_name: string; phone?: string; terms_accepted: boolean; next?: string }) =>

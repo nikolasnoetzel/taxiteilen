@@ -26,11 +26,11 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
-import type { MembershipStatus, PaymentRow } from "@/integrations/supabase/types";
 import { useProfile } from "@/hooks/use-profile";
 import { useRideDetail } from "@/hooks/use-rides";
 import { useRoutes, useRouteTaxiCompanies } from "@/hooks/use-routes";
 import { api } from "@/lib/api";
+import { moneyOutcome } from "@/lib/money";
 import { riderCharge } from "@/lib/pricing";
 import { formatDate, formatDepartureLong, formatEuro, formatPhoneDisplay, formatPhoneHref, formatTime, hoursUntil } from "@/lib/format";
 
@@ -41,25 +41,6 @@ const statusBadge: Record<string, { label: string; cls: string }> = {
   completed: { label: "Abgeschlossen", cls: "bg-success text-success-foreground" },
   cancelled: { label: "Abgesagt", cls: "bg-muted text-muted-foreground" },
 };
-
-/**
- * What happened to the rider's money. Read from the payment row, never from
- * the membership alone: a late cancel without a completed checkout charged
- * nothing, and dissolves / won disputes refund while the membership keeps
- * cancelled_late or no_show. (Same rule as the Dashboard rows.)
- */
-type MoneyOutcome = "none" | "paid" | "refunded" | "kept" | "processing";
-
-function moneyOutcome(membership: MembershipStatus, payment: PaymentRow | null): MoneyOutcome {
-  const status = payment?.status;
-  if (!status || status === "requires_payment" || status === "failed") return "none";
-  if (status === "refunded") return "refunded";
-  const live = membership === "active" || membership === "pending_payment";
-  if (status === "retained" || (!live && (status === "transferred" || status === "transfer_failed"))) return "kept";
-  // Paid, but the seat is gone: the refund or retention is still being booked
-  if (!live) return "processing";
-  return "paid";
-}
 
 /** cron-payout runs every 15 min — only call a payout late after this grace period. */
 const PAYOUT_GRACE_MS = 60 * 60_000;
@@ -453,7 +434,8 @@ const RideDetail = () => {
                 </ul>
               </div>
 
-              {/* Own flight (airport pickups) → automatic delay alerts to the group */}
+              {/* Own flight (airport pickups): the group sees the number; MyFlightCard only promises
+                  delay e-mails while flight monitoring is on */}
               {group.direction === "from_hub" && myMembership?.status === "active" && !departed &&
                 ["open", "locked", "initiator_needed"].includes(group.status) && (
                 <MyFlightCard

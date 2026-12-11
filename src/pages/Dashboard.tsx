@@ -11,13 +11,14 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProfile } from "@/hooks/use-profile";
 import { useMyRides, type MyRide } from "@/hooks/use-rides";
-import type { MembershipStatus, PaymentRow } from "@/integrations/supabase/types";
 import { useRoutes } from "@/hooks/use-routes";
-import { api, rememberOnboardingReturn } from "@/lib/api";
+import { api, openPendingTab, rememberOnboardingReturn } from "@/lib/api";
+import { moneyOutcome } from "@/lib/money";
 import { formatDepartureShort, formatEuro } from "@/lib/format";
 
 // The badge says what happened to the booking; the money line next to it says
-// what happened to the money (from the payment row, see moneyOutcome).
+// what happened to the money (from the payment row, see lib/money.ts — same
+// rule as RideDetail's "Deine Buchung").
 const membershipLabel: Record<string, { label: string; cls: string }> = {
   pending_payment: { label: "Zahlung ausstehend", cls: "bg-accent text-accent-foreground" },
   active: { label: "Dabei", cls: "bg-success text-success-foreground" },
@@ -26,25 +27,6 @@ const membershipLabel: Record<string, { label: string; cls: string }> = {
   no_show: { label: "Nicht erschienen", cls: "bg-destructive text-destructive-foreground" },
   expired: { label: "Abgelaufen", cls: "bg-muted text-muted-foreground" },
 };
-
-/**
- * What happened to the rider's money — same rule as RideDetail's "Deine
- * letzte Buchung": a late cancel without a completed checkout charged
- * nothing, and dissolves / won disputes refund while the membership keeps
- * cancelled_late or no_show.
- */
-type MoneyOutcome = "none" | "paid" | "refunded" | "kept" | "processing";
-
-function moneyOutcome(membership: MembershipStatus, payment: PaymentRow | null): MoneyOutcome {
-  const status = payment?.status;
-  if (!status || status === "requires_payment" || status === "failed") return "none";
-  if (status === "refunded") return "refunded";
-  const live = membership === "active" || membership === "pending_payment";
-  if (status === "retained" || (!live && (status === "transferred" || status === "transfer_failed"))) return "kept";
-  // Paid, but the seat is gone: the refund or retention is still being booked
-  if (!live) return "processing";
-  return "paid";
-}
 
 const Dashboard = () => {
   const { user, loading } = useAuth();
@@ -95,15 +77,7 @@ const Dashboard = () => {
    * tab opens right away and is pointed at Stripe once the link is there.
    */
   const openPayouts = async () => {
-    const tab = window.open("", "_blank");
-    if (tab) {
-      try {
-        tab.document.title = "Stripe";
-        tab.document.body.textContent = "Stripe wird geöffnet …";
-      } catch {
-        /* cosmetic only */
-      }
-    }
+    const tab = openPendingTab();
     setConnectBusy(true);
     try {
       const res = await api.connectOnboarding();
@@ -112,7 +86,6 @@ const Dashboard = () => {
           // Popup blocked: open Stripe in this tab instead
           window.location.href = res.dashboard_url;
         } else if (!tab.closed) {
-          tab.opener = null;
           tab.location.href = res.dashboard_url;
         }
       } else if (res.url) {

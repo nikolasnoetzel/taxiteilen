@@ -20,8 +20,32 @@ export function confirmLink(tokenHash: string, type: "signup" | "recovery", next
   const url = new URL(`${siteUrl()}/auth/confirm`);
   url.searchParams.set("token_hash", tokenHash);
   url.searchParams.set("type", type);
-  if (next && next.startsWith("/") && !next.startsWith("//")) url.searchParams.set("next", next);
+  if (next) url.searchParams.set("next", safeNextPath(next));
   return url.toString();
+}
+
+/**
+ * `raw` as a normalised same-origin path (pathname + search + hash), or "/".
+ * Same rules as safeInternalPath in src/lib/redirect.ts: a prefix check alone
+ * is not enough, because browsers read "\" as "/" and drop tabs/newlines
+ * ("/\evil.example", "/\t/evil.example"), and dot segments can collapse into
+ * a leading "//" ("/.//evil.example").
+ */
+export function safeNextPath(raw: string): string {
+  const isRootRelative = (value: string) => value.startsWith("/") && !value.startsWith("//");
+  // Backslash, ASCII control characters (U+0000–U+001F) and DEL
+  // deno-lint-ignore no-control-regex
+  if (!isRootRelative(raw) || /[\u0000-\u001f\u007f\\]/.test(raw)) return "/";
+  try {
+    const origin = new URL(siteUrl()).origin;
+    const url = new URL(raw, origin);
+    if (url.origin !== origin) return "/";
+    const path = url.pathname + url.search + url.hash;
+    // Dot segments can collapse into a leading "//" after resolving
+    return isRootRelative(path) ? path : "/";
+  } catch {
+    return "/";
+  }
 }
 
 // ---------------------------------------------------------------------------

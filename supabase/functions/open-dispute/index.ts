@@ -40,11 +40,16 @@ serve(handler(async (req) => {
     .insert({ ride_group_id, raised_by: user.id, reason: reason.slice(0, 2000) })
     .select("id")
     .single();
-  if (error || !dispute) throw new ApiError("create_failed", 500, error?.message);
+  if (error || !dispute) {
+    // DB details stay in the logs; the client only gets the code
+    console.error("open-dispute: insert failed", { ride_group_id, error });
+    throw new ApiError("create_failed", 500);
+  }
 
-  // Notify initiator + the reporter
-  const profiles = await loadProfiles(admin, [group.initiator_id, user.id]);
-  for (const uid of [group.initiator_id, user.id]) {
+  // Notify initiator + the reporter (once when the initiator reported it)
+  const recipients = [...new Set([group.initiator_id, user.id])];
+  const profiles = await loadProfiles(admin, recipients);
+  for (const uid of recipients) {
     const email = profiles.get(uid)?.email;
     if (email) await enqueueEmail(admin, email, templates.dispute_opened(emailCtx), "dispute_opened");
   }

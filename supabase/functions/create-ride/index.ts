@@ -66,7 +66,11 @@ serve(handler(async (req) => {
     })
     .select("id")
     .single();
-  if (groupError || !group) throw new ApiError("create_failed", 500, groupError?.message);
+  // DB details stay in the logs; the client only gets the code
+  if (groupError || !group) {
+    console.error("create-ride: ride group insert failed", { user: user.id, error: groupError });
+    throw new ApiError("create_failed", 500);
+  }
 
   const { error: memberError } = await admin.from("memberships").insert({
     ride_group_id: group.id,
@@ -76,8 +80,9 @@ serve(handler(async (req) => {
     status: "active",
   });
   if (memberError) {
+    console.error("create-ride: initiator membership insert failed", { group: group.id, error: memberError });
     await admin.from("ride_groups").delete().eq("id", group.id);
-    throw new ApiError("create_failed", 500, memberError.message);
+    throw new ApiError("create_failed", 500);
   }
 
   return json({ ride_group_id: group.id });
