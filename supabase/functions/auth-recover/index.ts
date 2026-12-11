@@ -9,6 +9,7 @@ import {
   claimAddressSlot,
   confirmLink,
   deliverAuthEmail,
+  emailOtp,
   enforceIpLimit,
   normalizeEmail,
   runInBackground,
@@ -63,7 +64,7 @@ async function sendRecovery(admin: SupabaseClient, email: string) {
   const delivered = await deliverAuthEmail(
     admin,
     email,
-    templates.reset_password(confirmLink(data.properties.hashed_token, "recovery"), pendingSignup),
+    templates.reset_password(confirmLink(data.properties.hashed_token, "recovery"), pendingSignup, emailOtp(data.properties)),
     "reset_password",
   );
   if (!delivered) console.error("reset_password mail could neither be sent nor queued");

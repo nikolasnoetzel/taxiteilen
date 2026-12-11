@@ -17,7 +17,7 @@ const Datenschutz = () => {
               Datenschutzerklärung
             </h1>
             <Badge variant="outline" className="text-muted-foreground">
-              Zuletzt aktualisiert: 11. März 2025
+              Zuletzt aktualisiert: 11. Dezember 2026
             </Badge>
           </header>
 
@@ -79,7 +79,7 @@ const Datenschutz = () => {
             <section className="space-y-4">
               <h2 className="font-display text-xl font-bold text-foreground">5. Ihre Rechte (Art. 15–22 DSGVO)</h2>
               <p>Sie haben das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit und Widerspruch. Anfragen bitte an: <Placeholder>[EMAIL]</Placeholder></p>
-              <p>Beschwerderecht bei der zuständigen Datenschutzaufsichtsbehörde. Sofern der Betreiber in Schleswig-Holstein ansässig ist: Unabhängiges Landeszentrum für Datenschutz (ULD) Schleswig-Holstein, <a href="https://www.datenschutzzentrum.de" target="_blank" rel="noopener noreferrer" className="py-2.5 text-primary underline [overflow-wrap:anywhere] [hyphens:none] hover:text-primary/80">https://www.datenschutzzentrum.de</a></p>
+              <p>Beschwerderecht bei der zuständigen Datenschutzaufsichtsbehörde. Zuständig für den Betreiber (Sitz in München): Bayerisches Landesamt für Datenschutzaufsicht (BayLDA), Promenade 18, 91522 Ansbach, <a href="https://www.lda.bayern.de" target="_blank" rel="noopener noreferrer" className="py-2.5 text-primary underline [overflow-wrap:anywhere] [hyphens:none] hover:text-primary/80">https://www.lda.bayern.de</a></p>
             </section>
 
             <section className="space-y-4">
@@ -89,7 +89,7 @@ const Datenschutz = () => {
 
             <section className="space-y-4">
               <h2 className="font-display text-xl font-bold text-foreground">7. Änderungen</h2>
-              <p>Bei wesentlichen Änderungen werden registrierte Nutzer per E-Mail mit 30 Tagen Vorlauf informiert. Stand: <Placeholder>[DATUM]</Placeholder></p>
+              <p>Bei wesentlichen Änderungen werden registrierte Nutzer per E-Mail mit 30 Tagen Vorlauf informiert. Stand: 11. Dezember 2026</p>
             </section>
           </div>
         </article>

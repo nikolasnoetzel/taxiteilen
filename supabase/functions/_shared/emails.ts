@@ -5,33 +5,27 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { formatEuro } from "./pricing.ts";
 import { siteUrl } from "./config.ts";
 import { PAYOUT_DELAY_HOURS, STRIKES_UNTIL_BLOCKED } from "./policy.ts";
+import {
+  type Block,
+  both,
+  button,
+  codeBox,
+  type Fact,
+  fine,
+  link as inlineLink,
+  linkLine,
+  note,
+  para,
+  type Rendered,
+  renderMail,
+  type Rich,
+  strong,
+  t,
+  type Tone,
+  tripCard,
+} from "./email-layout.ts";
 
-const BRAND_INK = "#141414";
-const BRAND_PAPER = "#FAF9F6";
-const BRAND_YELLOW = "#F5C518";
-
-/** `title` is the plain-text subject; it is HTML-escaped here. */
-function layout(title: string, bodyHtml: string): string {
-  return `<!doctype html><html lang="de"><body style="margin:0;padding:0;background:${BRAND_PAPER};font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:${BRAND_INK};">
-  <div style="max-width:560px;margin:0 auto;padding:32px 20px;">
-    <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em;margin-bottom:24px;">
-      <span style="display:inline-block;width:12px;height:12px;background:${BRAND_YELLOW};border-radius:3px;margin-right:8px;"></span>TaxiTeilen
-    </div>
-    <div style="background:#ffffff;border-radius:16px;padding:32px 28px;border:1px solid #ECEAE4;">
-      <h1 style="font-size:20px;margin:0 0 16px;letter-spacing:-0.01em;">${esc(title)}</h1>
-      ${bodyHtml}
-    </div>
-    <p style="font-size:12px;color:#8A877F;margin-top:20px;line-height:1.5;">
-      TaxiTeilen · Taxi teilen, Kosten sparen ·
-      <a href="${siteUrl()}" style="color:#8A877F;">${siteUrl().replace(/^https?:\/\//, "")}</a>
-    </p>
-  </div></body></html>`;
-}
-
-/** HTML-escape user-supplied text (names, meeting points). */
-export function esc(value: string): string {
-  return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-}
+export { esc, type Rendered } from "./email-layout.ts";
 
 /**
  * Plain-text form of a user-chosen name (profiles.full_name is free text) for
@@ -57,13 +51,24 @@ export function authLinkValidity(): string {
   return `${minutes} Minuten`;
 }
 
-function p(text: string): string {
-  return `<p style="font-size:15px;line-height:1.6;margin:0 0 14px;">${text}</p>`;
+/**
+ * The one-time code of an account mail (generateLink's email_otp), or null
+ * when it is missing or not 6–10 digits — the mail then carries the link only.
+ */
+function authCode(code: string | null | undefined): string | null {
+  return typeof code === "string" && /^\d{6,10}$/.test(code) ? code : null;
 }
 
-function cta(label: string, url: string): string {
-  return `<a href="${url}" style="display:inline-block;background:${BRAND_INK};color:#fff;text-decoration:none;font-size:15px;font-weight:600;padding:12px 22px;border-radius:999px;margin-top:6px;">${label}</a>`;
-}
+// Footer lines: why the person gets the mail.
+const WHY = {
+  rider: "Du bekommst diese E-Mail, weil du diese Fahrt bei TaxiTeilen gebucht hast.",
+  initiator: "Du bekommst diese E-Mail, weil du diese Fahrt bei TaxiTeilen anbietest.",
+  payout: "Du bekommst diese E-Mail, weil du bei TaxiTeilen Fahrten anbietest.",
+  member: "Du bekommst diese E-Mail, weil du an dieser Fahrt bei TaxiTeilen beteiligt bist.",
+  reporter: "Du bekommst diese E-Mail, weil du zu dieser Fahrt ein Problem gemeldet hast.",
+  signup: "Du bekommst diese E-Mail, weil diese Adresse bei TaxiTeilen für eine Registrierung angegeben wurde.",
+  reset: "Du bekommst diese E-Mail, weil für diese Adresse bei TaxiTeilen ein neues Passwort angefordert wurde.",
+} as const;
 
 export interface RideEmailContext {
   routeName: string;      // "Kiel → Hamburg Airport"
@@ -74,8 +79,6 @@ export interface RideEmailContext {
 export function rideUrl(groupId: string): string {
   return `${siteUrl()}/fahrt/${groupId}`;
 }
-
-export type Rendered = { subject: string; html: string; text: string };
 
 /** Admin decisions on a dispute (resolve-dispute, P7/P8). */
 export type DisputeResolution = "resolved_refund" | "resolved_payout" | "resolved_dissolve";
@@ -105,311 +108,623 @@ export interface DisputeInitiatorInfo {
   strikeCount: number | null;
 }
 
+/** The ride card of a mail: route, date and time, plus the facts the mail is about. */
+function trip(ctx: RideEmailContext, extra: Fact[] = []): Block {
+  return tripCard(ctx.routeName, ctx.departureLabel, extra);
+}
+
+/** A free-text field (meeting point) on one line; HTML escaping still happens on output. */
+function oneLine(value: string): string {
+  return cleanName(value, 300);
+}
+
 export const templates = {
   join_confirmed(ctx: RideEmailContext, amountCents: number): Rendered {
-    const subject = `Du bist dabei: ${ctx.routeName}`;
-    const body =
-      p(`Deine Zahlung über <strong>${formatEuro(amountCents)}</strong> ist eingegangen — dein Platz für die Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> ist reserviert.`) +
-      p(`Kostenlos stornieren kannst du bis 24 Stunden vor Abfahrt. Danach wird der Betrag einbehalten.`) +
-      cta("Zur Fahrt", ctx.rideUrl);
-    return { subject, html: layout(subject, body), text: `Deine Zahlung über ${formatEuro(amountCents)} ist eingegangen. Fahrt: ${ctx.routeName}, ${ctx.departureLabel}. Details: ${ctx.rideUrl}` };
+    const amount = formatEuro(amountCents);
+    return renderMail({
+      subject: `Du bist dabei: ${ctx.routeName}`,
+      preheader: `Deine Zahlung über ${amount} ist eingegangen, dein Platz ist reserviert.`,
+      kicker: { label: "Platz reserviert", tone: "success" },
+      headline: "Du bist dabei!",
+      blocks: [
+        para(t`Deine Zahlung über ${strong(amount)} ist eingegangen — dein Platz für diese Fahrt ist reserviert.`),
+        trip(ctx, [{ label: "Bezahlt", value: amount }]),
+        note(t`Kostenlos stornieren kannst du bis 24\u00A0Stunden vor Abfahrt. Danach wird der Betrag einbehalten.`),
+        button("Zur Fahrt", ctx.rideUrl),
+      ],
+      reason: WHY.rider,
+    });
   },
 
   new_rider(ctx: RideEmailContext, rawRiderName: string, seatsLeft: number): Rendered {
-    const riderName = cleanName(rawRiderName);
-    const subject = `${riderName} fährt mit (${ctx.routeName})`;
-    const body =
-      p(`<strong>${esc(riderName)}</strong> hat sich deiner Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> angeschlossen.`) +
-      p(seatsLeft > 0 ? `Es ${seatsLeft === 1 ? "ist noch 1 Platz" : `sind noch ${seatsLeft} Plätze`} frei.` : `Die Fahrt ist damit voll besetzt.`) +
-      cta("Zur Fahrt", ctx.rideUrl);
-    return { subject, html: layout(subject, body), text: `${riderName} ist deiner Fahrt ${ctx.routeName} am ${ctx.departureLabel} beigetreten. ${ctx.rideUrl}` };
+    const riderName = cleanName(rawRiderName) || "Ein Mitfahrer";
+    const seats = seatsLeft > 0
+      ? `Es ${seatsLeft === 1 ? "ist noch 1 Platz" : `sind noch ${seatsLeft} Plätze`} frei.`
+      : `Die Fahrt ist damit voll besetzt.`;
+    return renderMail({
+      subject: `${riderName} fährt mit (${ctx.routeName})`,
+      preheader: `${riderName} hat sich deiner Fahrt angeschlossen. ${seats}`,
+      kicker: { label: "Neue Buchung", tone: "success" },
+      headline: `${riderName} fährt mit`,
+      blocks: [
+        para(t`${strong(riderName)} hat sich deiner Fahrt angeschlossen. ${seats}`),
+        trip(ctx, [{ label: "Plätze", value: seatsLeft > 0 ? `${seatsLeft} frei` : "Voll besetzt" }]),
+        button("Zur Fahrt", ctx.rideUrl),
+      ],
+      reason: WHY.initiator,
+    });
   },
 
   ride_locked_rider(ctx: RideEmailContext, meetingPoint: string | null): Rendered {
-    const subject = `Fahrt ist fix: ${ctx.routeName}`;
-    const body =
-      p(`Deine Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> ist jetzt verbindlich.`) +
-      (meetingPoint ? p(`Treffpunkt: <strong>${esc(meetingPoint)}</strong>`) : "") +
-      p(`Bitte sei pünktlich — bei Nichterscheinen wird dein Beitrag einbehalten.`) +
-      cta("Details & Gruppenchat", ctx.rideUrl);
-    return { subject, html: layout(subject, body), text: `Deine Fahrt ${ctx.routeName} am ${ctx.departureLabel} ist fix. ${meetingPoint ? `Treffpunkt: ${meetingPoint}. ` : ""}${ctx.rideUrl}` };
+    const meeting = meetingPoint ? oneLine(meetingPoint) : "";
+    return renderMail({
+      subject: `Fahrt ist fix: ${ctx.routeName}`,
+      preheader: `Deine Fahrt am ${ctx.departureLabel} ist jetzt verbindlich. Bitte sei pünktlich.`,
+      kicker: { label: "Fahrt bestätigt", tone: "success" },
+      headline: "Deine Fahrt ist fix",
+      blocks: [
+        para(t`Deine Fahrt ist jetzt verbindlich.`),
+        trip(ctx, meeting ? [{ label: "Treffpunkt", value: meeting, wide: true }] : []),
+        note(t`Bitte sei pünktlich — bei Nichterscheinen wird dein Beitrag einbehalten.`),
+        button("Details & Gruppenchat", ctx.rideUrl),
+      ],
+      reason: WHY.rider,
+    });
   },
 
   ride_locked_initiator(ctx: RideEmailContext, riders: number, expectedPayoutCents: number): Rendered {
-    const subject = `Fahrt ist fix: ${ctx.routeName} — ${riders} Mitfahrer`;
-    const body =
-      p(`Deine Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> ist fix: <strong>${riders} Mitfahrer</strong> sind verbindlich dabei.`) +
-      p(`Nach der Fahrt erhältst du voraussichtlich <strong>${formatEuro(expectedPayoutCents)}</strong> (Auszahlung ca. 48 Stunden nach Abfahrt).`) +
-      p(`Denk daran, das Taxi telefonisch vorzubestellen — Empfehlungen findest du auf der Fahrtseite.`) +
-      cta("Zur Fahrt", ctx.rideUrl);
-    return { subject, html: layout(subject, body), text: `Fahrt fix: ${ctx.routeName} am ${ctx.departureLabel}, ${riders} Mitfahrer. Erwartete Auszahlung ${formatEuro(expectedPayoutCents)}. ${ctx.rideUrl}` };
+    const payout = formatEuro(expectedPayoutCents);
+    const verb = riders === 1 ? "ist" : "sind";
+    return renderMail({
+      subject: `Fahrt ist fix: ${ctx.routeName} — ${riders} Mitfahrer`,
+      preheader: `${riders} Mitfahrer ${verb} verbindlich dabei. Denk daran, das Taxi vorzubestellen.`,
+      kicker: { label: "Fahrt bestätigt", tone: "success" },
+      headline: "Deine Fahrt ist fix",
+      blocks: [
+        para(t`${strong(`${riders} Mitfahrer`)} ${verb} verbindlich dabei. Nach der Fahrt erhältst du voraussichtlich ${strong(payout)} (Auszahlung ca. 48\u00A0Stunden nach Abfahrt).`),
+        trip(ctx, [{ label: "Mitfahrer", value: riders }, { label: "Voraussichtliche Auszahlung", value: payout, wide: true }]),
+        note(t`Denk daran, das Taxi telefonisch vorzubestellen — Empfehlungen findest du auf der Fahrtseite.`, { label: "Nächster Schritt" }),
+        button("Zur Fahrt", ctx.rideUrl),
+      ],
+      reason: WHY.initiator,
+    });
   },
 
   reminder(ctx: RideEmailContext): Rendered {
-    const subject = `Bald geht's los: ${ctx.routeName}`;
-    const body =
-      p(`Erinnerung: Deine Fahrt <strong>${ctx.routeName}</strong> startet am <strong>${ctx.departureLabel}</strong>.`) +
-      p(`Kostenlos stornieren kannst du nur noch bis 24 Stunden vor Abfahrt.`) +
-      cta("Zur Fahrt", ctx.rideUrl);
-    return { subject, html: layout(subject, body), text: `Erinnerung: ${ctx.routeName} am ${ctx.departureLabel}. ${ctx.rideUrl}` };
+    return renderMail({
+      subject: `Bald geht's los: ${ctx.routeName}`,
+      preheader: `Deine Fahrt startet am ${ctx.departureLabel}.`,
+      kicker: { label: "Erinnerung", tone: "neutral" },
+      headline: "Bald geht’s los",
+      blocks: [
+        para(t`Deine Fahrt startet am ${strong(ctx.departureLabel)}.`),
+        trip(ctx),
+        note(t`Kostenlos stornieren kannst du nur noch bis 24\u00A0Stunden vor Abfahrt.`),
+        button("Zur Fahrt", ctx.rideUrl),
+      ],
+      reason: WHY.member,
+    });
   },
 
   cancelled_free(ctx: RideEmailContext, amountCents: number): Rendered {
-    const subject = `Storno bestätigt: ${ctx.routeName}`;
-    const body =
-      p(`Deine Teilnahme an der Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> wurde storniert.`) +
-      p(`Die Rückerstattung über <strong>${formatEuro(amountCents)}</strong> ist unterwegs und erscheint je nach Bank innerhalb von 5–10 Werktagen.`);
-    return { subject, html: layout(subject, body), text: `Storno bestätigt. Rückerstattung ${formatEuro(amountCents)} unterwegs.` };
+    const amount = formatEuro(amountCents);
+    return renderMail({
+      subject: `Storno bestätigt: ${ctx.routeName}`,
+      preheader: `Deine Rückerstattung über ${amount} ist unterwegs.`,
+      kicker: { label: "Kostenlos storniert", tone: "success" },
+      headline: "Storno bestätigt",
+      blocks: [
+        para(t`Deine Teilnahme an dieser Fahrt wurde storniert.`),
+        trip(ctx, [{ label: "Rückerstattung", value: amount }]),
+        para(t`Die Rückerstattung über ${strong(amount)} ist unterwegs und erscheint je nach Bank innerhalb von 5–10\u00A0Werktagen.`),
+      ],
+      reason: WHY.rider,
+    });
   },
 
   cancelled_late(ctx: RideEmailContext, amountCents: number): Rendered {
-    const subject = `Storno erhalten: ${ctx.routeName}`;
-    const body =
-      p(`Deine Teilnahme an der Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> wurde storniert.`) +
-      p(`Da die Stornierung weniger als 24 Stunden vor Abfahrt erfolgt ist, wird der Betrag von <strong>${formatEuro(amountCents)}</strong> gemäß unserer Stornoregeln einbehalten.`);
-    return { subject, html: layout(subject, body), text: `Storno <24h: Betrag ${formatEuro(amountCents)} wird einbehalten.` };
+    const amount = formatEuro(amountCents);
+    return renderMail({
+      subject: `Storno erhalten: ${ctx.routeName}`,
+      preheader: `Weniger als 24 Stunden vor Abfahrt storniert: Der Betrag von ${amount} wird einbehalten.`,
+      kicker: { label: "Storniert", tone: "warning" },
+      headline: "Storno erhalten",
+      blocks: [
+        para(t`Deine Teilnahme an dieser Fahrt wurde storniert.`),
+        trip(ctx, [{ label: "Einbehalten", value: amount }]),
+        para(t`Da die Stornierung weniger als 24\u00A0Stunden vor Abfahrt erfolgt ist, wird der Betrag von ${strong(amount)} gemäß unserer Stornoregeln einbehalten.`),
+      ],
+      reason: WHY.rider,
+    });
   },
 
   seat_freed(ctx: RideEmailContext, rawRiderName: string): Rendered {
-    const riderName = cleanName(rawRiderName);
-    const subject = `Platz frei geworden: ${ctx.routeName}`;
-    const body =
-      p(`<strong>${esc(riderName)}</strong> hat die Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> verlassen. Der Platz ist wieder frei.`) +
-      cta("Zur Fahrt", ctx.rideUrl);
-    return { subject, html: layout(subject, body), text: `${riderName} hat die Fahrt verlassen. ${ctx.rideUrl}` };
+    const riderName = cleanName(rawRiderName) || "Ein Mitfahrer";
+    return renderMail({
+      subject: `Platz frei geworden: ${ctx.routeName}`,
+      preheader: `${riderName} hat die Fahrt verlassen. Der Platz ist wieder frei.`,
+      kicker: { label: "Platz frei", tone: "neutral" },
+      headline: "Ein Platz ist wieder frei",
+      blocks: [
+        para(t`${strong(riderName)} hat die Fahrt verlassen. Der Platz ist wieder frei.`),
+        trip(ctx),
+        button("Zur Fahrt", ctx.rideUrl),
+      ],
+      reason: WHY.initiator,
+    });
   },
 
   ride_dissolved(ctx: RideEmailContext, amountCents: number | null): Rendered {
-    const subject = `Fahrt abgesagt: ${ctx.routeName}`;
-    const body =
-      p(`Die Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> wurde leider abgesagt.`) +
-      (amountCents ? p(`Dein Beitrag von <strong>${formatEuro(amountCents)}</strong> wird vollständig zurückerstattet (5–10 Werktage).`) : "") +
-      p(`Schau gern nach einer anderen Fahrt auf derselben Strecke.`) +
-      cta("Fahrten ansehen", siteUrl());
-    return { subject, html: layout(subject, body), text: `Fahrt abgesagt: ${ctx.routeName} am ${ctx.departureLabel}.${amountCents ? ` Rückerstattung ${formatEuro(amountCents)} unterwegs.` : ""}` };
+    const amount = amountCents ? formatEuro(amountCents) : null;
+    return renderMail({
+      subject: `Fahrt abgesagt: ${ctx.routeName}`,
+      preheader: amount
+        ? `Dein Beitrag von ${amount} wird vollständig zurückerstattet.`
+        : `Schau gern nach einer anderen Fahrt auf derselben Strecke.`,
+      kicker: { label: "Abgesagt", tone: "danger" },
+      headline: "Fahrt abgesagt",
+      blocks: [
+        para(t`Die Fahrt wurde leider abgesagt.`),
+        trip(ctx, amount ? [{ label: "Rückerstattung", value: amount }] : []),
+        ...(amount ? [para(t`Dein Beitrag von ${strong(amount)} wird vollständig zurückerstattet (5–10\u00A0Werktage).`)] : []),
+        para(t`Schau gern nach einer anderen Fahrt auf derselben Strecke.`),
+        button("Fahrten ansehen", siteUrl()),
+      ],
+      reason: WHY.member,
+    });
   },
 
   takeover_offer(ctx: RideEmailContext, deadlineLabel: string): Rendered {
-    const subject = `Initiator gesucht: ${ctx.routeName}`;
-    const body =
-      p(`Der Initiator deiner Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> hat abgesagt.`) +
-      p(`Du kannst die Fahrt als neue:r Initiator:in übernehmen (du bestellst das Taxi, zahlst den Fahrer und erhältst die Anteile der Mitfahrer). Dein eigener Beitrag wird dir dafür zurückerstattet.`) +
-      p(`Übernimmt bis <strong>${deadlineLabel}</strong> niemand, wird die Fahrt aufgelöst und alle Beiträge werden vollständig erstattet.`) +
-      cta("Fahrt übernehmen", ctx.rideUrl);
-    return { subject, html: layout(subject, body), text: `Initiator hat abgesagt. Übernimm die Fahrt bis ${deadlineLabel}, sonst wird sie aufgelöst: ${ctx.rideUrl}` };
+    return renderMail({
+      subject: `Initiator gesucht: ${ctx.routeName}`,
+      preheader: `Der Initiator hat abgesagt. Du kannst die Fahrt bis ${deadlineLabel} übernehmen.`,
+      kicker: { label: "Initiator gesucht", tone: "warning" },
+      headline: "Übernimmst du die Fahrt?",
+      blocks: [
+        para(t`Der Initiator deiner Fahrt hat abgesagt.`),
+        trip(ctx, [{ label: "Übernahme möglich bis", value: deadlineLabel, wide: true }]),
+        para(t`Du kannst die Fahrt als neue:r Initiator:in übernehmen (du bestellst das Taxi, zahlst den Fahrer und erhältst die Anteile der Mitfahrer). Dein eigener Beitrag wird dir dafür zurückerstattet.`),
+        note(t`Übernimmt bis ${strong(deadlineLabel)} niemand, wird die Fahrt aufgelöst und alle Beiträge werden vollständig erstattet.`),
+        button("Fahrt übernehmen", ctx.rideUrl),
+      ],
+      reason: WHY.rider,
+    });
   },
 
   payout_sent(ctx: RideEmailContext, amountCents: number): Rendered {
-    const subject = `Auszahlung unterwegs: ${formatEuro(amountCents)}`;
-    const body =
-      p(`Für deine Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> haben wir <strong>${formatEuro(amountCents)}</strong> an dein Konto überwiesen.`) +
-      p(`Die Gutschrift erfolgt je nach Bank innerhalb weniger Werktage.`);
-    return { subject, html: layout(subject, body), text: `Auszahlung ${formatEuro(amountCents)} für ${ctx.routeName} unterwegs.` };
+    const amount = formatEuro(amountCents);
+    return renderMail({
+      subject: `Auszahlung unterwegs: ${amount}`,
+      preheader: `Wir haben ${amount} an dein Konto überwiesen.`,
+      kicker: { label: "Auszahlung", tone: "success" },
+      headline: "Deine Auszahlung ist unterwegs",
+      blocks: [
+        para(t`Für deine Fahrt haben wir ${strong(amount)} an dein Konto überwiesen.`),
+        trip(ctx, [{ label: "Überwiesen", value: amount, wide: true, big: true }]),
+        para(t`Die Gutschrift erfolgt je nach Bank innerhalb weniger Werktage.`),
+      ],
+      reason: WHY.payout,
+    });
   },
 
   no_show_marked(ctx: RideEmailContext, amountCents: number): Rendered {
-    const subject = `Nichterscheinen vermerkt: ${ctx.routeName}`;
-    const body =
-      p(`Der Initiator hat vermerkt, dass du bei der Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> nicht erschienen bist. Dein Beitrag von <strong>${formatEuro(amountCents)}</strong> wird gemäß Stornoregeln einbehalten.`) +
-      p(`Stimmt das nicht? Dann melde dich innerhalb von 48 Stunden nach Abfahrt über die Fahrtseite (Problem melden).`) +
-      cta("Problem melden", ctx.rideUrl);
-    return { subject, html: layout(subject, body), text: `No-Show vermerkt für ${ctx.routeName}. Widerspruch innerhalb 48h: ${ctx.rideUrl}` };
+    const amount = formatEuro(amountCents);
+    return renderMail({
+      subject: `Nichterscheinen vermerkt: ${ctx.routeName}`,
+      preheader: `Stimmt das nicht? Melde dich innerhalb von 48 Stunden nach Abfahrt.`,
+      kicker: { label: "Beitrag einbehalten", tone: "warning" },
+      headline: "Nichterscheinen vermerkt",
+      blocks: [
+        para(t`Der Initiator hat vermerkt, dass du bei dieser Fahrt nicht erschienen bist. Dein Beitrag von ${strong(amount)} wird gemäß Stornoregeln einbehalten.`),
+        trip(ctx, [{ label: "Einbehalten", value: amount }]),
+        note(t`Dann melde dich innerhalb von 48\u00A0Stunden nach Abfahrt über die Fahrtseite (Problem melden).`, { label: "Stimmt das nicht?" }),
+        button("Problem melden", ctx.rideUrl),
+      ],
+      reason: WHY.rider,
+    });
   },
 
   unfilled_choice(ctx: RideEmailContext): Rendered {
-    const subject = `Noch keine Mitfahrer: ${ctx.routeName}`;
-    const body =
-      p(`Für deine Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> hat sich bislang niemand angemeldet.`) +
-      p(`Du kannst die Fahrt kostenlos absagen oder sie offen lassen — vielleicht springt noch jemand kurzfristig auf. Ohne Mitfahrer entstehen dir keinerlei Kosten oder Pflichten.`) +
-      cta("Fahrt verwalten", ctx.rideUrl);
-    return { subject, html: layout(subject, body), text: `Noch keine Mitfahrer für ${ctx.routeName}. Verwalten: ${ctx.rideUrl}` };
+    return renderMail({
+      subject: `Noch keine Mitfahrer: ${ctx.routeName}`,
+      preheader: `Du kannst die Fahrt kostenlos absagen oder offen lassen.`,
+      kicker: { label: "Deine Fahrt", tone: "neutral" },
+      headline: "Noch keine Mitfahrer",
+      blocks: [
+        para(t`Für deine Fahrt hat sich bislang niemand angemeldet.`),
+        trip(ctx),
+        para(t`Du kannst die Fahrt kostenlos absagen oder sie offen lassen — vielleicht springt noch jemand kurzfristig auf. Ohne Mitfahrer entstehen dir keinerlei Kosten oder Pflichten.`),
+        button("Fahrt verwalten", ctx.rideUrl),
+      ],
+      reason: WHY.initiator,
+    });
   },
 
   payout_blocked(ctx: RideEmailContext, amountCents: number): Rendered {
-    const subject = `Auszahlung wartet auf dich: ${ctx.routeName}`;
-    const body =
-      p(`Für deine Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> liegen <strong>${formatEuro(amountCents)}</strong> zur Auszahlung bereit — aber dein Auszahlungskonto ist nicht (mehr) vollständig eingerichtet.`) +
-      p(`Bitte vervollständige dein Stripe-Konto im Dashboard, dann zahlen wir automatisch aus.`) +
-      cta("Zahlungsempfang prüfen", `${siteUrl()}/dashboard`);
-    return { subject, html: layout(subject, body), text: `${formatEuro(amountCents)} warten auf Auszahlung — bitte Stripe-Konto vervollständigen: ${siteUrl()}/dashboard` };
+    const amount = formatEuro(amountCents);
+    return renderMail({
+      subject: `Auszahlung wartet auf dich: ${ctx.routeName}`,
+      preheader: `${amount} liegen bereit. Bitte vervollständige dein Stripe-Konto.`,
+      kicker: { label: "Aktion nötig", tone: "warning" },
+      headline: "Deine Auszahlung wartet",
+      blocks: [
+        para(t`Für deine Fahrt liegen ${strong(amount)} zur Auszahlung bereit — aber dein Auszahlungskonto ist nicht (mehr) vollständig eingerichtet.`),
+        trip(ctx, [{ label: "Zur Auszahlung bereit", value: amount, wide: true }]),
+        para(t`Bitte vervollständige dein Stripe-Konto im Dashboard, dann zahlen wir automatisch aus.`),
+        button("Zahlungsempfang prüfen", `${siteUrl()}/dashboard`),
+      ],
+      reason: WHY.payout,
+    });
   },
 
   dispute_opened(ctx: RideEmailContext): Rendered {
-    const subject = `Problem gemeldet: ${ctx.routeName}`;
-    const body =
-      p(`Für die Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> wurde ein Problem gemeldet. Die Auszahlung ist pausiert, bis wir den Fall geprüft haben.`) +
-      p(`Wir melden uns, sobald es eine Entscheidung gibt.`);
-    return { subject, html: layout(subject, body), text: `Problem gemeldet für ${ctx.routeName}. Auszahlung pausiert.` };
+    return renderMail({
+      subject: `Problem gemeldet: ${ctx.routeName}`,
+      preheader: `Die Auszahlung ist pausiert, bis wir den Fall geprüft haben.`,
+      kicker: { label: "Meldung eingegangen", tone: "warning" },
+      headline: "Problem gemeldet",
+      blocks: [
+        para(t`Für diese Fahrt wurde ein Problem gemeldet. Die Auszahlung ist pausiert, bis wir den Fall geprüft haben.`),
+        trip(ctx),
+        para(t`Wir melden uns, sobald es eine Entscheidung gibt.`),
+      ],
+      reason: WHY.member,
+    });
   },
 
   // ----- dispute decisions (resolve-dispute) -----
   // refundedCents: what this decision refunds to the reporter (amount incl. fee).
   dispute_resolved_reporter(ctx: RideEmailContext, resolution: DisputeResolution, refundedCents: number): Rendered {
-    const subject = `Entscheidung zu deiner Meldung: ${ctx.routeName}`;
-    const checked = `Wir haben deine Meldung zur Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> geprüft`;
-    const checkedText = `Wir haben deine Meldung zur Fahrt ${ctx.routeName} am ${ctx.departureLabel} geprüft`;
     const amount = formatEuro(refundedCents);
-    let decision: string;
-    let decisionText: string;
+    const checked = t`Wir haben deine Meldung zur Fahrt geprüft`;
+    let lines: Rich[];
+    let extra: Fact[] = [];
+    let preheader: string;
+    let kicker: { label: string; tone: Tone };
     if (resolution === "resolved_refund" && refundedCents > 0) {
-      decision =
-        p(`${checked} und erstatten dir deinen Beitrag von <strong>${amount}</strong> vollständig.`) +
-        p(`Die Rückerstattung erscheint je nach Bank innerhalb von 5–10 Werktagen.`);
-      decisionText = `${checkedText} und erstatten dir deinen Beitrag von ${amount} vollständig (5–10 Werktage).`;
+      lines = [
+        t`${checked} und erstatten dir deinen Beitrag von ${strong(amount)} vollständig.`,
+        t`Die Rückerstattung erscheint je nach Bank innerhalb von 5–10\u00A0Werktagen.`,
+      ];
+      extra = [{ label: "Rückerstattung", value: amount }];
+      preheader = `Wir erstatten dir deinen Beitrag von ${amount} vollständig.`;
+      kicker = { label: "Rückerstattung", tone: "success" };
     } else if (resolution === "resolved_refund") {
-      decision =
-        p(`${checked} und zu deinen Gunsten entschieden.`) +
-        p(`Eine Zahlung von dir, die wir erstatten könnten, ist für diese Fahrt nicht mehr offen.`);
-      decisionText = `${checkedText} und zu deinen Gunsten entschieden. Eine Zahlung von dir ist für diese Fahrt nicht mehr offen.`;
+      lines = [
+        t`${checked} und zu deinen Gunsten entschieden.`,
+        t`Eine Zahlung von dir, die wir erstatten könnten, ist für diese Fahrt nicht mehr offen.`,
+      ];
+      preheader = `Wir haben zu deinen Gunsten entschieden.`;
+      kicker = { label: "Zu deinen Gunsten entschieden", tone: "success" };
     } else if (resolution === "resolved_dissolve") {
-      decision =
-        p(`${checked} und die Fahrt aufgelöst.`) +
-        p(refundedCents > 0
-          ? `Alle Beiträge werden vollständig erstattet — deine Rückerstattung über <strong>${amount}</strong> erscheint je nach Bank innerhalb von 5–10 Werktagen.`
-          : `Alle Beiträge der Gruppe werden vollständig erstattet.`);
-      decisionText = `${checkedText} und die Fahrt aufgelöst. Alle Beiträge werden vollständig erstattet${refundedCents > 0 ? `, deiner über ${amount} (5–10 Werktage)` : ""}.`;
+      lines = [
+        t`${checked} und die Fahrt aufgelöst.`,
+        refundedCents > 0
+          ? t`Alle Beiträge werden vollständig erstattet — deine Rückerstattung über ${strong(amount)} erscheint je nach Bank innerhalb von 5–10\u00A0Werktagen.`
+          : t`Alle Beiträge der Gruppe werden vollständig erstattet.`,
+      ];
+      if (refundedCents > 0) extra = [{ label: "Rückerstattung", value: amount }];
+      preheader = `Wir haben die Fahrt aufgelöst. Alle Beiträge werden vollständig erstattet.`;
+      kicker = { label: "Fahrt aufgelöst", tone: "neutral" };
     } else {
-      decision =
-        p(`${checked}.`) +
-        p(`Die Abrechnung der Fahrt bleibt unverändert — eine Erstattung ist nicht vorgesehen.`);
-      decisionText = `${checkedText}. Die Abrechnung der Fahrt bleibt unverändert, eine Erstattung ist nicht vorgesehen.`;
+      lines = [
+        t`${checked}.`,
+        t`Die Abrechnung der Fahrt bleibt unverändert — eine Erstattung ist nicht vorgesehen.`,
+      ];
+      preheader = `Die Abrechnung der Fahrt bleibt unverändert.`;
+      kicker = { label: "Meldung geprüft", tone: "neutral" };
     }
-    const body = decision + p(`Danke, dass du uns Bescheid gegeben hast.`) + cta("Zur Fahrt", ctx.rideUrl);
-    return { subject, html: layout(subject, body), text: `${decisionText} ${ctx.rideUrl}` };
+    return renderMail({
+      subject: `Entscheidung zu deiner Meldung: ${ctx.routeName}`,
+      preheader,
+      kicker,
+      headline: "Entscheidung zu deiner Meldung",
+      blocks: [
+        para(lines[0]),
+        trip(ctx, extra),
+        ...lines.slice(1).map(para),
+        para(t`Danke, dass du uns Bescheid gegeben hast.`),
+        button("Zur Fahrt", ctx.rideUrl),
+      ],
+      reason: WHY.reporter,
+    });
   },
 
   dispute_resolved_initiator(ctx: RideEmailContext, resolution: DisputeResolution, info: DisputeInitiatorInfo): Rendered {
-    const subject = `Entscheidung zur Meldung: ${ctx.routeName}`;
-    const lines: { html: string; text: string }[] = [{
-      html: `Wir haben das gemeldete Problem zu deiner Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> geprüft.`,
-      text: `Wir haben das gemeldete Problem zu deiner Fahrt ${ctx.routeName} am ${ctx.departureLabel} geprüft.`,
-    }];
-    const line = (html: string) => lines.push({ html, text: html.replace(/<\/?strong>/g, "") });
+    const lines: Rich[] = [];
+    const extra: Fact[] = [];
+    let strike: { copy: Rich; blocked: boolean } | null = null;
+    let preheader: string;
 
     if (resolution === "resolved_dissolve") {
-      line(`Wir haben die Fahrt deshalb aufgelöst: Alle Mitfahrer erhalten ihren Beitrag vollständig zurück, eine Auszahlung an dich gibt es für diese Fahrt nicht.`);
+      lines.push(t`Wir haben die Fahrt deshalb aufgelöst: Alle Mitfahrer erhalten ihren Beitrag vollständig zurück, eine Auszahlung an dich gibt es für diese Fahrt nicht.`);
+      preheader = `Wir haben die Fahrt aufgelöst. Alle Mitfahrer erhalten ihren Beitrag vollständig zurück.`;
       if (info.strike) {
         const reason = `Nach unserer Prüfung ist die Fahrt ausgefallen, weil du als Initiator nicht erschienen bist.`;
         const count = info.strikeCount;
-        if (count !== null && count >= STRIKES_UNTIL_BLOCKED) {
-          line(`${reason} Dafür haben wir dir einen Strike vermerkt. Mit jetzt ${count} Strikes ist dein Konto gesperrt: Neue Fahrten anbieten oder buchen ist nicht mehr möglich.`);
-        } else {
-          line(`${reason} Dafür haben wir dir einen Strike vermerkt${count !== null ? ` (jetzt ${count} von ${STRIKES_UNTIL_BLOCKED})` : ""} — bei ${STRIKES_UNTIL_BLOCKED} Strikes wird das Konto gesperrt.`);
-        }
+        strike = count !== null && count >= STRIKES_UNTIL_BLOCKED
+          ? {
+            blocked: true,
+            copy: t`${reason} Dafür haben wir dir einen Strike vermerkt. Mit jetzt ${count} Strikes ist dein Konto gesperrt: Neue Fahrten anbieten oder buchen ist nicht mehr möglich.`,
+          }
+          : {
+            blocked: false,
+            copy: t`${reason} Dafür haben wir dir einen Strike vermerkt${count !== null ? ` (jetzt ${count} von ${STRIKES_UNTIL_BLOCKED})` : ""} — bei ${STRIKES_UNTIL_BLOCKED} Strikes wird das Konto gesperrt.`,
+          };
       }
     } else {
       if (resolution === "resolved_payout") {
-        line(`An der Abrechnung der Fahrt ändert sich nichts.`);
+        lines.push(t`An der Abrechnung der Fahrt ändert sich nichts.`);
+        preheader = `An der Abrechnung der Fahrt ändert sich nichts.`;
       } else if (info.withheldCents > 0) {
-        line(`Wir erstatten der meldenden Person ihren Beitrag. Ihr Anteil von <strong>${formatEuro(info.withheldCents)}</strong> wird deshalb nicht an dich ausgezahlt.`);
+        const withheld = formatEuro(info.withheldCents);
+        lines.push(t`Wir erstatten der meldenden Person ihren Beitrag. Ihr Anteil von ${strong(withheld)} wird deshalb nicht an dich ausgezahlt.`);
+        extra.push({ label: "Nicht ausgezahlt", value: withheld });
+        preheader = `Wir erstatten der meldenden Person ihren Beitrag von ${withheld}.`;
       } else {
-        line(`Wir haben zugunsten der meldenden Person entschieden; an deiner Auszahlung ändert das nichts.`);
+        lines.push(t`Wir haben zugunsten der meldenden Person entschieden; an deiner Auszahlung ändert das nichts.`);
+        preheader = `An deiner Auszahlung ändert die Entscheidung nichts.`;
       }
       const confirmation = `Sobald das Geld unterwegs ist, bekommst du von uns eine Bestätigung mit dem Betrag.`;
-      const payoutLine: Record<DisputePayoutState, string> = {
-        paused: `Zu deiner Fahrt ist noch eine weitere Meldung offen. Die Auszahlung bleibt pausiert, bis wir auch diese geprüft haben — wir melden uns wieder per E-Mail.`,
-        before_departure: `Für die Auszahlung gilt der normale Ablauf: Etwa ${PAYOUT_DELAY_HOURS} Stunden nach Abfahrt überweisen wir dir die Anteile deiner Mitfahrer automatisch.`,
-        none: `Da keine Anteile mehr offen sind, gibt es für diese Fahrt keine Auszahlung.`,
-        scheduled: `Die Auszahlung ist freigegeben: Wir überweisen dir die Anteile deiner Mitfahrer wie geplant etwa ${PAYOUT_DELAY_HOURS} Stunden nach Abfahrt. ${confirmation}`,
-        due: `Die Auszahlung ist wieder freigegeben: Wir überweisen dir die Anteile deiner Mitfahrer in Kürze automatisch. ${confirmation}`,
+      const payoutLine: Record<DisputePayoutState, Rich> = {
+        paused: t`Zu deiner Fahrt ist noch eine weitere Meldung offen. Die Auszahlung bleibt pausiert, bis wir auch diese geprüft haben — wir melden uns wieder per E-Mail.`,
+        before_departure: t`Für die Auszahlung gilt der normale Ablauf: Etwa ${PAYOUT_DELAY_HOURS}\u00A0Stunden nach Abfahrt überweisen wir dir die Anteile deiner Mitfahrer automatisch.`,
+        none: t`Da keine Anteile mehr offen sind, gibt es für diese Fahrt keine Auszahlung.`,
+        scheduled: t`Die Auszahlung ist freigegeben: Wir überweisen dir die Anteile deiner Mitfahrer wie geplant etwa ${PAYOUT_DELAY_HOURS}\u00A0Stunden nach Abfahrt. ${confirmation}`,
+        due: t`Die Auszahlung ist wieder freigegeben: Wir überweisen dir die Anteile deiner Mitfahrer in Kürze automatisch. ${confirmation}`,
       };
-      line(payoutLine[info.payout]);
+      lines.push(payoutLine[info.payout]);
     }
 
-    const body = lines.map((l) => p(l.html)).join("") + cta("Zur Fahrt", ctx.rideUrl);
-    return { subject, html: layout(subject, body), text: `${lines.map((l) => l.text).join(" ")} ${ctx.rideUrl}` };
+    return renderMail({
+      subject: `Entscheidung zur Meldung: ${ctx.routeName}`,
+      preheader,
+      kicker: resolution === "resolved_dissolve"
+        ? { label: "Fahrt aufgelöst", tone: "danger" }
+        : resolution === "resolved_payout"
+        ? { label: "Abrechnung unverändert", tone: "success" }
+        : { label: "Meldung geprüft", tone: extra.length ? "warning" : "neutral" },
+      headline: "Entscheidung zur Meldung",
+      blocks: [
+        para(t`Wir haben das gemeldete Problem zu deiner Fahrt geprüft.`),
+        trip(ctx, extra),
+        ...lines.map(para),
+        ...(strike ? [note(strike.copy, { label: strike.blocked ? "Konto gesperrt" : "Strike vermerkt", tone: "danger" })] : []),
+        button("Zur Fahrt", ctx.rideUrl),
+      ],
+      reason: WHY.initiator,
+    });
   },
 
   // ----- booking cancelled before any money was taken (cancel-membership) -----
   booking_cancelled_unpaid(ctx: RideEmailContext): Rendered {
-    const subject = `Buchung storniert: ${ctx.routeName}`;
-    const body =
-      p(`Deine Buchung für die Fahrt <strong>${ctx.routeName}</strong> am <strong>${ctx.departureLabel}</strong> wurde storniert.`) +
-      p(`Da keine Zahlung abgeschlossen war, wurde dir nichts berechnet.`) +
-      p(`<span style="font-size:13px;color:#8A877F;">Ist eine Zahlung im selben Moment doch noch durchgegangen, erstatten wir sie automatisch in voller Höhe.</span>`) +
-      cta("Zur Fahrt", ctx.rideUrl);
-    return { subject, html: layout(subject, body), text: `Deine Buchung für ${ctx.routeName} am ${ctx.departureLabel} wurde storniert. Es wurde dir nichts berechnet. ${ctx.rideUrl}` };
+    return renderMail({
+      subject: `Buchung storniert: ${ctx.routeName}`,
+      preheader: `Da keine Zahlung abgeschlossen war, wurde dir nichts berechnet.`,
+      kicker: { label: "Storniert", tone: "neutral" },
+      headline: "Buchung storniert",
+      blocks: [
+        para(t`Deine Buchung für diese Fahrt wurde storniert. Da keine Zahlung abgeschlossen war, wurde dir nichts berechnet.`),
+        trip(ctx),
+        fine(t`Ist eine Zahlung im selben Moment doch noch durchgegangen, erstatten wir sie automatisch in voller Höhe.`),
+        button("Zur Fahrt", ctx.rideUrl),
+      ],
+      reason: WHY.rider,
+    });
   },
 
   // ----- account e-mails (sent directly by auth-signup / auth-recover) -----
-  confirm_signup(rawName: string, link: string): Rendered {
+  // `rawCode` is generateLink's email_otp for the same token as the link: the
+  // app verifies it with verifyOtp({ email, token, type }) (CodeEntry). Without
+  // a usable code each mail falls back to the link-only version.
+  // Subject decision: with a code, the code leads the subject. People who use
+  // the home-screen web app read it from the notification banner and type it
+  // without leaving the app, and iOS offers it as AutoFill. iOS hides banner
+  // previews on the lock screen by default ("When Unlocked"); the mail body
+  // asks people not to share the code.
+  confirm_signup(rawName: string, link: string, rawCode?: string | null): Rendered {
     const name = cleanName(rawName);
     const validity = authLinkValidity();
-    const subject = "Bitte bestätige deine E-Mail-Adresse";
-    const body =
-      p(name ? `Hallo ${esc(name)}, willkommen bei TaxiTeilen!` : `Hallo, willkommen bei TaxiTeilen!`) +
-      p(`Bitte bestätige deine E-Mail-Adresse, damit du Fahrten anbieten und dich Fahrten anschließen kannst.`) +
-      cta("E-Mail bestätigen", link) +
-      p(`<span style="font-size:13px;color:#8A877F;">Der Link ist ${validity} gültig. Ist er abgelaufen, melde dich einfach mit deiner E-Mail-Adresse und deinem Passwort an — dort kannst du dir einen neuen Link schicken lassen. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach.</span>`);
-    return { subject, html: layout(subject, body), text: `Willkommen bei TaxiTeilen! Bitte bestätige deine E-Mail-Adresse (Link ${validity} gültig): ${link}` };
+    const code = authCode(rawCode);
+    const title = "Bitte bestätige deine E-Mail-Adresse";
+    const greeting = para(name ? t`Hallo ${name}, willkommen bei TaxiTeilen!` : t`Hallo, willkommen bei TaxiTeilen!`);
+    if (!code) {
+      return renderMail({
+        subject: title,
+        preheader: `Danach kannst du Fahrten anbieten und dich Fahrten anschließen. Der Link ist ${validity} gültig.`,
+        headline: title,
+        blocks: [
+          greeting,
+          para(t`Bitte bestätige deine E-Mail-Adresse, damit du Fahrten anbieten und dich Fahrten anschließen kannst.`),
+          button("E-Mail bestätigen", link),
+          fine(t`Der Link ist ${validity} gültig. Ist er abgelaufen, melde dich einfach mit deiner E-Mail-Adresse und deinem Passwort an — dort kannst du dir einen neuen Link schicken lassen. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach.`),
+        ],
+        reason: WHY.signup,
+      });
+    }
+    return renderMail({
+      subject: `${code} ist dein Bestätigungscode für TaxiTeilen`,
+      preheader: `Gib den Code in der App ein, um deine E-Mail-Adresse zu bestätigen.`,
+      headline: title,
+      blocks: [
+        greeting,
+        codeBox(code),
+        para(both(
+          t`Gib den Code in der TaxiTeilen-App ein, um deine E-Mail-Adresse zu bestätigen — oder tipp auf den Button.`,
+          t`Gib den Code in der TaxiTeilen-App ein, um deine E-Mail-Adresse zu bestätigen — oder öffne den Link.`,
+        )),
+        button("E-Mail bestätigen", link),
+        fine(t`Code und Link sind ${validity} gültig. Teile den Code mit niemandem. Ist er abgelaufen, melde dich einfach mit deiner E-Mail-Adresse und deinem Passwort an — dort kannst du dir eine neue E-Mail schicken lassen. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach.`),
+      ],
+      reason: WHY.signup,
+    });
   },
 
   // Re-registration of an address whose account was never confirmed: the
   // link is a recovery link, so whoever owns the inbox confirms it AND sets
   // the password (a password typed by an earlier registrant never survives).
-  confirm_signup_set_password(rawName: string, link: string): Rendered {
+  // The code is the matching recovery code (the app tries 'signup', then
+  // 'recovery', and sends a recovery to /reset-password).
+  confirm_signup_set_password(rawName: string, link: string, rawCode?: string | null): Rendered {
     const name = cleanName(rawName);
     const validity = authLinkValidity();
-    const subject = "Bitte bestätige deine E-Mail-Adresse";
-    const body =
-      p(name ? `Hallo ${esc(name)}, willkommen bei TaxiTeilen!` : `Hallo, willkommen bei TaxiTeilen!`) +
-      p(`Für diese E-Mail-Adresse gab es schon eine unbestätigte Registrierung. Zu deiner Sicherheit legst du dein Passwort deshalb direkt nach der Bestätigung fest.`) +
-      cta("E-Mail bestätigen & Passwort festlegen", link) +
-      p(`<span style="font-size:13px;color:#8A877F;">Der Link ist ${validity} gültig. Ältere Bestätigungslinks für diese Adresse funktionieren nicht mehr. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach — ohne Klick auf den Link wird kein Konto aktiv.</span>`);
-    return { subject, html: layout(subject, body), text: `Willkommen bei TaxiTeilen! Bitte bestätige deine E-Mail-Adresse und lege danach dein Passwort fest (Link ${validity} gültig): ${link}` };
+    const code = authCode(rawCode);
+    const title = "Bitte bestätige deine E-Mail-Adresse";
+    const greeting = para(name ? t`Hallo ${name}, willkommen bei TaxiTeilen!` : t`Hallo, willkommen bei TaxiTeilen!`);
+    const reasonCopy = t`Für diese E-Mail-Adresse gab es schon eine unbestätigte Registrierung. Zu deiner Sicherheit legst du dein Passwort deshalb direkt nach der Bestätigung fest.`;
+    if (!code) {
+      return renderMail({
+        subject: title,
+        preheader: `Bestätige deine Adresse und leg danach dein Passwort fest. Der Link ist ${validity} gültig.`,
+        headline: title,
+        blocks: [
+          greeting,
+          para(reasonCopy),
+          button("Bestätigen & Passwort festlegen", link),
+          fine(t`Der Link ist ${validity} gültig. Ältere Bestätigungslinks für diese Adresse funktionieren nicht mehr. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach — ohne Klick auf den Link wird kein Konto aktiv.`),
+        ],
+        reason: WHY.signup,
+      });
+    }
+    return renderMail({
+      subject: `${code} ist dein Bestätigungscode für TaxiTeilen`,
+      preheader: `Gib den Code in der App ein und leg danach dein Passwort fest.`,
+      headline: title,
+      blocks: [
+        greeting,
+        codeBox(code),
+        para(both(
+          t`Gib den Code in der TaxiTeilen-App ein — oder tipp auf den Button. Danach legst du dein Passwort fest.`,
+          t`Gib den Code in der TaxiTeilen-App ein — oder öffne den Link. Danach legst du dein Passwort fest.`,
+        )),
+        button("Bestätigen & Passwort festlegen", link),
+        note(reasonCopy),
+        fine(t`Code und Link sind ${validity} gültig. Teile den Code mit niemandem. Ältere Codes und Bestätigungslinks für diese Adresse funktionieren nicht mehr. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach — ohne den Code oder den Link wird kein Konto aktiv.`),
+      ],
+      reason: WHY.signup,
+    });
   },
 
   // pendingSignup: the account was never confirmed. auth-recover has replaced
   // its password (it may have been chosen by someone else), so "your password
   // stays unchanged" would be wrong; the link confirms the address and sets
   // the password.
-  reset_password(link: string, pendingSignup = false): Rendered {
+  reset_password(link: string, pendingSignup = false, rawCode?: string | null): Rendered {
     const validity = authLinkValidity();
-    const subject = "Passwort zurücksetzen";
+    const code = authCode(rawCode);
+    const title = "Passwort zurücksetzen";
+    const intro = para(t`Du hast angefordert, dein Passwort zurückzusetzen.`);
+    if (!code) {
+      const footer = pendingSignup
+        ? t`Der Link ist ${validity} gültig. Deine Registrierung war noch nicht bestätigt: Mit dem Link bestätigst du deine E-Mail-Adresse und legst dein Passwort fest. Ältere Bestätigungslinks für diese Adresse funktionieren nicht mehr. Wenn du das nicht warst, ignoriere diese E-Mail einfach — ohne Klick auf den Link wird kein Konto aktiv.`
+        : t`Der Link ist ${validity} gültig. Wenn du das nicht warst, kannst du diese E-Mail ignorieren — dein Passwort bleibt unverändert.`;
+      return renderMail({
+        subject: title,
+        preheader: `Leg über den Link ein neues Passwort fest. Er ist ${validity} gültig.`,
+        headline: title,
+        blocks: [intro, button("Neues Passwort festlegen", link), fine(footer)],
+        reason: WHY.reset,
+      });
+    }
     const footer = pendingSignup
-      ? `Der Link ist ${validity} gültig. Deine Registrierung war noch nicht bestätigt: Mit dem Link bestätigst du deine E-Mail-Adresse und legst dein Passwort fest. Ältere Bestätigungslinks für diese Adresse funktionieren nicht mehr. Wenn du das nicht warst, ignoriere diese E-Mail einfach — ohne Klick auf den Link wird kein Konto aktiv.`
-      : `Der Link ist ${validity} gültig. Wenn du das nicht warst, kannst du diese E-Mail ignorieren — dein Passwort bleibt unverändert.`;
-    const body =
-      p(`Du hast angefordert, dein Passwort zurückzusetzen.`) +
-      cta("Neues Passwort festlegen", link) +
-      p(`<span style="font-size:13px;color:#8A877F;">${footer}</span>`);
-    return {
-      subject,
-      html: layout(subject, body),
-      text: pendingSignup
-        ? `Passwort festlegen und E-Mail-Adresse bestätigen (Link ${validity} gültig): ${link}`
-        : `Passwort zurücksetzen (Link ${validity} gültig): ${link}`,
-    };
+      ? t`Code und Link sind ${validity} gültig. Teile den Code mit niemandem. Deine Registrierung war noch nicht bestätigt: Mit dem Code oder dem Link bestätigst du deine E-Mail-Adresse und legst dein Passwort fest. Ältere Codes und Bestätigungslinks für diese Adresse funktionieren nicht mehr. Wenn du das nicht warst, ignoriere diese E-Mail einfach — ohne den Code oder den Link wird kein Konto aktiv.`
+      : t`Code und Link sind ${validity} gültig. Teile den Code mit niemandem. Wenn du das nicht warst, kannst du diese E-Mail ignorieren — dein Passwort bleibt unverändert.`;
+    return renderMail({
+      subject: `${code} ist dein Code zum Zurücksetzen des Passworts`,
+      preheader: pendingSignup
+        ? `Gib den Code in der App ein, um deine E-Mail-Adresse zu bestätigen und dein Passwort festzulegen.`
+        : `Gib den Code in der App ein und leg danach ein neues Passwort fest.`,
+      headline: title,
+      blocks: [
+        intro,
+        codeBox(code),
+        para(both(
+          t`Gib den Code in der TaxiTeilen-App ein und leg danach ein neues Passwort fest — oder tipp auf den Button.`,
+          pendingSignup
+            ? t`Gib den Code in der TaxiTeilen-App ein, um deine E-Mail-Adresse zu bestätigen und dein Passwort festzulegen — oder öffne den Link.`
+            : t`Gib den Code in der TaxiTeilen-App ein, um ein neues Passwort festzulegen — oder öffne den Link.`,
+        )),
+        button("Neues Passwort festlegen", link),
+        fine(footer),
+      ],
+      reason: WHY.reset,
+    });
   },
 
-  account_exists(resetLink: string): Rendered {
-    const subject = "Du hast bereits ein Konto";
-    const body =
-      p(`Jemand (vermutlich du) wollte sich mit dieser E-Mail-Adresse neu registrieren — es gibt aber bereits ein Konto.`) +
-      cta("Zur Anmeldung", `${siteUrl()}/auth`) +
-      p(`Passwort vergessen? <a href="${resetLink}" style="color:#141414;">Hier ein neues festlegen</a>.`);
-    return { subject, html: layout(subject, body), text: `Es gibt bereits ein Konto mit dieser Adresse. Anmelden: ${siteUrl()}/auth — Passwort zurücksetzen: ${resetLink}` };
+  // The code is a recovery code: typed into the app it signs in and leads to
+  // /reset-password (resetLink's token is the same one).
+  account_exists(resetLink: string, rawCode?: string | null): Rendered {
+    const code = authCode(rawCode);
+    const title = "Du hast bereits ein Konto";
+    const intro = para(t`Jemand (vermutlich du) wollte sich mit dieser E-Mail-Adresse neu registrieren — es gibt aber bereits ein Konto.`);
+    const login = button("Zur Anmeldung", `${siteUrl()}/auth`);
+    const resetLine = linkLine(both(
+      t`Passwort vergessen? ${inlineLink("Hier ein neues festlegen", resetLink)}.`,
+      t`Passwort vergessen? Hier ein neues festlegen:\n${resetLink}`,
+    ));
+    if (!code) {
+      return renderMail({
+        subject: title,
+        preheader: `Melde dich einfach an oder leg ein neues Passwort fest.`,
+        headline: title,
+        blocks: [intro, login, resetLine],
+        reason: WHY.signup,
+      });
+    }
+    const validity = authLinkValidity();
+    return renderMail({
+      subject: `${code} ist dein Code — du hast bereits ein Konto`,
+      preheader: `Mit dem Code legst du in der App ein neues Passwort fest.`,
+      headline: title,
+      blocks: [
+        intro,
+        codeBox(code),
+        para(t`Mit dem Code legst du in der TaxiTeilen-App ein neues Passwort fest. Kennst du dein Passwort noch, melde dich einfach an.`),
+        login,
+        resetLine,
+        fine(t`Code und Link sind ${validity} gültig. Teile den Code mit niemandem. Wenn du das nicht warst, ignoriere diese E-Mail einfach — dein Passwort bleibt unverändert.`),
+      ],
+      reason: WHY.signup,
+    });
   },
 
   flight_cancelled(ctx: RideEmailContext, rawRiderName: string, flightNumber: string): Rendered {
-    const riderName = cleanName(rawRiderName);
-    const subject = `Flug ${flightNumber} annulliert (${ctx.routeName})`;
-    const body =
-      p(`Der Flug <strong>${esc(flightNumber)}</strong> von <strong>${esc(riderName)}</strong> wurde laut Fluginformation <strong>annulliert</strong>.`) +
-      p(`Eure Fahrt <strong>${ctx.routeName}</strong> ist für <strong>${ctx.departureLabel}</strong> geplant. Bitte stimmt euch im Gruppenchat ab, wie ihr weiter vorgeht.`) +
-      cta("Zum Gruppenchat", ctx.rideUrl);
-    return { subject, html: layout(subject, body), text: `Flug ${flightNumber} (${riderName}) wurde annulliert. Fahrt ${ctx.routeName}, ${ctx.departureLabel}. Abstimmen: ${ctx.rideUrl}` };
+    const riderName = cleanName(rawRiderName) || "Ein Mitfahrer";
+    return renderMail({
+      subject: `Flug ${flightNumber} annulliert (${ctx.routeName})`,
+      preheader: `Bitte stimmt euch im Gruppenchat ab, wie ihr weiter vorgeht.`,
+      kicker: { label: "Flug annulliert", tone: "danger" },
+      headline: `Flug ${flightNumber} annulliert`,
+      blocks: [
+        para(t`Der Flug ${strong(flightNumber)} von ${strong(riderName)} wurde laut Fluginformation ${strong("annulliert")}.`),
+        trip(ctx, [{ label: "Flug", value: flightNumber }]),
+        para(t`Eure Fahrt ist für ${strong(ctx.departureLabel)} geplant. Bitte stimmt euch im Gruppenchat ab, wie ihr weiter vorgeht.`),
+        button("Zum Gruppenchat", ctx.rideUrl),
+      ],
+      reason: WHY.member,
+    });
   },
 
   // ----- flight delay (cron-flight-status) -----
   flight_delayed(ctx: RideEmailContext, rawRiderName: string, flightNumber: string, delayMinutes: number, estimatedLabel: string): Rendered {
-    const riderName = cleanName(rawRiderName);
-    const subject = `Flug ${flightNumber} verspätet sich (${ctx.routeName})`;
-    const body =
-      p(`Der Flug <strong>${esc(flightNumber)}</strong> von <strong>${esc(riderName)}</strong> ist voraussichtlich <strong>${delayMinutes} Minuten</strong> verspätet — neue erwartete Landung: <strong>${estimatedLabel}</strong>.`) +
-      p(`Eure Fahrt <strong>${ctx.routeName}</strong> ist für <strong>${ctx.departureLabel}</strong> geplant. Stimmt euch im Gruppenchat ab, ob ihr wartet.`) +
-      cta("Zum Gruppenchat", ctx.rideUrl);
-    return { subject, html: layout(subject, body), text: `Flug ${flightNumber} (${riderName}) ist ca. ${delayMinutes} Min. verspätet, erwartete Landung ${estimatedLabel}. Fahrt ${ctx.routeName}, ${ctx.departureLabel}. Abstimmen: ${ctx.rideUrl}` };
+    const riderName = cleanName(rawRiderName) || "Ein Mitfahrer";
+    return renderMail({
+      subject: `Flug ${flightNumber} verspätet sich (${ctx.routeName})`,
+      preheader: `Neue erwartete Landung: ${estimatedLabel}. Stimmt euch im Gruppenchat ab, ob ihr wartet.`,
+      kicker: { label: "Flug verspätet", tone: "warning" },
+      headline: `Flug ${flightNumber} verspätet sich`,
+      blocks: [
+        para(t`Der Flug ${strong(flightNumber)} von ${strong(riderName)} ist voraussichtlich ${strong(`${delayMinutes} Minuten`)} verspätet — neue erwartete Landung: ${strong(estimatedLabel)}.`),
+        trip(ctx, [
+          { label: "Flug", value: flightNumber },
+          { label: "Verspätung", value: `ca. ${delayMinutes} Min.` },
+          { label: "Neue Landung", value: estimatedLabel },
+        ]),
+        para(t`Eure Fahrt ist für ${strong(ctx.departureLabel)} geplant. Stimmt euch im Gruppenchat ab, ob ihr wartet.`),
+        button("Zum Gruppenchat", ctx.rideUrl),
+      ],
+      reason: WHY.member,
+    });
   },
 };
 

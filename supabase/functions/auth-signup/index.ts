@@ -19,6 +19,10 @@
 //  - registration blocked by an address/global limit (429) → no mail, but a
 //                             pending signup link for a password the caller
 //                             does not know is disarmed (disarmForeignSignupLink)
+// Every mail carries the link and the one-time code of the same token
+// (emailOtp; link only when generateLink returned no code). The app does not
+// know which case applied: it verifies the code as 'signup' first, then as
+// 'recovery' (→ /reset-password). See src/lib/otp.ts.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { adminClient, ApiError, handler, json } from "../_shared/http.ts";
@@ -26,6 +30,7 @@ import {
   claimAddressSlot,
   confirmLink,
   deliverAuthEmail,
+  emailOtp,
   enforceIpLimit,
   normalizeEmail,
   releaseSlot,
@@ -94,7 +99,16 @@ async function resendConfirmation(admin: SupabaseClient, email: string, password
       throw new ApiError("signup_failed", 500);
     }
     const name = data.user?.user_metadata?.full_name;
-    await send(admin, email, templates.confirm_signup(typeof name === "string" ? name : "", confirmLink(data.properties.hashed_token, "signup", next)), "confirm_signup");
+    await send(
+      admin,
+      email,
+      templates.confirm_signup(
+        typeof name === "string" ? name : "",
+        confirmLink(data.properties.hashed_token, "signup", next),
+        emailOtp(data.properties),
+      ),
+      "confirm_signup",
+    );
   });
 }
 
@@ -142,7 +156,12 @@ async function createAccount(admin: SupabaseClient, reg: Registration) {
     return await registerOverUnconfirmed(admin, reg, data.user.id);
   }
 
-  await send(admin, reg.email, templates.confirm_signup(reg.fullName, confirmLink(data.properties.hashed_token, "signup", reg.next)), "confirm_signup");
+  await send(
+    admin,
+    reg.email,
+    templates.confirm_signup(reg.fullName, confirmLink(data.properties.hashed_token, "signup", reg.next), emailOtp(data.properties)),
+    "confirm_signup",
+  );
 }
 
 async function registerOverUnconfirmed(admin: SupabaseClient, reg: Registration, userId: string) {
@@ -165,7 +184,12 @@ async function registerOverUnconfirmed(admin: SupabaseClient, reg: Registration,
       throw new ApiError("signup_failed", 500);
     }
     await refreshProfile(admin, userId, reg);
-    await send(admin, reg.email, templates.confirm_signup(reg.fullName, confirmLink(data.properties.hashed_token, "signup", reg.next)), "confirm_signup");
+    await send(
+      admin,
+      reg.email,
+      templates.confirm_signup(reg.fullName, confirmLink(data.properties.hashed_token, "signup", reg.next), emailOtp(data.properties)),
+      "confirm_signup",
+    );
     return;
   }
 
@@ -194,7 +218,11 @@ async function registerOverUnconfirmed(admin: SupabaseClient, reg: Registration,
   await send(
     admin,
     reg.email,
-    templates.confirm_signup_set_password(reg.fullName, confirmLink(data.properties.hashed_token, "recovery", reg.next)),
+    templates.confirm_signup_set_password(
+      reg.fullName,
+      confirmLink(data.properties.hashed_token, "recovery", reg.next),
+      emailOtp(data.properties),
+    ),
     "confirm_signup_set_password",
   );
 }
@@ -230,7 +258,9 @@ async function accountExists(admin: SupabaseClient, email: string) {
   const resetLink = rec?.properties?.hashed_token
     ? confirmLink(rec.properties.hashed_token, "recovery")
     : `${siteUrl()}/auth?forgot=1`;
-  await send(admin, email, templates.account_exists(resetLink), "account_exists");
+  // The code belongs to the same recovery token; without a token, no code
+  const code = rec?.properties?.hashed_token ? emailOtp(rec.properties) : undefined;
+  await send(admin, email, templates.account_exists(resetLink, code), "account_exists");
 }
 
 // ---------------------------------------------------------------------------

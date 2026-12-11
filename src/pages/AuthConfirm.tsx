@@ -8,12 +8,15 @@ import { toast } from "sonner";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { safeInternalPath } from "@/lib/redirect";
+import { resetPasswordPath } from "@/lib/otp";
 
 const ALLOWED_TYPES: EmailOtpType[] = ["signup", "recovery", "email", "magiclink", "invite", "email_change"];
 
 /**
  * Landing page of the links in our own account e-mails
  * (auth-signup / auth-recover): exchanges the token hash for a session.
+ * The same mails carry a code for the same token (CodeEntry on /auth), which
+ * ends in the same places: recovery → /reset-password, signup → `next`.
  */
 const AuthConfirm = () => {
   const [params] = useSearchParams();
@@ -38,7 +41,8 @@ const AuthConfirm = () => {
         return;
       }
       if (type === "recovery") {
-        navigate("/reset-password", { replace: true });
+        // "Confirm & set password" links carry the sign-up's `next`
+        navigate(resetPasswordPath(params.get("next")), { replace: true });
       } else {
         toast.success("E-Mail bestätigt — willkommen bei TaxiTeilen!");
         navigate(safeInternalPath(params.get("next"), "/dashboard"), { replace: true });

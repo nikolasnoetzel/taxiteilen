@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   AlertTriangle, ArrowLeft, CalendarDays, Clock, Crown, Loader2,
   MapPin, Minus, PhoneCall, Plus, ShieldCheck, Users, UserX,
@@ -16,6 +16,7 @@ import { RoutePath } from "@/components/RoutePath";
 import { PriceBreakdown } from "@/components/PriceBreakdown";
 import { PolicyNote } from "@/components/PolicyNote";
 import { FlightLine, MyFlightCard } from "@/components/FlightStatus";
+import { SeatConfirmation, type SeatPhase } from "@/components/SeatConfirmation";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -26,6 +27,7 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
+import { useMinDelay } from "@/hooks/use-min-delay";
 import { useProfile } from "@/hooks/use-profile";
 import { useRideDetail } from "@/hooks/use-rides";
 import { useRoutes, useRouteTaxiCompanies } from "@/hooks/use-routes";
@@ -44,6 +46,10 @@ const statusBadge: Record<string, { label: string; cls: string }> = {
 
 /** cron-payout runs every 15 min — only call a payout late after this grace period. */
 const PAYOUT_GRACE_MS = 60 * 60_000;
+/** Back from Checkout: "Zahlung eingegangen" stays on screen at least this long before "Du bist dabei". */
+const SEAT_CONFIRM_MIN_MS = 2500;
+/** Phones: the sticky bar steps aside this long after "Du bist dabei" (the booking card keeps it). */
+const SEAT_CONFIRMED_BAR_MS = 6000;
 
 const RideDetail = () => {
   const { id } = useParams<{ id: string }>();
@@ -66,10 +72,12 @@ const RideDetail = () => {
   const [, setCancelDialogTick] = useState(0);
 
   // Mobile sticky action bar: it is only shown while the in-page primary
-  // button (join card / pending payment) is out of view, so the CTA never
-  // appears twice. null = not measured yet (bar stays hidden).
+  // button (join card / pending payment) — or, back from Checkout, the seat
+  // confirmation in the booking card — is out of view, so nothing appears
+  // twice. null = not measured yet (bar stays hidden).
   const [ctaEl, setCtaEl] = useState<HTMLDivElement | null>(null);
   const [ctaInView, setCtaInView] = useState<boolean | null>(null);
+  const reduceMotion = useReducedMotion();
   useEffect(() => {
     if (!ctaEl || typeof IntersectionObserver === "undefined") {
       setCtaInView(null);
@@ -86,19 +94,18 @@ const RideDetail = () => {
 
   // Back from Checkout: Stripe has the money, but only the webhook activates
   // the seat. Until then the page polls and never offers "Jetzt bezahlen" again.
-  const [checkoutReturned, setCheckoutReturned] = useState(false);
-  const [awaitingSeat, setAwaitingSeat] = useState(false);
-  const confirmToastId = useRef<string | number | undefined>(undefined);
+  // Read on the first render, not in the effect below: with the ride already
+  // in the cache, the pay button would otherwise show for a frame.
+  const [checkoutReturned] = useState(() => params.get("payment") === "success");
+  const [awaitingSeat, setAwaitingSeat] = useState(checkoutReturned);
   const pollUntil = useRef(0);
 
-  // Checkout redirect feedback
+  // Checkout redirect feedback. A successful payment is shown in the booking
+  // card (and the sticky bar on phones), not as a toast.
   useEffect(() => {
     const payment = params.get("payment");
     if (payment === "success") {
-      confirmToastId.current = toast.info("Zahlung eingegangen — wir bestätigen deinen Platz gleich per E-Mail.");
       pollUntil.current = Date.now() + 20_000;
-      setCheckoutReturned(true);
-      setAwaitingSeat(true);
       queryClient.invalidateQueries({ queryKey: ["ride-detail", id] });
     } else if (payment === "cancelled") {
       toast.info("Zahlung abgebrochen. Dein Platz bleibt noch kurze Zeit reserviert — du kannst die Zahlung direkt erneut starten.");
@@ -110,17 +117,10 @@ const RideDetail = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const seatActive = detail?.myMembership?.status === "active";
-  // Seat left the pending state some other way (expired → auto-refund): nothing left to wait for
-  const seatSettled = Boolean(detail?.myMembership && detail.myMembership.status !== "pending_payment");
-  const seatToastShown = useRef(false);
-  useEffect(() => {
-    if (!checkoutReturned || !seatActive || seatToastShown.current) return;
-    seatToastShown.current = true;
-    // Replaces the "Zahlung eingegangen" toast if it is still showing
-    toast.success("Du bist dabei.", { id: confirmToastId.current });
-    setAwaitingSeat(false);
-  }, [checkoutReturned, seatActive]);
+  const myStatus = detail?.myMembership?.status;
+  const seatActive = myStatus === "active";
+  // Seat left the pending state (activated, or expired → auto-refund): nothing left to wait for
+  const seatSettled = Boolean(myStatus && myStatus !== "pending_payment");
 
   // Poll every 2 s (max. ~20 s) until the webhook has activated the seat;
   // a later activation still arrives through the realtime subscription.
@@ -138,6 +138,30 @@ const RideDetail = () => {
     }, 2000);
     return () => window.clearInterval(timer);
   }, [awaitingSeat, seatSettled, id, queryClient]);
+
+  // What the return looks like. Only the presentation waits: polling above is
+  // as fast as ever, but a webhook that answers within a second made "Du bist
+  // dabei" feel abrupt. So "Zahlung eingegangen" stays on screen for at least
+  // SEAT_CONFIRM_MIN_MS, counted from when it first shows (the page has
+  // loaded), not from the activation; an activation that takes longer shows
+  // at once. A seat that settles another way (expired → refunded) never
+  // reaches "confirmed": the card then shows what happened to the booking.
+  const confirmationOnScreen =
+    checkoutReturned && Boolean(routes) && (myStatus === "pending_payment" || myStatus === "active");
+  const seatConfirmedShown = useMinDelay(seatActive, confirmationOnScreen, SEAT_CONFIRM_MIN_MS);
+  const checkoutPhase: SeatPhase | null = !checkoutReturned
+    ? null
+    : myStatus === "active"
+      ? seatConfirmedShown ? "confirmed" : "confirming"
+      : myStatus === "pending_payment"
+        ? awaitingSeat ? "confirming" : "slow"
+        : null;
+  const [confirmedBarDone, setConfirmedBarDone] = useState(false);
+  useEffect(() => {
+    if (checkoutPhase !== "confirmed") return;
+    const timer = window.setTimeout(() => setConfirmedBarDone(true), SEAT_CONFIRMED_BAR_MS);
+    return () => window.clearTimeout(timer);
+  }, [checkoutPhase]);
 
   // Payout card (initiator, departed, not paid out yet): cron-payout skips
   // groups with an open dispute. RLS "Members view group disputes" lets the
@@ -204,7 +228,13 @@ const RideDetail = () => {
   const confirmingSeat = checkoutReturned && myMembership?.status === "pending_payment";
   const needsPayment =
     isActiveMember && !isInitiator && !isPaid && myMembership?.status === "pending_payment" && !confirmingSeat;
-  const stickyAction: "login" | "join" | "pay" | null = joinable ? (user ? "join" : "login") : needsPayment ? "pay" : null;
+  // Back from Checkout: the booking card's status (and, on phones, the sticky bar while the card is out of view)
+  const seatPhase = isActiveMember && !isInitiator ? checkoutPhase : null;
+  const freeCancel = hoursUntil(group.departure_at) >= 24;
+  const stickyAction: "login" | "join" | "pay" | "status" | null =
+    joinable ? (user ? "join" : "login") : needsPayment ? "pay" : seatPhase ? "status" : null;
+  // The confirmation steps aside a few seconds after "Du bist dabei" (the booking card keeps it)
+  const stickyBarDone = stickyAction === "status" && seatPhase === "confirmed" && confirmedBarDone;
   const authHref = `/auth?redirect=${encodeURIComponent(`/fahrt/${group.id}`)}`;
   const onboardingHref = `/stripe-onboarding?next=${encodeURIComponent(`/fahrt/${group.id}`)}`;
   // Flight data is shared with active members (incl. the initiator) — everyone else only sees their own
@@ -406,7 +436,9 @@ const RideDetail = () => {
                         </p>
                         <p className="text-xs text-muted-foreground">
                           {m.role === "initiator" ? "Initiator · bestellt das Taxi" : `${m.num_persons} ${m.num_persons === 1 ? "Person" : "Personen"}`}
-                          {m.status === "pending_payment" && " · Zahlung ausstehend"}
+                          {m.status === "pending_payment" &&
+                            // Own seat right after Checkout: paid, only the confirmation is pending
+                            (m.user_id === user?.id && checkoutReturned ? " · wird bestätigt" : " · Zahlung ausstehend")}
                         </p>
                         {group.direction === "from_hub" && (canSeeFlights || m.user_id === user?.id) && (
                           <FlightLine flight={m} />
@@ -578,7 +610,12 @@ const RideDetail = () => {
               {isActiveMember && !isInitiator && (
                 <div className={card}>
                   <h2 className="mb-3 font-display text-lg font-bold">Deine Buchung</h2>
-                  {myMembership && myPayment && moneyOutcome(myMembership.status, myPayment) === "paid" ? (
+                  {seatPhase ? (
+                    // Observed for the sticky bar; screen readers hear each step here
+                    <div ref={setCtaEl} role="status">
+                      <SeatConfirmation phase={seatPhase} freeCancel={freeCancel} />
+                    </div>
+                  ) : myMembership && myPayment && moneyOutcome(myMembership.status, myPayment) === "paid" ? (
                     <p className="flex items-center gap-2 text-sm text-success">
                       <ShieldCheck className="h-4 w-4" /> Bezahlt — {formatEuro(myPayment.amount_cents)}
                     </p>
@@ -587,15 +624,6 @@ const RideDetail = () => {
                     <p className="text-sm text-muted-foreground">
                       {formatEuro(myPayment.amount_cents)} wurden dir erstattet. Die Gutschrift auf deiner
                       Karte dauert je nach Bank 5–10 Werktage.
-                    </p>
-                  ) : confirmingSeat ? (
-                    <p className="flex items-start gap-2 text-sm text-muted-foreground" aria-live="polite">
-                      {awaitingSeat && <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />}
-                      <span>
-                        {awaitingSeat
-                          ? "Zahlung eingegangen — wir bestätigen deinen Platz gleich."
-                          : "Zahlung eingegangen. Die Bestätigung dauert etwas länger — du bekommst eine E-Mail, sobald dein Platz bestätigt ist."}
-                      </span>
                     </p>
                   ) : myMembership?.status === "pending_payment" ? (
                     <div ref={setCtaEl} className="space-y-3">
@@ -610,7 +638,8 @@ const RideDetail = () => {
                           ? "Fahrt abgeschlossen — danke fürs Teilen!"
                           : "Die Fahrt liegt hinter dir. Gab es ein Problem? Melde es unten innerhalb von 48 Stunden."}
                       </p>
-                    ) : (
+                    ) : seatPhase === "confirmed" && freeCancel ? null : (
+                      // (After "Du bist dabei" the free-cancellation line is part of the confirmation)
                       <PolicyNote departureAt={group.departure_at} />
                     )}
                     {!departed && (
@@ -791,20 +820,27 @@ const RideDetail = () => {
 
       {stickyAction && (
         <>
-          {/* Keeps the end of the page clear of the fixed bar on phones */}
+          {/* Keeps the end of the page clear of the fixed bar on phones (also after
+              the confirmation stepped aside, so the page doesn't jump) */}
           <div aria-hidden="true" className="h-[calc(4.5rem+max(1rem,env(safe-area-inset-bottom)))] lg:hidden" />
           <AnimatePresence>
-            {ctaInView === false && (
+            {ctaInView === false && !stickyBarDone && (
               <motion.div
                 key="sticky-cta"
-                initial={{ y: "100%" }}
-                animate={{ y: 0 }}
-                exit={{ y: "100%" }}
+                // Reduced motion: a fade instead of the slide
+                initial={reduceMotion ? { opacity: 0 } : { y: "100%" }}
+                animate={reduceMotion ? { opacity: 1 } : { y: 0 }}
+                exit={reduceMotion ? { opacity: 0 } : { y: "100%" }}
                 transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                 className="glass fixed inset-x-0 bottom-0 z-40 border-t border-border/60 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_-16px_hsl(24_10%_9%/0.18)] lg:hidden"
               >
                 <div className="container flex items-center gap-3">
-                  {stickyAction === "pay" ? (
+                  {stickyAction === "status" && seatPhase ? (
+                    // Visual twin of the card's status, which is the one announced to screen readers
+                    <div aria-hidden="true" className="min-w-0 flex-1">
+                      <SeatConfirmation phase={seatPhase} freeCancel={freeCancel} variant="bar" />
+                    </div>
+                  ) : stickyAction === "pay" ? (
                     <>
                       <p className="min-w-0 flex-1 text-sm font-semibold leading-tight">Zahlung ausstehend</p>
                       <Button className="h-12 shrink-0 px-5 text-[15px]" onClick={join} disabled={busy}>

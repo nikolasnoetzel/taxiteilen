@@ -81,11 +81,14 @@ const ERROR_MESSAGES: Record<string, string> = {
 const NETWORK_ERROR = "Keine Verbindung. Bitte prüfe dein Internet und versuche es noch einmal.";
 
 /**
- * Codes whose server text carries what the admin needs for this very case
- * (how many payments, which decision is left): that text wins, the entry in
- * ERROR_MESSAGES is only the fallback. For every other code our own text wins.
+ * Codes whose server text carries what the reader needs for this very case
+ * (how many payments, which decision is left, how long to wait): that text
+ * wins, the entry in ERROR_MESSAGES is only the fallback. For every other code
+ * our own text wins.
  */
 const SERVER_TEXT_FIRST = new Set([
+  // claimAddressSlot: "warte eine Minute" vs. "in der letzten Stunde schon mehrere"
+  "email_rate_limited",
   "chargeback_decision_required",
   "transfer_exists_check_by_hand",
   "payout_already_done",
@@ -100,6 +103,23 @@ const SERVER_TEXT_FIRST = new Set([
 function errorText(code: string, serverMessage: string | undefined): string {
   if (SERVER_TEXT_FIRST.has(code)) return serverMessage ?? ERROR_MESSAGES[code] ?? GENERIC_ERROR;
   return ERROR_MESSAGES[code] ?? serverMessage ?? GENERIC_ERROR;
+}
+
+/**
+ * A failed edge-function call: the German text as message, plus the backend
+ * error code ("network" when no response arrived) and the HTTP status if one
+ * came back — e.g. to tell a 429 apart (isRateLimitError in lib/otp.ts).
+ */
+export class ApiRequestError extends Error {
+  readonly code: string;
+  readonly status?: number;
+
+  constructor(message: string, code: string, status?: number) {
+    super(message);
+    this.name = "ApiRequestError";
+    this.code = code;
+    this.status = status;
+  }
 }
 
 export interface AdminDispute {
@@ -133,11 +153,12 @@ async function invoke<T>(fn: string, body: Record<string, unknown>): Promise<T> 
   const { data, error } = await supabase.functions.invoke(fn, { body });
   if (error) {
     // No response at all (offline, flaky mobile network): context is the fetch error
-    if (error.name === "FunctionsFetchError") throw new Error(NETWORK_ERROR);
+    if (error.name === "FunctionsFetchError") throw new ApiRequestError(NETWORK_ERROR, "network");
     // supabase-js wraps non-2xx responses; read our { error, message } body if there is one
     let code = "internal";
     let serverMessage: string | undefined;
     const ctx = (error as { context?: Partial<Response> }).context;
+    const status = typeof ctx?.status === "number" ? ctx.status : undefined;
     if (typeof ctx?.json === "function") {
       try {
         const parsed = await ctx.json();
@@ -150,12 +171,12 @@ async function invoke<T>(fn: string, body: Record<string, unknown>): Promise<T> 
         /* not JSON, e.g. a gateway error page */
       }
     }
-    throw new Error(errorText(code, serverMessage));
+    throw new ApiRequestError(errorText(code, serverMessage), code, status);
   }
   if (data?.error) {
     const serverMessage =
       typeof data.message === "string" && data.message && data.message !== data.error ? data.message : undefined;
-    throw new Error(errorText(String(data.error), serverMessage));
+    throw new ApiRequestError(errorText(String(data.error), serverMessage), String(data.error));
   }
   return data as T;
 }

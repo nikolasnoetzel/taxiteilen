@@ -90,7 +90,26 @@ describe("api error messages", () => {
     const { api } = await import("@/lib/api");
     invokeMock.mockResolvedValue({
       data: null,
-      error: httpError(JSON.stringify({ error: "email_rate_limited", message: "raw" }), 429),
+      error: httpError(JSON.stringify({ error: "rate_limited", message: "raw" }), 429),
+    });
+    await expect(api.recoverPassword("a@b.de")).rejects.toThrow(/Zu viele Versuche/);
+  });
+
+  it("shows the server's wait time for email_rate_limited and keeps code and status", async () => {
+    const { api, ApiRequestError } = await import("@/lib/api");
+    // claimAddressSlot: the hourly cap must not read as "wait a minute"
+    const hourly = "An diese Adresse haben wir in der letzten Stunde schon mehrere E-Mails geschickt. Bitte versuch es später noch einmal.";
+    invokeMock.mockResolvedValue({
+      data: null,
+      error: httpError(JSON.stringify({ error: "email_rate_limited", message: hourly }), 429),
+    });
+    const err = await api.recoverPassword("a@b.de").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiRequestError);
+    expect(err).toMatchObject({ message: hourly, code: "email_rate_limited", status: 429 });
+    // Without a text of its own the frontend text stands in
+    invokeMock.mockResolvedValue({
+      data: null,
+      error: httpError(JSON.stringify({ error: "email_rate_limited", message: "email_rate_limited" }), 429),
     });
     await expect(api.recoverPassword("a@b.de")).rejects.toThrow(/gerade erst eine E-Mail geschickt/);
   });

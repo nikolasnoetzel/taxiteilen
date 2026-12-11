@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -9,13 +9,16 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
+import { safeInternalPath } from "@/lib/redirect";
 
 /**
  * Set a password. Reached from every recovery link (/auth/confirm signs the
- * user in first): "Passwort vergessen?", the "account exists" notice, and the
- * "confirm & set password" mail auth-signup sends to a new user whose address
- * already had an unconfirmed registration. The link carries no marker that
- * tells these apart, so the wording fits both new and existing accounts.
+ * user in first) and every recovery code typed on /auth (CodeEntry):
+ * "Passwort vergessen?", the "account exists" notice, and the "confirm & set
+ * password" mail auth-signup sends to a new user whose address already had an
+ * unconfirmed registration. Neither link nor code carries a marker that tells
+ * these apart, so the wording fits both new and existing accounts.
+ * `?next=` (same-site only) is where to go once the password is saved.
  * Also usable by a signed-in user who wants to change the password.
  */
 const ResetPassword = () => {
@@ -24,6 +27,8 @@ const ResetPassword = () => {
   const [saving, setSaving] = useState(false);
   const { user, loading } = useAuth();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const next = safeInternalPath(params.get("next"), "/dashboard");
 
   const handleReset = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,7 +45,7 @@ const ResetPassword = () => {
       const { error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
       toast.success("Passwort gespeichert.");
-      navigate("/dashboard", { replace: true });
+      navigate(next, { replace: true });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unbekannter Fehler");
     } finally {
@@ -59,12 +64,12 @@ const ResetPassword = () => {
             </div>
           ) : !user ? (
             <div className="text-center">
-              <h1 className="text-3xl font-bold">Link abgelaufen</h1>
+              <h1 className="text-3xl font-bold">Code oder Link abgelaufen</h1>
               <p className="mt-3 text-muted-foreground">
-                Fordere auf der Anmeldeseite einen neuen Link an, um dein Passwort festzulegen.
+                Fordere auf der Anmeldeseite einen neuen Code an, um dein Passwort festzulegen.
               </p>
               <Button className="mt-8 w-full sm:w-auto" onClick={() => navigate("/auth?forgot=1")}>
-                Neuen Link anfordern
+                Neuen Code anfordern
               </Button>
             </div>
           ) : (

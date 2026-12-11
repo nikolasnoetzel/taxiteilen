@@ -1,7 +1,10 @@
 // Shared bits of the custom auth e-mail flow. Supabase Auth's built-in mailer
 // is not used: links are minted with auth.admin.generateLink (no e-mail sent
 // by Supabase) and delivered via Resend, pointing at <SITE_URL>/auth/confirm,
-// where the SPA calls auth.verifyOtp({ token_hash, type }).
+// where the SPA calls auth.verifyOtp({ token_hash, type }). Each mail also
+// carries the one-time code of the same token (emailOtp), which the app
+// verifies with auth.verifyOtp({ email, token, type }) — so the flow can stay
+// inside the iOS home-screen web app, whose storage Safari does not share.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { siteUrl } from "./config.ts";
 import { ApiError } from "./http.ts";
@@ -22,6 +25,20 @@ export function confirmLink(tokenHash: string, type: "signup" | "recovery", next
   url.searchParams.set("type", type);
   if (next) url.searchParams.set("next", safeNextPath(next));
   return url.toString();
+}
+
+/**
+ * The one-time code generateLink minted next to hashed_token (GoTrue stores
+ * hash(email, code) as the confirmation/recovery token, so code and link are
+ * the same token and the newest mail replaces both). Missing or not 6–10
+ * digits → undefined: the mail then goes out with the link only, it never
+ * fails because of the code.
+ */
+export function emailOtp(properties: { email_otp?: string | null } | null | undefined): string | undefined {
+  const code = properties?.email_otp;
+  if (typeof code === "string" && /^\d{6,10}$/.test(code)) return code;
+  console.warn("generateLink returned no usable email_otp; the mail carries the link only");
+  return undefined;
 }
 
 /**

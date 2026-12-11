@@ -17,7 +17,7 @@ const AGB = () => {
               Allgemeine Geschäftsbedingungen
             </h1>
             <Badge variant="outline" className="text-muted-foreground">
-              Zuletzt aktualisiert: 7. Juli 2026
+              Zuletzt aktualisiert: 11. Dezember 2026
             </Badge>
           </header>
 
@@ -117,8 +117,8 @@ const AGB = () => {
 
             <section className="space-y-4">
               <h2 className="font-display text-xl font-bold text-foreground">§ 10 Anwendbares Recht und Gerichtsstand</h2>
-              <p>Es gilt deutsches Recht unter Ausschluss des UN-Kaufrechts. Gerichtsstand für Kaufleute ist <Placeholder>[STADT des Betreibers]</Placeholder>.</p>
-              <p>Stand: 7. Juli 2026</p>
+              <p>Es gilt deutsches Recht unter Ausschluss des UN-Kaufrechts. Gerichtsstand für Kaufleute ist München.</p>
+              <p>Stand: 11. Dezember 2026</p>
             </section>
           </div>
         </article>
