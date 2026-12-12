@@ -22,6 +22,18 @@ export const ROUTES_QUERY_KEY = ["routes"] as const;
  * query with it, so the prerendered search bar already has its options and the
  * hydrating client renders the same markup; the live query then refreshes it.
  */
+// Beleg-Abrechnung: Spalten, die der committete Snapshot (noch) nicht enthält.
+// Bis die Live-Abfrage die echten Werte liefert, gelten sie als unbekannt.
+const SNAPSHOT_SETTLEMENT_DEFAULTS = {
+  richtpreis_to_hub_cents: null,
+  richtpreis_from_hub_cents: null,
+  large_vehicle_surcharge_cents: 0,
+  fare_low_to_hub_cents: null,
+  fare_low_from_hub_cents: null,
+  fare_high_to_hub_cents: null,
+  fare_high_from_hub_cents: null,
+} satisfies Partial<RouteRow>;
+
 export function routesFromSnapshot(): RouteWithPlaces[] {
   const created = snapshot.fetchedAt;
   const hubs = new Map(snapshot.hubs.map((h) => [h.id, { ...h, created_at: created }]));
@@ -31,7 +43,7 @@ export function routesFromSnapshot(): RouteWithPlaces[] {
     const hub = hubs.get(r.hub_id);
     const city = cities.get(r.city_id);
     if (!r.active || !hub || !city) continue;
-    out.push({ ...r, created_at: created, hub, city });
+    out.push({ ...SNAPSHOT_SETTLEMENT_DEFAULTS, ...r, created_at: created, hub, city });
   }
   return out;
 }
