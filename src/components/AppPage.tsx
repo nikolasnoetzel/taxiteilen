@@ -11,6 +11,7 @@ function PageShell({ children, busy }: { children: ReactNode; busy?: boolean }) 
       <main
         className="container flex flex-1 flex-col items-center justify-center gap-4 py-16 text-center text-muted-foreground"
         aria-busy={busy || undefined}
+        data-page-loading={busy ? "" : undefined}
       >
         {children}
       </main>

@@ -450,13 +450,6 @@ function checkRecheck() {
 
 // ------------------------------------------------------------ (e) copy guards
 
-/**
- * Formal address that is known and waits for a fix in a file outside the
- * content set (listed as a warning, any other occurrence fails):
- * src/pages/Impressum.tsx "Sollten Sie trotzdem auf eine
- * Urheberrechtsverletzung aufmerksam werden" (live audit F32).
- */
-const FORMAL_PENDING = new Map([["/impressum", ["Sollten Sie trotzdem"]]]);
 /** Capitalised Sie/Ihr/Ihnen after a lower-case word or a comma: a form of address, not a sentence start. */
 const FORMAL_RE = /(?<=[a-zäöüß,;)]\s+)(Sie|Ihnen|Ihr|Ihre|Ihrem|Ihren|Ihrer|Ihres)\b/g;
 const QUOTE_RE = /„[^“”]*[“”]|“[^”]*”|"[^"]*"|»[^«]*«/g;
@@ -504,17 +497,12 @@ function checkCopyGuards() {
   for (const [p, pg] of pages) {
     const doc = pg.doc;
     // 1. Formal address of the reader.
-    const pending = FORMAL_PENDING.get(p) ?? [];
     const texts = [...doc.querySelectorAll(BLOCK_SEL)].map((el) => el.textContent ?? "");
     texts.push(doc.title, doc.querySelector('meta[name="description"]')?.getAttribute("content") ?? "");
     const formal = new Set();
     for (const raw of texts) {
       const t = raw.replace(/[  ]/g, " ").replace(/\s+/g, " ").replace(QUOTE_RE, " ");
-      for (const m of t.matchAll(FORMAL_RE)) {
-        const ctx = context(t, m.index, 40);
-        if (pending.some((s) => ctx.includes(s))) warnings.push(`${p}: formal address still to fix ("${ctx.trim()}")`);
-        else formal.add(ctx.trim());
-      }
+      for (const m of t.matchAll(FORMAL_RE)) formal.add(context(t, m.index, 40).trim());
     }
     for (const ctx of formal) fail("e copy", `${p}: formal "Sie/Ihr" addresses the reader ("${ctx}"); write "du"`);
 

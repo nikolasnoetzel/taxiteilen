@@ -24,7 +24,7 @@ describe("SeatConfirmation", () => {
 
   it("slow: says the confirmation comes by e-mail", () => {
     render(<SeatConfirmation phase="slow" freeCancel />);
-    expect(screen.getByText(/dauert etwas länger — du bekommst eine E-Mail/)).toBeInTheDocument();
+    expect(screen.getByText(/dauert etwas länger\. Du bekommst eine E-Mail/)).toBeInTheDocument();
   });
 
   it("bar variant keeps the copy short", () => {

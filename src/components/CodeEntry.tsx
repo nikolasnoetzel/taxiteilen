@@ -103,7 +103,9 @@ const CodeEntry = ({
     setError(null);
     setResendFeedback(null);
     const result = await verifyEmailCode(verify, email, token, types);
-    if (result.ok) {
+    // `=== true` rather than truthiness: without strictNullChecks (tsconfig.app.json)
+    // only an equality check narrows the union, so `result.reason` below type-checks.
+    if (result.ok === true) {
       // Stays "verifying" while the caller moves on to the next page
       onVerified(result.type);
       return;

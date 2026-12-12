@@ -111,8 +111,8 @@ function texts(phase: SeatPhase, freeCancel: boolean, variant: "card" | "bar") {
       title: "Zahlung eingegangen",
       line:
         variant === "bar"
-          ? "Die Bestätigung dauert etwas länger — du bekommst eine E-Mail."
-          : "Die Bestätigung dauert etwas länger — du bekommst eine E-Mail, sobald dein Platz bestätigt ist.",
+          ? "Die Bestätigung dauert etwas länger. Du bekommst eine E-Mail."
+          : "Die Bestätigung dauert etwas länger. Du bekommst eine E-Mail, sobald dein Platz bestätigt ist.",
     };
   }
   return { title: "Zahlung eingegangen", line: "Wir bestätigen deinen Platz …" };

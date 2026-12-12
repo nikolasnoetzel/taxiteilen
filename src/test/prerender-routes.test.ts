@@ -8,6 +8,7 @@ const vercel = JSON.parse(readFileSync(path.resolve(__dirname, "../../vercel.jso
   rewrites: { source: string; destination: string }[];
   buildCommand: string;
   cleanUrls: boolean;
+  headers: { source: string; headers: { key: string; value: string }[] }[];
 };
 
 /** Same conversion as scripts/serve-dist.mjs. */
@@ -32,6 +33,41 @@ describe("vercel.json", () => {
 
   it("has no catch-all rewrite (unknown paths must 404)", () => {
     expect(rewrittenToSpa("/gibts-nicht")).toBe(false);
+  });
+});
+
+describe("vercel.json security headers (live audit F05)", () => {
+  const all = vercel.headers.find((h) => h.source === "/(.*)")?.headers ?? [];
+  const header = (key: string) => all.find((h) => h.key.toLowerCase() === key.toLowerCase())?.value ?? "";
+  const csp = Object.fromEntries(
+    header("Content-Security-Policy")
+      .split(";")
+      .map((d) => d.trim().split(/\s+/))
+      .filter((d) => d[0])
+      .map(([name, ...values]) => [name, values]),
+  ) as Record<string, string[]>;
+
+  it("sends a Content-Security-Policy on every response", () => {
+    expect(csp["default-src"]).toEqual(["'self'"]);
+    expect(csp["frame-ancestors"]).toEqual(["'none'"]);
+    expect(csp["object-src"]).toEqual(["'none'"]);
+    expect(csp["base-uri"]).toEqual(["'self'"]);
+  });
+
+  it("runs no inline or eval'd script (JSON-LD blocks are data, not script)", () => {
+    expect(csp["script-src"]).toEqual(["'self'"]);
+  });
+
+  it("lets the app reach its Supabase project (REST, auth, functions and realtime)", () => {
+    const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+    if (!url) return; // no .env: nothing to compare with
+    const origin = new URL(url).origin;
+    expect(csp["connect-src"]).toEqual(expect.arrayContaining(["'self'", origin, origin.replace(/^https:/, "wss:")]));
+  });
+
+  it("sends a Permissions-Policy that switches off what the app never uses", () => {
+    const policy = header("Permissions-Policy");
+    for (const feature of ["camera", "microphone", "geolocation", "payment"]) expect(policy).toContain(`${feature}=()`);
   });
 });
 

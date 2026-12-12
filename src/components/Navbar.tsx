@@ -109,7 +109,7 @@ const Navbar = () => {
             id="mobile-menu"
             className={cn(
               "max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-t border-border/60 glass animate-in fade-in-0 slide-in-from-top-2 duration-200 md:hidden",
-              !mounted && "hidden target:block",
+              !mounted && "hidden max-md:target:block",
             )}
           >
             <div className="container pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-1">

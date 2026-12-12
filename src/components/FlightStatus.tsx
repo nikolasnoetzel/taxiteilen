@@ -83,7 +83,7 @@ export function MyFlightCard({ groupId, current, className }: { groupId: string;
         !res.flight_number
           ? "Flugnummer entfernt."
           : active
-            ? `Flug ${res.flight_number} gespeichert — wir sagen der Gruppe Bescheid, falls er sich verspätet.`
+            ? `Flug ${res.flight_number} gespeichert. Wir sagen der Gruppe Bescheid, falls er sich verspätet.`
             : "Flugnummer gespeichert. Deine Mitfahrer sehen sie. Falls du dich verspätest, sag im Chat Bescheid.",
       );
       queryClient.invalidateQueries({ queryKey: ["ride-detail", groupId] });

@@ -146,7 +146,7 @@ const StripeOnboarding = () => {
               <CheckCircle2 className="mx-auto h-12 w-12 text-success" />
               <h1 className="mt-4 text-2xl font-bold">Auszahlung eingerichtet</h1>
               <p className="mt-2 text-muted-foreground">
-                Die Anteile deiner Mitfahrer werden 48 Stunden nach der Fahrt auf dein Konto überwiesen.
+                Die Anteile deiner Mitfahrer werden frühestens 48 Stunden nach der Fahrt auf dein Konto überwiesen, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat.
               </p>
               <div className="mt-6 flex flex-col gap-3">
                 <Button size="lg" onClick={() => {
@@ -174,7 +174,7 @@ const StripeOnboarding = () => {
               <p className="mt-2 text-muted-foreground">
                 {requirementsDue > 0
                   ? `Stripe braucht noch ${requirementsDue} Angabe${requirementsDue > 1 ? "n" : ""} von dir.`
-                  : "Stripe prüft deine Angaben gerade — das dauert meist nur wenige Minuten."}
+                  : "Stripe prüft deine Angaben gerade. Das dauert meist nur wenige Minuten."}
               </p>
               <div className="mt-6 flex flex-col gap-3">
                 <Button size="lg" onClick={startOnboarding} disabled={busy}>
@@ -190,7 +190,7 @@ const StripeOnboarding = () => {
               </div>
               <h1 className="mt-5 text-3xl font-bold">Geld zurückbekommen</h1>
               <p className="mt-3 text-muted-foreground">
-                Als Initiator zahlst du das Taxi — deine Mitfahrer erstatten dir ihren Anteil über TaxiTeilen.
+                Als Initiator zahlst du das Taxi. Deine Mitfahrer erstatten dir ihren Anteil über TaxiTeilen.
                 Dafür brauchen wir einmalig dein Auszahlungskonto.
               </p>
               <ul className="mt-5 space-y-3 text-sm sm:space-y-2.5">

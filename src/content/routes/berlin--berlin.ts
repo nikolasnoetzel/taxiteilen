@@ -112,7 +112,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom BER nach Berlin kostet",
     paragraphs: [
       "Ab BER rechnet jedes Taxi nach Tarifstufe 3: {fact:tarifstufe-3}, dazu {fact:zuschlag-ber} Zuschlag für jede Fahrt ab BER. Einen eigenen Nachttarif gibt es nicht, nachts kostet die Fahrt also genauso viel wie tagsüber.",
-      "TaxiTeilen rechnet die Strecke mit {fixed_price} für das ganze Taxi. Den Preis haben wir aus dem Richtwert von berlin.de für den Alexanderplatz abgeleitet und auf volle fünf Euro abgerundet. Der Initiator verdient an der Fahrt nichts: Er bekommt von den Mitfahrern nur ihren Anteil am Festpreis.",
+      "TaxiTeilen rechnet die Strecke mit {fixed_price} für das ganze Taxi. Den Preis haben wir aus dem Richtwert von berlin.de für den Alexanderplatz abgeleitet und auf volle fünf Euro abgerundet. Der Initiator bekommt von den Mitfahrern nur ihren Anteil am Festpreis.",
       "Der Richtwert von berlin.de gilt für die Fahrt aus der City zum BER. Ab BER läuft nach Tarifstufe 3 der Taxameter; für die {distance_km} Kilometer in die Innenstadt kann er mehr anzeigen als unser Festpreis. Die Differenz trägt dann der Initiator.",
     ],
     facts: [

@@ -782,14 +782,14 @@ const RideDetail = () => {
                         </>
                       ) : (
                         <>
-                          {formatEuro(payoutCents ?? 0)} werden am{" "}
+                          {formatEuro(payoutCents ?? 0)} werden frühestens am{" "}
                           <strong className="text-foreground">
                             {new Date(group.payout_due_at).toLocaleString("de-DE", {
                               timeZone: "Europe/Berlin", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
                             })}{" "}
                             Uhr
                           </strong>{" "}
-                          automatisch an dich überwiesen.
+                          automatisch an dich überwiesen, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat.
                         </>
                       )}
                     </p>

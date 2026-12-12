@@ -7,16 +7,10 @@ import { describe, expect, it } from "vitest";
 
 const sources = import.meta.glob(
   [
-    "/src/pages/RideDetail.tsx",
-    "/src/pages/Dashboard.tsx",
-    "/src/pages/Auth.tsx",
-    "/src/pages/CreateRide.tsx",
-    "/src/pages/SearchResults.tsx",
-    "/src/pages/NotFound.tsx",
-    "/src/lib/api.ts",
-    "/src/lib/otp.ts",
-    "/src/lib/money.ts",
-    "/src/lib/format.ts",
+    "/src/*.tsx",
+    "/src/pages/**/*.tsx",
+    "/src/components/**/*.{ts,tsx}",
+    "/src/lib/*.ts",
     "/src/hooks/*.ts",
   ],
   { query: "?raw", import: "default", eager: true },
@@ -44,9 +38,20 @@ function visibleTexts(file: string, code: string): { line: number; text: string 
 }
 
 describe("app copy", () => {
-  it("covers the app pages", () => {
-    expect(Object.keys(sources)).toContain("/src/pages/RideDetail.tsx");
-    expect(Object.keys(sources).length).toBeGreaterThan(8);
+  it("covers the app pages and components", () => {
+    const files = Object.keys(sources);
+    for (const f of [
+      "/src/pages/RideDetail.tsx",
+      "/src/pages/StripeOnboarding.tsx",
+      "/src/pages/Admin.tsx",
+      "/src/pages/AuthConfirm.tsx",
+      "/src/components/PolicyNote.tsx",
+      "/src/components/SeatConfirmation.tsx",
+      "/src/components/FlightStatus.tsx",
+    ]) {
+      expect(files).toContain(f);
+    }
+    expect(files.length).toBeGreaterThan(40);
   });
 
   it("has no em dash in visible text", () => {

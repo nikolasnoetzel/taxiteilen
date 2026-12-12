@@ -44,7 +44,7 @@ const AuthConfirm = () => {
         // "Confirm & set password" links carry the sign-up's `next`
         navigate(resetPasswordPath(params.get("next")), { replace: true });
       } else {
-        toast.success("E-Mail bestätigt — willkommen bei TaxiTeilen!");
+        toast.success("E-Mail bestätigt. Willkommen bei TaxiTeilen!");
         navigate(safeInternalPath(params.get("next"), "/dashboard"), { replace: true });
       }
     });

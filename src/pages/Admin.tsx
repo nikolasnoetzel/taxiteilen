@@ -51,8 +51,8 @@ function resolutionsFor(kind: DisputeKind) {
       icon: CheckCircle2,
       hint:
         kind === "stripe_chargeback"
-          ? "Rückbuchung gewonnen oder Verlust übernommen — cron-payout zahlt den Anteil normal aus."
-          : "Meldung unbegründet — cron-payout läuft normal weiter.",
+          ? "Rückbuchung gewonnen oder Verlust übernommen: cron-payout zahlt den Anteil normal aus."
+          : "Meldung unbegründet: cron-payout läuft normal weiter.",
       show: true,
     },
     {
@@ -90,7 +90,7 @@ function resolvedText(result: { refunds_pending?: number; chargeback_pending?: n
   const parts = ["Fall entschieden."];
   if (result.refunds_pending) {
     parts.push(
-      `${result.refunds_pending} Erstattung(en) haben gerade nicht geklappt — die Auszahlungs-Routine holt sie automatisch nach.`,
+      `${result.refunds_pending} Erstattung(en) haben gerade nicht geklappt. Die Auszahlungs-Routine holt sie automatisch nach.`,
     );
   }
   if (result.chargeback_pending) {
