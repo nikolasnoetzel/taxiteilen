@@ -5,11 +5,14 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  DELETED_USER_METADATA,
   deletedAccountEmail,
   DELETION_BLOCKER_MESSAGES,
   deletionBlockers,
   type DeletionInput,
   deletionRefusalMessage,
+  disputeRideIds,
+  emailChangeCodeMessage,
   EMAIL_CHANGE_CODE_LENGTH,
   generateNumericCode,
   isOptionalMail,
@@ -21,9 +24,13 @@ import {
   PHONE_VISIBLE_HOURS_BEFORE,
   phoneVisibility,
   phoneWindow,
+  refundStillDue,
+  REPORT_WINDOW_HOURS,
   shouldSendMail,
+  signupUserMetadata,
   TRANSACTIONAL_MAIL_LABELS,
 } from "../../supabase/functions/_shared/account";
+import { PAYOUT_DELAY_HOURS } from "../../supabase/functions/_shared/policy";
 import { PROFILE_CLIENT_COLUMNS } from "@/integrations/supabase/types";
 import { FakeDb } from "./fakes";
 
@@ -174,8 +181,9 @@ describe("profiles column grants", () => {
 describe("deletion preconditions", () => {
   const now = new Date("2026-07-20T12:00:00Z");
   const future = "2026-07-25T08:00:00Z";
-  const past = "2026-07-19T08:00:00Z";
-  const empty: DeletionInput = { memberships: [], initiatedRides: [], payoutPayments: [], openDisputes: 0 };
+  const past = "2026-07-19T08:00:00Z"; // 28 h ago: problems can still be reported
+  const longAgo = "2026-07-01T08:00:00Z";
+  const empty: DeletionInput = { memberships: [], initiatedRides: [], payoutPayments: [], ownPayments: [], openDisputes: 0 };
 
   it("allows deletion without rides", () => {
     expect(deletionBlockers(empty, now)).toEqual([]);
@@ -200,6 +208,11 @@ describe("deletion preconditions", () => {
         // money of a cancelled ride goes back to the riders, not to the user
         { status: "paid", ride_status: "cancelled" },
       ],
+      ownPayments: [
+        { status: "transferred", membership_status: "active", membership_role: "rider", ride_status: "completed" },
+        { status: "refunded", membership_status: "cancelled_free", membership_role: "rider", ride_status: "open" },
+        { status: "retained", membership_status: "no_show", membership_role: "rider", ride_status: "locked" },
+      ],
       openDisputes: 0,
     }, now)).toEqual([]);
   });
@@ -211,16 +224,61 @@ describe("deletion preconditions", () => {
     }
   });
 
-  it("blocks a seat in a departed ride that is not settled yet", () => {
-    expect(deletionBlockers({ ...empty, memberships: [{ status: "active", ride: { status: "locked", departure_at: past } }] }, now))
-      .toEqual(["open_membership"]);
+  it("blocks a seat in a departed ride only while problems can still be reported (48 h)", () => {
+    expect(REPORT_WINDOW_HOURS).toBe(PAYOUT_DELAY_HOURS);
+    const seat = (departure_at: string, payout_due_at?: string) => ({
+      ...empty,
+      memberships: [{ status: "active", ride: { status: "locked", departure_at, payout_due_at } }],
+    });
+    expect(deletionBlockers(seat(past), now)).toEqual(["open_membership"]);
+    // payout_due_at wins over departure + 48 h
+    expect(deletionBlockers(seat(longAgo, "2026-07-21T00:00:00Z"), now)).toEqual(["open_membership"]);
+    expect(deletionBlockers(seat("2026-07-18T11:00:00Z"), now)).toEqual([]);
+  });
+
+  it("does not keep a rider waiting for an initiator's stuck payout", () => {
+    // Initiator never finished Stripe onboarding: the ride stays 'locked' for weeks
+    expect(deletionBlockers({
+      ...empty,
+      memberships: [{ status: "active", ride: { status: "locked", departure_at: longAgo, payout_due_at: "2026-07-03T08:00:00Z" } }],
+      ownPayments: [{ status: "paid", membership_status: "active", membership_role: "rider", ride_status: "locked" }],
+    }, now)).toEqual([]);
+    expect(DELETION_BLOCKER_MESSAGES.open_membership).not.toMatch(/automatisch/);
+  });
+
+  it("blocks while a refund of the own payment is still due", () => {
+    const own = (status: string, membership_status: string, ride_status = "locked", membership_role = "rider") => ({
+      ...empty,
+      ownPayments: [{ status, membership_status, membership_role, ride_status }],
+    });
+    expect(deletionBlockers(own("paid", "cancelled_free"), now)).toEqual(["refund_pending"]);
+    expect(deletionBlockers(own("paid", "active", "cancelled"), now)).toEqual(["refund_pending"]);
+    expect(deletionBlockers(own("paid", "cancelled_late"), now)).toEqual(["refund_pending"]);
+    // takeover initiator: their own payment goes back to them
+    expect(deletionBlockers(own("paid", "active", "locked", "initiator"), now)).toEqual(["refund_pending"]);
+    // ends in a payout, nothing owed to the user
+    expect(deletionBlockers(own("retained", "cancelled_late"), now)).toEqual([]);
+    expect(deletionBlockers(own("paid", "no_show"), now)).toEqual([]);
+    expect(deletionBlockers(own("refunded", "cancelled_free"), now)).toEqual([]);
+    expect(refundStillDue({ status: "requires_payment", membership_status: "expired", membership_role: "rider", ride_status: "open" }))
+      .toBe(false);
   });
 
   it("blocks an own upcoming ride and an own ride waiting for its payout", () => {
-    expect(deletionBlockers({ ...empty, initiatedRides: [{ status: "initiator_needed", departure_at: future }] }, now))
+    expect(deletionBlockers({ ...empty, initiatedRides: [{ status: "open", departure_at: future }] }, now))
       .toEqual(["upcoming_ride"]);
     expect(deletionBlockers({ ...empty, initiatedRides: [{ status: "locked", departure_at: past }] }, now))
       .toEqual(["unsettled_payout"]);
+  });
+
+  it("tells an initiator who cancelled that the ride waits for a takeover, not to cancel it", () => {
+    expect(deletionBlockers({
+      ...empty,
+      initiatedRides: [{ status: "initiator_needed", departure_at: future }],
+      // the riders' money waits for whoever takes over, not for this user
+      payoutPayments: [{ status: "paid", ride_status: "initiator_needed" }],
+    }, now)).toEqual(["takeover_pending"]);
+    expect(DELETION_BLOCKER_MESSAGES.takeover_pending).not.toMatch(/Storniere/);
   });
 
   it.each(["paid", "retained", "transfer_failed"])("blocks held money (%s) that still waits for the payout", (status) => {
@@ -232,21 +290,57 @@ describe("deletion preconditions", () => {
     expect(deletionBlockers({ ...empty, openDisputes: 1 }, now)).toEqual(["open_dispute"]);
   });
 
+  it("looks for disputes only on rides where the user is still a party", () => {
+    expect(disputeRideIds({
+      initiatedRides: [
+        { id: "own-open", status: "open" },
+        { id: "own-done", status: "completed" },
+        { id: "own-left", status: "initiator_needed" },
+        { id: "own-cancelled", status: "cancelled" },
+      ],
+      memberships: [
+        { ride_group_id: "seat-active", status: "active" },
+        { ride_group_id: "seat-noshow", status: "no_show" },
+        { ride_group_id: "seat-late-held", status: "cancelled_late" },
+        { ride_group_id: "seat-late-refunded", status: "cancelled_late" },
+        { ride_group_id: "seat-free", status: "cancelled_free" },
+        { ride_group_id: "seat-expired", status: "expired" },
+      ],
+      ownPayments: [
+        { ride_group_id: "seat-late-held", status: "retained" },
+        { ride_group_id: "seat-late-refunded", status: "refunded" },
+        { ride_group_id: "seat-free", status: "refunded" },
+      ],
+    })).toEqual(["own-done", "own-open", "seat-active", "seat-late-held", "seat-noshow"]);
+  });
+
   it("lists every reason once, in a fixed order", () => {
     const blockers = deletionBlockers({
       memberships: [
         { status: "active", ride: { status: "open", departure_at: future } },
         { status: "active", ride: { status: "locked", departure_at: past } },
       ],
-      initiatedRides: [{ status: "open", departure_at: future }, { status: "locked", departure_at: past }],
+      initiatedRides: [
+        { status: "open", departure_at: future },
+        { status: "locked", departure_at: past },
+        { status: "initiator_needed", departure_at: future },
+      ],
       payoutPayments: [{ status: "paid", ride_status: "locked" }],
+      ownPayments: [{ status: "paid", membership_status: "cancelled_free", membership_role: "rider", ride_status: "open" }],
       openDisputes: 2,
     }, now);
-    expect(blockers).toEqual(["upcoming_ride", "open_membership", "unsettled_payout", "open_dispute"]);
+    expect(blockers).toEqual([
+      "upcoming_ride",
+      "open_membership",
+      "takeover_pending",
+      "unsettled_payout",
+      "refund_pending",
+      "open_dispute",
+    ]);
   });
 
   it("explains each reason in German, informal and without dashes", () => {
-    const all = deletionRefusalMessage(["upcoming_ride", "open_membership", "unsettled_payout", "open_dispute"]);
+    const all = deletionRefusalMessage(Object.keys(DELETION_BLOCKER_MESSAGES) as Array<keyof typeof DELETION_BLOCKER_MESSAGES>);
     expect(all.startsWith("Dein Konto kann gerade noch nicht gelöscht werden.")).toBe(true);
     for (const text of Object.values(DELETION_BLOCKER_MESSAGES)) {
       expect(all).toContain(text);
@@ -259,6 +353,38 @@ describe("deletion preconditions", () => {
   it("frees the address with a placeholder that never reaches anyone", () => {
     expect(deletedAccountEmail("6F1C2A9E-3B7D-4C11-9A0E-2D5F8B7C4E10"))
       .toBe("geloescht-6f1c2a9e-3b7d-4c11-9a0e-2d5f8b7c4e10@taxi-teilen.de");
+  });
+
+  it("replaces the old address in the send log with that placeholder (anonymize_account)", () => {
+    const fn = MIGRATION.slice(MIGRATION.indexOf("FUNCTION public.anonymize_account"));
+    const body = fn.slice(0, fn.indexOf("$$;"));
+    expect(body).toMatch(/UPDATE public\.email_send_log\s+SET recipient_email = 'geloescht-' \|\| lower\(p_user::text\) \|\| '@taxi-teilen\.de'/);
+    // both the profile and the login address, read before they are removed
+    expect(body.indexOf("lower(u.email)")).toBeGreaterThan(-1);
+    expect(body.indexOf("lower(u.email)")).toBeLessThan(body.indexOf("UPDATE public.profiles"));
+  });
+});
+
+describe("phone number outside the profile", () => {
+  it("is not written to the auth user's metadata at signup", () => {
+    const meta = signupUserMetadata({ fullName: "Anna Schmidt", termsAcceptedAt: "2026-12-12T10:00:00Z" });
+    expect(meta).toEqual({ full_name: "Anna Schmidt", terms_accepted_at: "2026-12-12T10:00:00Z" });
+    expect(Object.keys(meta)).not.toContain("phone");
+    const signup = readFileSync(join(ROOT, "supabase/functions/auth-signup/index.ts"), "utf8");
+    expect(signup).toMatch(/signupUserMetadata\(/);
+    expect(signup).not.toMatch(/\bphone:\s*reg\.phone/);
+  });
+
+  it("is removed from existing auth metadata by the migration", () => {
+    expect(MIGRATION).toMatch(/SET raw_user_meta_data = raw_user_meta_data - 'phone'/);
+  });
+
+  it("is cleared from the auth metadata on deletion, with the address copies", () => {
+    for (const key of ["full_name", "name", "phone", "terms_accepted_at", "email", "email_verified"]) {
+      expect(DELETED_USER_METADATA[key]).toBeNull();
+    }
+    expect(Object.keys(DELETED_USER_METADATA)).not.toContain("sub");
+    expect(Object.isFrozen(DELETED_USER_METADATA)).toBe(true);
   });
 });
 
@@ -301,6 +427,34 @@ describe("e-mail change code", () => {
     expect(maskEmail("ab@example.com")).toBe("a***@example.com");
     expect(maskEmail("a@example.com")).toBe("a***@example.com");
     expect(maskEmail("nonsense")).toBe("***");
+  });
+
+  it("signs the inbox with the code, so one mail's code never passes for the other", () => {
+    const user = "6f1c2a9e-3b7d-4c11-9a0e-2d5f8b7c4e10";
+    expect(emailChangeCodeMessage(user, "new", "12345678")).not.toBe(emailChangeCodeMessage(user, "old", "12345678"));
+    expect(emailChangeCodeMessage(user, "old", "12345678")).toContain(user);
+  });
+
+  it("is confirmed in the database only with both codes and the same login address", () => {
+    const fn = MIGRATION.slice(MIGRATION.indexOf("FUNCTION public.consume_email_change_code("));
+    const body = fn.slice(0, fn.indexOf("$$;"));
+    expect(body).toMatch(/p_old_email text,\s*p_new_code_hash text,\s*p_old_code_hash text/);
+    expect(body).toMatch(/FOR UPDATE/);
+    expect(body).toMatch(/lower\(r\.old_email\) IS DISTINCT FROM lower\(p_old_email\)/);
+    expect(body).toMatch(/new_ok := p_new_code_hash IS NOT NULL AND r\.new_code_hash = p_new_code_hash/);
+    expect(body).toMatch(/old_ok := p_old_code_hash IS NOT NULL AND r\.old_code_hash = p_old_code_hash/);
+    expect(body).toMatch(/IF new_ok AND old_ok THEN/);
+    expect(MIGRATION).toMatch(/old_code_hash text NOT NULL/);
+    expect(MIGRATION).toMatch(
+      /REVOKE EXECUTE ON FUNCTION public\.consume_email_change_code\(uuid, text, text, text, integer\)\s+FROM PUBLIC, anon, authenticated/,
+    );
+  });
+
+  it("drops an open address change when the password changes", () => {
+    expect(MIGRATION).toMatch(/AFTER UPDATE OF encrypted_password ON auth\.users/);
+    expect(MIGRATION).toMatch(/DELETE FROM public\.email_change_requests WHERE user_id = NEW\.id/);
+    const password = readFileSync(join(ROOT, "supabase/functions/account-password/index.ts"), "utf8");
+    expect(password).toMatch(/dropEmailChange\(/);
   });
 });
 
@@ -418,6 +572,32 @@ describe("enqueueEmail respects reminder_emails", () => {
     expect(await enqueueEmail(admin, "anna@example.com", templates.cancelled_late(ctx, 2450), "cancelled_late", { userId: "u1" })).toBe(true);
     expect(await enqueueEmail(admin, "anna@example.com", templates.account_deleted(), "account_deleted")).toBe(true);
     expect(db.emails.map((m) => m.label)).toEqual(["cancelled_late", "account_deleted"]);
+  });
+
+  it("logs the deletion notice under the placeholder, not under the old address", async () => {
+    const { db, admin } = setup(true);
+    const placeholder = deletedAccountEmail("6f1c2a9e-3b7d-4c11-9a0e-2d5f8b7c4e10");
+    await enqueueEmail(admin, "anna@example.com", templates.account_deleted(), "account_deleted", { logAs: placeholder });
+    const payload = db.rpcCalls.find((c) => c.fn === "enqueue_email")!.args.payload as Record<string, unknown>;
+    expect(payload.to).toBe("anna@example.com");
+    expect(payload.log_recipient).toBe(placeholder);
+    // without logAs nothing changes
+    await enqueueEmail(admin, "anna@example.com", templates.cancelled_late(ctx, 2450), "cancelled_late");
+    const second = db.rpcCalls.filter((c) => c.fn === "enqueue_email")[1].args.payload as Record<string, unknown>;
+    expect(second).not.toHaveProperty("log_recipient");
+    // the queue worker writes that value into email_send_log
+    const worker = readFileSync(join(ROOT, "supabase/functions/process-email-queue/index.ts"), "utf8");
+    const logged = [...worker.matchAll(/recipient_email:\s*([^,\n]+)/g)].map((m) => m[1].trim());
+    expect(logged.length).toBeGreaterThan(0);
+    for (const value of logged) expect(value).toBe("payload.log_recipient || payload.to");
+  });
+
+  it("tells the deleted user what is gone at Stripe and what Stripe keeps", () => {
+    const mail = templates.account_deleted();
+    expect(mail.text).toMatch(/gespeicherten Karten entfernt/);
+    expect(mail.text).toMatch(/Rechnungsadresse und USt-IdNr\./);
+    expect(mail.text).toMatch(/bewahrt Stripe/);
+    expect(mail.text.split("\n—\n")[0]).not.toMatch(/[—–]/);
   });
 
   it("tells where to switch optional mails off, and only in those", () => {

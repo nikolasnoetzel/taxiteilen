@@ -4,20 +4,27 @@
 //   For step 1 of the two-step confirmation in the UI (nothing changes).
 // POST { confirm: true } → 200 { ok: true, deleted: true }
 //   Refused with 409 deletion_blocked (German reason in `message`) while the
-//   caller has an upcoming ride, a seat in a ride that is not settled yet, a
-//   payout that is still due or an open problem report (deletionBlockers in
-//   _shared/account.ts). Otherwise, in this order:
+//   caller has an upcoming ride, a seat in a ride that departed less than
+//   48 h ago, an own ride waiting for a takeover or its payout, a refund still
+//   due to them or an open problem report they are part of (deletionBlockers
+//   and disputeRideIds in _shared/account.ts). Otherwise, in this order:
 //    1. profiles.blocked_at is set as a lock (no new bookings meanwhile), the
 //       preconditions are checked again;
-//    2. saved payment methods are detached from the caller's Stripe customer;
-//    3. the confirmation mail is queued to the OLD address;
+//    2. Stripe: on every customer of the caller (the stored one and any other
+//       with metadata.user_id) the saved payment methods are detached, the
+//       VAT IDs deleted and name, e-mail, phone and addresses cleared; the
+//       customer objects stay for the bookkeeping of the payments on them;
+//    3. the confirmation mail is queued to the OLD address (logged under the
+//       placeholder address, not the real one);
 //    4. anonymize_account(): name, e-mail, phone, flight numbers and chat texts
-//       are removed; memberships, payments, transfers, disputes and strikes
-//       stay (statutory retention) without personal data;
+//       are removed and the address in email_send_log replaced; memberships,
+//       payments, transfers, disputes and strikes stay (statutory retention)
+//       without personal data;
 //    5. the Auth user is NOT deleted (profiles.user_id → auth.users is ON
 //       DELETE CASCADE and would take the profile row with the Stripe ids
 //       along) but banned, its address replaced by a placeholder that frees
-//       the real address, its password replaced and its metadata cleared;
+//       the real address, its password replaced and its metadata cleared
+//       (DELETED_USER_METADATA);
 //    6. all sessions are signed out (refresh tokens revoked).
 //   A retry after a failure in 5/6 finishes the Auth part only.
 // Errors: deletion_blocked, invalid_request, rate_limited, email_failed,
@@ -27,15 +34,18 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { claimRate, unusablePassword } from "../_shared/authmail.ts";
 import {
+  DELETED_USER_METADATA,
   DELETION_BLOCKER_MESSAGES,
   type DeletionBlocker,
   deletionBlockers,
   type DeletionInput,
   deletedAccountEmail,
   deletionRefusalMessage,
+  disputeRideIds,
 } from "../_shared/account.ts";
 import { enqueueEmail, templates } from "../_shared/emails.ts";
-import { isMissingCustomerError, type Stripe, stripeClient } from "../_shared/stripe.ts";
+import { scrubCustomer, userCustomerIds } from "../_shared/customers.ts";
+import { stripeClient } from "../_shared/stripe.ts";
 
 /** Ban long enough to outlive any retention period (100 years). */
 const BAN_DURATION = "876000h";
@@ -102,12 +112,16 @@ serve(handler(async (req) => {
   try {
     refuse(deletionBlockers(await deletionInput(admin, user.id)));
 
-    // 2. Saved cards
-    if (profile.stripe_customer_id) await detachPaymentMethods(profile.stripe_customer_id as string);
+    // 2. Stripe: saved cards, VAT IDs and the personal data on the customer(s)
+    await cleanUpStripe(user.id, (profile.stripe_customer_id as string | null) ?? null);
 
     // 3. Confirmation mail to the old address, before it is removed
     const oldEmail = user.email ?? (profile.email as string | null);
-    if (oldEmail && !(await enqueueEmail(admin, oldEmail, templates.account_deleted(), "account_deleted"))) {
+    const queued = oldEmail &&
+      await enqueueEmail(admin, oldEmail, templates.account_deleted(), "account_deleted", {
+        logAs: deletedAccountEmail(user.id),
+      });
+    if (oldEmail && !queued) {
       throw new ApiError(
         "email_failed",
         503,
@@ -145,7 +159,7 @@ async function deletionInput(admin: SupabaseClient, userId: string): Promise<Del
 
   const { data: memberships, error: mError } = await admin
     .from("memberships")
-    .select("status, ride_group_id, ride_groups(status, departure_at)")
+    .select("id, status, role, ride_group_id, ride_groups(status, departure_at, payout_due_at)")
     .eq("user_id", userId);
   if (mError) fail("memberships", mError.message);
   const { data: initiated, error: iError } = await admin
@@ -153,6 +167,11 @@ async function deletionInput(admin: SupabaseClient, userId: string): Promise<Del
     .select("id, status, departure_at")
     .eq("initiator_id", userId);
   if (iError) fail("ride_groups", iError.message);
+  const { data: paid, error: pError } = await admin
+    .from("payments")
+    .select("status, membership_id, ride_group_id")
+    .eq("user_id", userId);
+  if (pError) fail("own payments", pError.message);
 
   const ownRides = (initiated ?? []) as Array<{ id: string; status: string; departure_at: string }>;
   const ownIds = ownRides.map((r) => r.id);
@@ -173,11 +192,26 @@ async function deletionInput(admin: SupabaseClient, userId: string): Promise<Del
 
   // Many-to-one embed: one ride object per membership (not an array)
   const seats = (memberships ?? []) as unknown as Array<{
+    id: string;
     status: string;
+    role: string;
     ride_group_id: string;
-    ride_groups: { status: string; departure_at: string } | null;
+    ride_groups: { status: string; departure_at: string; payout_due_at: string | null } | null;
   }>;
-  const involvedRides = [...new Set([...ownIds, ...seats.map((m) => m.ride_group_id)])];
+  const seatById = new Map(seats.map((m) => [m.id, m]));
+  const payerRows = (paid ?? []) as Array<{ status: string; membership_id: string | null; ride_group_id: string }>;
+  const ownPayments: DeletionInput["ownPayments"] = payerRows.map((p) => {
+    const seat = p.membership_id ? seatById.get(p.membership_id) : undefined;
+    return {
+      status: p.status,
+      membership_status: seat?.status ?? null,
+      membership_role: seat?.role ?? null,
+      ride_status: seat?.ride_groups?.status ?? rideStatus.get(p.ride_group_id) ?? "unknown",
+    };
+  });
+
+  // Open disputes: the ones the user raised, and those about a ride they are
+  // still part of (not every ride they ever had a seat in)
   const openDisputeIds = new Set<string>();
   const { data: raised, error: rError } = await admin
     .from("disputes")
@@ -186,6 +220,11 @@ async function deletionInput(admin: SupabaseClient, userId: string): Promise<Del
     .eq("raised_by", userId);
   if (rError) fail("disputes", rError.message);
   for (const d of (raised ?? []) as Array<{ id: string }>) openDisputeIds.add(d.id);
+  const involvedRides = disputeRideIds({
+    initiatedRides: ownRides,
+    memberships: seats,
+    ownPayments: payerRows,
+  });
   if (involvedRides.length) {
     const { data: aboutRides, error } = await admin
       .from("disputes")
@@ -200,27 +239,28 @@ async function deletionInput(admin: SupabaseClient, userId: string): Promise<Del
     memberships: seats.map((m) => ({ status: m.status, ride: m.ride_groups })),
     initiatedRides: ownRides.map((r) => ({ status: r.status, departure_at: r.departure_at })),
     payoutPayments,
+    ownPayments,
     openDisputes: openDisputeIds.size,
   };
 }
 
-/** Detach every saved payment method; the customer itself stays (bookkeeping). */
-async function detachPaymentMethods(customerId: string): Promise<void> {
-  let stripe: Stripe;
+/**
+ * Detach saved payment methods and remove the personal data from every Stripe
+ * customer of the user (scrubCustomer). Any failure stops the deletion: the
+ * confirmation mail must not claim what did not happen.
+ */
+async function cleanUpStripe(userId: string, storedId: string | null): Promise<void> {
   try {
-    stripe = await stripeClient();
-    // Collect first: detaching while paging would shift the list under the cursor
-    const methods = await stripe.customers
-      .listPaymentMethods(customerId, { limit: 100 })
-      .autoPagingToArray({ limit: 1000 });
-    for (const pm of methods) await stripe.paymentMethods.detach(pm.id);
+    const stripe = await stripeClient();
+    for (const customerId of await userCustomerIds(stripe, userId, storedId)) {
+      await scrubCustomer(stripe, customerId);
+    }
   } catch (err) {
-    if (isMissingCustomerError(err)) return; // nothing stored with the current key
-    console.error("account-delete: detaching payment methods failed", (err as Error).message);
+    console.error("account-delete: Stripe cleanup failed", (err as Error).message);
     throw new ApiError(
       "stripe_cleanup_failed",
       503,
-      "Deine gespeicherten Karten konnten gerade nicht entfernt werden, deshalb ist dein Konto noch nicht gelöscht. Bitte versuch es in ein paar Minuten noch einmal.",
+      "Deine Angaben bei Stripe konnten gerade nicht entfernt werden, deshalb ist dein Konto noch nicht gelöscht. Bitte versuch es in ein paar Minuten noch einmal.",
     );
   }
 }
@@ -231,7 +271,7 @@ async function lockAuthUser(admin: SupabaseClient, userId: string, jwt: string):
     email: deletedAccountEmail(userId),
     email_confirm: true,
     password: unusablePassword(),
-    user_metadata: { full_name: null, name: null, phone: null, terms_accepted_at: null },
+    user_metadata: { ...DELETED_USER_METADATA },
     ban_duration: BAN_DURATION,
   });
   if (error) {

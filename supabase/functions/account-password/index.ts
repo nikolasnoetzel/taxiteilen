@@ -2,8 +2,14 @@
 //
 // POST { current_password, new_password } → 200 { ok: true }
 // The current password is checked against Supabase Auth first (5 tries per
-// 15 minutes); the account gets a notice mail. Afterwards the frontend may end
-// the other sessions with supabase.auth.signOut({ scope: "others" }).
+// 15 minutes); the account gets a notice mail and an open e-mail change is
+// dropped (also done by a trigger on auth.users for every password change,
+// e.g. /reset-password). Afterwards the frontend may end the other sessions
+// with supabase.auth.signOut({ scope: "others" }).
+//
+// Note: the current password is NOT a security boundary on its own. Supabase
+// Auth lets a valid session set a password without it (PUT /auth/v1/user), so
+// nothing may rely on this check alone (see _shared/email-change.ts).
 //
 // Without the current password ("Passwort vergessen"), the existing code flow
 // stays as it is: auth-recover mails a recovery code, the app verifies
@@ -16,6 +22,7 @@ import { adminClient, ApiError, handler, json, requireUser } from "../_shared/ht
 import { deliverAuthEmail } from "../_shared/authmail.ts";
 import { requireCurrentPassword } from "../_shared/reauth.ts";
 import { templates } from "../_shared/emails.ts";
+import { dropEmailChange } from "../_shared/email-change.ts";
 
 serve(handler(async (req) => {
   if (req.method !== "POST") throw new ApiError("method_not_allowed", 405);
@@ -40,6 +47,7 @@ serve(handler(async (req) => {
     console.error("updateUserById(password) failed", error.code, error.message);
     throw new ApiError("password_change_failed", 500);
   }
+  await dropEmailChange(admin, user.id);
   if (user.email) await deliverAuthEmail(admin, user.email, templates.password_changed(), "password_changed");
   return json({ ok: true });
 }));

@@ -1,9 +1,8 @@
 // Pure helpers for "Mein Konto" (src/pages/Konto.tsx and src/components/konto/)
 // and for the places that show a person to the rest of a ride (RideDetail,
 // GroupChat). No React, no network: plain data in, plain data out.
-import type { MyRide } from "@/hooks/use-rides";
 import type { RouteWithPlaces } from "@/hooks/use-routes";
-import type { MyAccountRow } from "@/integrations/supabase/types";
+import type { MyAccountRow, MyPaymentRow } from "@/integrations/supabase/types";
 import { EMAIL_CHANGE_CODE_LENGTH, normalizePhone, OPTIONAL_MAIL_LABELS, type OptionalMailLabel } from "@/lib/account";
 import { formatPhoneDisplay } from "@/lib/format";
 import { moneyOutcome, type MoneyOutcome } from "@/lib/money";
@@ -139,33 +138,37 @@ export const PAYMENT_OUTCOME_LABELS: Record<PaymentEntry["outcome"], string> = {
   processing: "In Bearbeitung",
 };
 
+/** Rows per page of "Deine Zahlungen" (usePaymentHistory, "Mehr laden"). */
+export const PAYMENTS_PAGE_SIZE = 20;
+
 /**
- * The own payments (charged at least once) from the rides list, newest
- * first. Same money rule as the Dashboard and RideDetail (moneyOutcome):
- * nothing charged → no entry.
+ * The own payments (charged at least once) as list entries, in the order the
+ * query returns them (newest charge first). Same money rule as the Dashboard
+ * and RideDetail (moneyOutcome): nothing charged → no entry.
  */
-export function paymentHistory(rides: readonly MyRide[], routes: ReadonlyMap<string, RouteWithPlaces>): PaymentEntry[] {
+export function paymentEntries(rows: readonly MyPaymentRow[], routes: ReadonlyMap<string, RouteWithPlaces>): PaymentEntry[] {
   const entries: PaymentEntry[] = [];
-  for (const r of rides) {
-    if (!r.payment || !r.group) continue;
-    const outcome = moneyOutcome(r.membership.status, r.payment);
+  for (const p of rows) {
+    const group = p.ride_groups;
+    if (!group || !p.memberships) continue;
+    const outcome = moneyOutcome(p.memberships.status, p);
     if (outcome === "none") continue;
-    const route = routes.get(r.group.route_id);
+    const route = routes.get(group.route_id);
     const city = route?.city.name ?? null;
     const hub = route?.hub.name ?? null;
     entries.push({
-      paymentId: r.payment.id,
-      rideId: r.group.id,
-      from: r.group.direction === "to_hub" ? city : hub,
-      to: r.group.direction === "to_hub" ? hub : city,
-      departureAt: r.group.departure_at,
-      amountCents: r.payment.amount_cents,
+      paymentId: p.id,
+      rideId: group.id,
+      from: group.direction === "to_hub" ? city : hub,
+      to: group.direction === "to_hub" ? hub : city,
+      departureAt: group.departure_at,
+      amountCents: p.amount_cents,
       outcome,
-      paidAt: r.payment.paid_at ?? r.payment.created_at,
-      refundedAt: outcome === "refunded" ? r.payment.refunded_at : null,
+      paidAt: p.paid_at ?? p.created_at,
+      refundedAt: outcome === "refunded" ? p.refunded_at : null,
     });
   }
-  return entries.sort((a, b) => Date.parse(b.paidAt) - Date.parse(a.paidAt));
+  return entries;
 }
 
 // ---------------------------------------------------------------------------

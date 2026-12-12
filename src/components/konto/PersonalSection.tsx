@@ -19,14 +19,15 @@ import {
 import { FormError, KontoBlock, KontoSection } from "./KontoSection";
 
 /**
- * Mein Konto → Persönliches: name and optional mobile number. Mount it with a
- * key of the saved values, so a save (or a refetch) starts the fields afresh.
+ * Mein Konto → Persönliches: name and optional mobile number. Each form is
+ * keyed by its own saved value, so saving (or a refetch of) one field starts
+ * that field afresh without throwing away an unsaved edit in the other one.
  */
 export function PersonalSection({ account }: { account: MyAccountRow }) {
   return (
     <KontoSection id="persoenliches" title="Persönliches">
-      <NameForm saved={account.full_name ?? ""} />
-      <PhoneForm saved={account.phone} />
+      <NameForm key={`name:${account.full_name ?? ""}`} saved={account.full_name ?? ""} />
+      <PhoneForm key={`phone:${account.phone ?? ""}`} saved={account.phone} />
     </KontoSection>
   );
 }
@@ -82,12 +83,12 @@ function NameForm({ saved }: { saved: string }) {
         <p id="konto-name-hint" className="text-sm leading-relaxed text-muted-foreground">
           {preview ? (
             <>
-              So sehen dich die anderen in einer Fahrt:{" "}
+              So zeigen wir dich den anderen in einer Fahrt:{" "}
               <strong className="whitespace-nowrap font-semibold text-foreground">{preview}</strong> (Vorname und erster Buchstabe
               des Nachnamens)
             </>
           ) : (
-            "In einer Fahrt sehen die anderen nur deinen Vornamen und den ersten Buchstaben deines Nachnamens."
+            "In einer Fahrt zeigen wir den anderen deinen Vornamen und den ersten Buchstaben deines Nachnamens."
           )}
         </p>
         <Button type="submit" variant="outline" className="w-full sm:w-auto" disabled={busy || unchanged}>

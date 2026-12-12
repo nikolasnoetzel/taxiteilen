@@ -1,10 +1,11 @@
 // "Mein Konto" data: the own account (get_my_account), profile updates and
 // the phone numbers of a ride's group (get_ride_phones). Both RPCs come from
 // migration 20261213100000_account.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import type { MyAccountRow, ProfileClientUpdate, RidePhoneRow } from "@/integrations/supabase/types";
+import type { MyAccountRow, MyPaymentRow, ProfileClientUpdate, RidePhoneRow } from "@/integrations/supabase/types";
+import { PAYMENTS_PAGE_SIZE } from "@/lib/konto";
 
 export const MY_ACCOUNT_QUERY_KEY = "my-account";
 
@@ -46,6 +47,40 @@ export function useUpdateMyProfile() {
       void queryClient.invalidateQueries({ queryKey: [MY_ACCOUNT_QUERY_KEY] });
       if ("full_name" in patch) void queryClient.invalidateQueries({ queryKey: ["profile"] });
     },
+  });
+}
+
+export const MY_PAYMENTS_QUERY_KEY = "my-payments";
+
+/**
+ * All own payments that were charged at least once, newest charge first, in
+ * pages of PAYMENTS_PAGE_SIZE ("Mehr laden"). Read from payments itself, so
+ * abandoned checkouts and cancelled seats do not push older payments out of
+ * the list (as a capped list of memberships would).
+ */
+export function usePaymentHistory() {
+  const { user } = useAuth();
+  return useInfiniteQuery({
+    queryKey: [MY_PAYMENTS_QUERY_KEY, user?.id],
+    enabled: Boolean(user),
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }): Promise<MyPaymentRow[]> => {
+      const from = pageParam * PAYMENTS_PAGE_SIZE;
+      const { data, error } = await supabase
+        .from("payments")
+        .select(
+          "id, status, amount_cents, paid_at, refunded_at, created_at, memberships(status), ride_groups(id, route_id, direction, departure_at)",
+        )
+        .eq("user_id", user!.id)
+        .not("status", "in", "(requires_payment,failed)")
+        .order("paid_at", { ascending: false, nullsFirst: false })
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, from + PAYMENTS_PAGE_SIZE - 1);
+      if (error) throw error;
+      return (data ?? []) as unknown as MyPaymentRow[];
+    },
+    getNextPageParam: (lastPage, pages) => (lastPage.length === PAYMENTS_PAGE_SIZE ? pages.length : undefined),
   });
 }
 

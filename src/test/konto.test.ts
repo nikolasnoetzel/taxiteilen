@@ -3,9 +3,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { MyRide } from "@/hooks/use-rides";
 import type { RouteWithPlaces } from "@/hooks/use-routes";
-import type { PaymentRow, RideGroupRow } from "@/integrations/supabase/types";
+import type { MembershipStatus, MyPaymentRow } from "@/integrations/supabase/types";
 import { OPTIONAL_MAIL_LABELS } from "@/lib/account";
 import {
   checkName,
@@ -16,7 +15,7 @@ import {
   OPTIONAL_MAIL_DESCRIPTIONS,
   optionalMailList,
   passwordChangeProblem,
-  paymentHistory,
+  paymentEntries,
   profileUpdateErrorText,
   publicName,
   readPhoneInput,
@@ -122,53 +121,35 @@ const ROUTE: RouteWithPlaces = {
 };
 const routes = new Map([[ROUTE.id, ROUTE]]);
 
-function ride(
+function payment(
   id: string,
-  membership: MyRide["membership"]["status"],
-  payment: Partial<PaymentRow> | null,
-  group: Partial<RideGroupRow> = {},
-): MyRide {
+  membership: MembershipStatus | null,
+  p: Partial<MyPaymentRow> = {},
+  group: Partial<NonNullable<MyPaymentRow["ride_groups"]>> | null = {},
+): MyPaymentRow {
   return {
-    membership: {
-      id: `m-${id}`,
-      ride_group_id: `g-${id}`,
-      user_id: "me",
-      role: "rider",
-      num_persons: 1,
-      status: membership,
-      pending_expires_at: null,
-      joined_at: "2026-12-01T10:00:00Z",
-      cancelled_at: null,
-    },
-    group: {
-      id: `g-${id}`,
-      route_id: ROUTE.id,
-      direction: "from_hub",
-      departure_at: "2026-12-20T10:00:00Z",
-      status: "locked",
-      ...group,
-    } as RideGroupRow,
-    payment: payment
-      ? ({
-          id: `p-${id}`,
-          amount_cents: 2550,
-          status: "paid",
-          paid_at: null,
-          refunded_at: null,
-          created_at: "2026-12-01T10:00:00Z",
-          ...payment,
-        } as PaymentRow)
-      : null,
+    id: `p-${id}`,
+    amount_cents: 2550,
+    status: "paid",
+    paid_at: null,
+    refunded_at: null,
+    created_at: "2026-12-01T10:00:00Z",
+    ...p,
+    memberships: membership ? { status: membership } : null,
+    ride_groups:
+      group === null
+        ? null
+        : { id: `g-${id}`, route_id: ROUTE.id, direction: "from_hub", departure_at: "2026-12-20T10:00:00Z", ...group },
   };
 }
 
-describe("paymentHistory", () => {
-  it("lists charged payments newest first with ride, date, amount, status and refund", () => {
-    const list = paymentHistory(
+describe("paymentEntries", () => {
+  it("lists charged payments in the order the query returns them, with ride, date, amount, status and refund", () => {
+    const list = paymentEntries(
       [
-        ride("a", "active", { status: "paid", paid_at: "2026-12-02T09:00:00Z" }),
-        ride("b", "cancelled_free", { status: "refunded", paid_at: "2026-12-05T09:00:00Z", refunded_at: "2026-12-06T09:00:00Z" }, { direction: "to_hub" }),
-        ride("c", "cancelled_late", { status: "retained", paid_at: "2026-12-03T09:00:00Z" }),
+        payment("b", "cancelled_free", { status: "refunded", paid_at: "2026-12-05T09:00:00Z", refunded_at: "2026-12-06T09:00:00Z" }, { direction: "to_hub" }),
+        payment("c", "cancelled_late", { status: "retained", paid_at: "2026-12-03T09:00:00Z" }),
+        payment("a", "active", { status: "paid", paid_at: "2026-12-02T09:00:00Z" }),
       ],
       routes,
     );
@@ -181,12 +162,13 @@ describe("paymentHistory", () => {
     expect(list[2]).toMatchObject({ from: "Hamburg Flughafen", to: "Kiel", refundedAt: null, rideId: "g-a" });
   });
 
-  it("leaves out bookings where nothing was charged", () => {
-    const list = paymentHistory(
+  it("leaves out payments where nothing was charged or the ride is not readable", () => {
+    const list = paymentEntries(
       [
-        ride("a", "pending_payment", { status: "requires_payment" }),
-        ride("b", "expired", { status: "failed" }),
-        ride("c", "active", null),
+        payment("a", "pending_payment", { status: "requires_payment" }),
+        payment("b", "expired", { status: "failed" }),
+        payment("c", "active", {}, null),
+        payment("d", null),
       ],
       routes,
     );
@@ -194,15 +176,24 @@ describe("paymentHistory", () => {
   });
 
   it("uses the same money rule as the Dashboard (paid out after the seat ended = kept)", () => {
-    const [entry] = paymentHistory([ride("a", "no_show", { status: "transferred", paid_at: "2026-12-02T09:00:00Z" })], routes);
+    const [entry] = paymentEntries([payment("a", "no_show", { status: "transferred", paid_at: "2026-12-02T09:00:00Z" })], routes);
     expect(entry.outcome).toBe("kept");
-    const [live] = paymentHistory([ride("b", "active", { status: "transferred", paid_at: "2026-12-02T09:00:00Z" })], routes);
+    const [live] = paymentEntries([payment("b", "active", { status: "transferred", paid_at: "2026-12-02T09:00:00Z" })], routes);
     expect(live.outcome).toBe("paid");
   });
 
   it("falls back to the start of the payment and to an unknown route", () => {
-    const [entry] = paymentHistory([ride("a", "active", { status: "paid" }, { route_id: "gone" })], routes);
+    const [entry] = paymentEntries([payment("a", "active", { status: "paid" }, { route_id: "gone" })], routes);
     expect(entry).toMatchObject({ paidAt: "2026-12-01T10:00:00Z", from: null, to: null });
+  });
+
+  it("reads all own payments page by page instead of a capped list of bookings", () => {
+    const hook = readFileSync(join(__dirname, "../hooks/use-account.ts"), "utf8");
+    const fn = hook.slice(hook.indexOf("export function usePaymentHistory"));
+    expect(fn).toMatch(/useInfiniteQuery/);
+    expect(fn).toMatch(/\.from\("payments"\)/);
+    expect(fn).toMatch(/\.range\(/);
+    expect(fn).not.toMatch(/\.limit\(/);
   });
 });
 

@@ -2,15 +2,21 @@
 //
 // POST {} → 200 { format: "taxiteilen-export-v1", generated_at, account,
 //   profile, terms, notifications, memberships, rides_created, payments,
-//   payouts, chat_messages, disputes_raised, strikes, stored_elsewhere }
-// Only the caller's own data: their profile, seats, rides they offered,
-// payments, payouts of their rides, chat messages they wrote, problems they
-// reported and strikes. No other person's name, e-mail or phone number. The
-// frontend saves the JSON as a file (taxiteilen-daten-<datum>.json).
+//   payouts, chat_messages, disputes_raised, strikes, stripe_customer,
+//   stored_elsewhere }
+// Only the caller's own data: their login account (incl. the Auth
+// user_metadata), profile, seats, rides they offered, payments, payouts of
+// their rides, chat messages they wrote, problems they reported, strikes, and
+// what TaxiTeilen's Stripe customer holds about them (name, e-mail, billing
+// address, VAT IDs, saved cards as brand/last 4/expiry). No other person's
+// name, e-mail or phone number. The frontend saves the JSON as a file
+// (taxiteilen-daten-<datum>.json).
 // 10 exports per hour. Errors: rate_limited, export_failed, account_deleted.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { claimRate } from "../_shared/authmail.ts";
+import { type CustomerExport, customerExport } from "../_shared/customers.ts";
+import { stripeClient } from "../_shared/stripe.ts";
 
 serve(handler(async (req) => {
   if (req.method !== "POST") throw new ApiError("method_not_allowed", 405);
@@ -78,6 +84,18 @@ serve(handler(async (req) => {
     status: r.status,
   }]));
 
+  // TaxiTeilen's Stripe customer (Checkout writes billing name, address and
+  // VAT ID there): part of what we hold about the person (Art. 15 DSGVO)
+  let stripeCustomer: CustomerExport | null = null;
+  if (profile?.stripe_customer_id) {
+    try {
+      stripeCustomer = await customerExport(await stripeClient(), profile.stripe_customer_id as string);
+    } catch (err) {
+      console.error("export: Stripe customer not readable", (err as Error).message);
+      throw new ApiError("export_failed", 503);
+    }
+  }
+
   const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
   return json({
     format: "taxiteilen-export-v1",
@@ -88,6 +106,10 @@ serve(handler(async (req) => {
       email_confirmed_at: user.email_confirmed_at ?? null,
       created_at: user.created_at ?? null,
       last_sign_in_at: user.last_sign_in_at ?? null,
+      // What the login service stores alongside the account (name and
+      // terms timestamp from the registration; older registrations also
+      // the phone number)
+      user_metadata: meta,
     },
     profile: profile
       ? {
@@ -114,8 +136,10 @@ serve(handler(async (req) => {
     chat_messages: chat,
     disputes_raised: disputes,
     strikes,
+    stripe_customer: stripeCustomer,
     stored_elsewhere: [
-      "Kartendaten, gespeicherte Karten und Rechnungsangaben (Firmenname, Adresse, USt-ID) speichert nur Stripe. Du siehst und änderst sie unter „Gespeicherte Karten verwalten“.",
+      "Vollständige Kartennummern speichert nur Stripe, TaxiTeilen sieht sie nie. Gespeicherte Karten und Rechnungsangaben siehst und änderst du unter „Gespeicherte Karten verwalten“; was davon in unserem Kundenkonto bei Stripe steht, ist oben unter stripe_customer aufgeführt.",
+      "Zahlungsbelege (zum Beispiel Name auf der Karte und E-Mail-Adresse für die Quittung) bewahrt Stripe für die gesetzliche Aufbewahrungsfrist auf.",
       "Auszahlungsdaten (Bankverbindung, Identitätsprüfung) speichert nur Stripe in deinem Express-Konto.",
     ],
   });

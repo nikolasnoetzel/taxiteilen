@@ -80,7 +80,8 @@ function DataExport() {
     <>
       <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
         Eine Datei (JSON) mit dem, was wir zu deinem Konto gespeichert haben: Profil, Buchungen, angebotene Fahrten,
-        Zahlungen, Auszahlungen und deine Chat-Nachrichten. Daten anderer Personen sind nicht enthalten.
+        Zahlungen, Auszahlungen und deine Chat-Nachrichten, dazu dein Kundendatensatz bei Stripe (Rechnungsangaben und
+        gespeicherte Karten ohne Kartennummer). Daten anderer Personen sind nicht enthalten.
       </p>
       <Button variant="outline" className="mt-3 w-full sm:w-auto" onClick={run} disabled={busy}>
         {busy ? <Loader2 className="animate-spin" /> : <Download />}
@@ -148,9 +149,9 @@ function DeleteAccount({ exit }: { exit: KontoExit }) {
   return (
     <>
       <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-        Wir entfernen deinen Namen, deine E-Mail-Adresse, deine Handynummer und deine gespeicherten Karten.
-        Buchungen und Zahlungen müssen wir aus steuerlichen Gründen aufbewahren, aber ohne deinen Namen und deine
-        Kontaktdaten. Das lässt sich nicht rückgängig machen.
+        Wir entfernen deinen Namen, deine E-Mail-Adresse, deine Handynummer, deine gespeicherten Karten und deine
+        Rechnungsangaben bei Stripe. Buchungen und Zahlungen müssen wir aus steuerlichen Gründen aufbewahren, aber ohne
+        deinen Namen und deine Kontaktdaten. Das lässt sich nicht rückgängig machen.
       </p>
       <Button
         variant="outline"
@@ -197,8 +198,15 @@ function DeleteAccount({ exit }: { exit: KontoExit }) {
                     <ul className="list-disc space-y-1 pl-5">
                       <li>Du kannst dich nicht mehr anmelden, auf keinem Gerät.</li>
                       <li>Name, E-Mail-Adresse und Handynummer werden entfernt, deine Chat-Nachrichten ersetzt.</li>
-                      <li>Deine gespeicherten Karten werden bei Stripe entfernt.</li>
-                      <li>Buchungen und Zahlungen bleiben ohne Namen und Kontaktdaten für die gesetzliche Frist erhalten.</li>
+                      <li>
+                        Bei Stripe entfernen wir deine gespeicherten Karten und die Angaben in deinem Kundendatensatz (Name,
+                        E-Mail-Adresse, Rechnungsadresse, USt-IdNr.).
+                      </li>
+                      <li>Buchungen und Zahlungen bleiben bei uns ohne Namen und Kontaktdaten für die gesetzliche Frist erhalten.</li>
+                      <li>
+                        Die Zahlungsbelege selbst bewahrt Stripe für diese Frist auf, mit den Angaben vom Bezahlen (zum Beispiel
+                        Name auf der Karte).
+                      </li>
                     </ul>
                     <p>Zum Schluss bekommst du eine Bestätigung an deine bisherige E-Mail-Adresse.</p>
                   </div>

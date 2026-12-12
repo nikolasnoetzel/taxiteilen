@@ -84,7 +84,10 @@ const ERROR_MESSAGES: Record<string, string> = {
   same_password: "Das neue Passwort muss sich vom aktuellen unterscheiden.",
   reauth_rate_limited: "Zu viele Versuche mit dem aktuellen Passwort. Bitte warte 15 Minuten und versuch es dann noch einmal.",
   reauth_failed: "Wir konnten dein Passwort gerade nicht prüfen. Bitte versuch es in ein paar Minuten noch einmal.",
-  invalid_code: "Der Code stimmt nicht. Bitte prüfe die 8 Ziffern aus der E-Mail.",
+  invalid_code: "Die Codes stimmen nicht. Bitte prüfe die 8 Ziffern aus beiden E-Mails.",
+  invalid_code_new: "Der Code für die neue Adresse stimmt nicht. Bitte prüfe die 8 Ziffern aus der E-Mail an die neue Adresse.",
+  invalid_code_old:
+    "Der Code für deine bisherige Adresse stimmt nicht. Bitte prüfe die 8 Ziffern aus der E-Mail an deine bisherige Adresse.",
   code_expired: "Der Code ist abgelaufen oder wurde zu oft falsch eingegeben. Bitte fordere einen neuen an.",
   email_change_failed: "Die E-Mail-Adresse konnte gerade nicht geändert werden. Bitte versuch es erneut.",
   password_change_failed: "Das Passwort konnte gerade nicht geändert werden. Bitte versuch es erneut.",
@@ -94,7 +97,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   deletion_blocked: "Dein Konto kann gerade noch nicht gelöscht werden.",
   deletion_failed: "Dein Konto konnte gerade nicht gelöscht werden. Bitte versuch es erneut.",
   stripe_cleanup_failed:
-    "Deine gespeicherten Karten konnten gerade nicht entfernt werden, deshalb ist dein Konto noch nicht gelöscht. Bitte versuch es in ein paar Minuten noch einmal.",
+    "Deine Angaben bei Stripe konnten gerade nicht entfernt werden, deshalb ist dein Konto noch nicht gelöscht. Bitte versuch es in ein paar Minuten noch einmal.",
   internal: GENERIC_ERROR,
 };
 
@@ -321,17 +324,21 @@ export const api = {
   recoverPassword: (email: string) => invoke<{ ok: true }>("auth-recover", { email }),
 
   // ----- Mein Konto -----
-  /** Sends an 8-digit code to the NEW address (current password required). */
+  /**
+   * Sends one 8-digit code to the NEW and another to the current (old)
+   * address; the current password is required as well. Both codes are needed
+   * to confirm, so a stolen session alone cannot move the login elsewhere.
+   */
   startEmailChange: (new_email: string, password: string) =>
-    invoke<{ ok: true; email: string; expires_in_seconds: number }>("account-email", {
+    invoke<{ ok: true; email: string; old_email: string; expires_in_seconds: number }>("account-email", {
       action: "start",
       new_email,
       password,
     }),
 
   /** Makes the new address the login address; call supabase.auth.refreshSession() afterwards. */
-  confirmEmailChange: (code: string) =>
-    invoke<{ ok: true; email: string }>("account-email", { action: "confirm", code }),
+  confirmEmailChange: (code_new: string, code_old: string) =>
+    invoke<{ ok: true; email: string }>("account-email", { action: "confirm", code_new, code_old }),
 
   cancelEmailChange: () => invoke<{ ok: true }>("account-email", { action: "cancel" }),
 

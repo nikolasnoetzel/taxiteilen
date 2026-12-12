@@ -113,7 +113,7 @@ const Konto = () => {
               </nav>
 
               <div className="mt-6 space-y-5">
-                <PersonalSection key={`${account.full_name ?? ""}|${account.phone ?? ""}`} account={account} />
+                <PersonalSection account={account} />
                 <LoginSection email={email} exit={exit} />
                 <PaymentsSection />
                 {payouts && (

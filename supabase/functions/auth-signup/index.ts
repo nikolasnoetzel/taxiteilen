@@ -38,7 +38,7 @@ import {
 } from "../_shared/authmail.ts";
 import { type Rendered, templates } from "../_shared/emails.ts";
 import { checkPassword } from "../_shared/reauth.ts";
-import { normalizePhone } from "../_shared/account.ts";
+import { normalizePhone, signupUserMetadata } from "../_shared/account.ts";
 import { siteUrl } from "../_shared/config.ts";
 
 const PURPOSE = "signup";
@@ -163,6 +163,8 @@ async function createAccount(admin: SupabaseClient, reg: Registration) {
     console.warn("signup: address already had an unconfirmed account (lookup missed it)");
     return await registerOverUnconfirmed(admin, reg, data.user.id);
   }
+  // The phone number goes straight to the profile, never into user_metadata
+  if (reg.phone) await refreshProfile(admin, data.user.id, reg);
 
   await send(
     admin,
@@ -208,7 +210,8 @@ async function registerOverUnconfirmed(admin: SupabaseClient, reg: Registration,
   // /reset-password where they choose their own password.
   const { error: updateError } = await admin.auth.admin.updateUserById(userId, {
     password: unusablePassword(),
-    user_metadata: metadata(reg),
+    // phone: null removes a number an older registration left there
+    user_metadata: { ...metadata(reg), phone: null },
   });
   if (updateError) {
     console.error("updateUserById(unconfirmed) failed", updateError.code, updateError.message);
@@ -273,8 +276,14 @@ async function accountExists(admin: SupabaseClient, email: string) {
 
 // ---------------------------------------------------------------------------
 
+/**
+ * user_metadata of the Auth user: name and terms timestamp for the profile
+ * trigger. Not the phone number: user_metadata travels in every access token
+ * and would keep a number the person later changes or removes in Mein Konto;
+ * the number goes to the profile via refresh_pending_signup_profile.
+ */
 function metadata(reg: Registration) {
-  return { full_name: reg.fullName, phone: reg.phone, terms_accepted_at: reg.termsAcceptedAt };
+  return signupUserMetadata(reg);
 }
 
 function isExistsError(error: { code?: string; message: string }): boolean {

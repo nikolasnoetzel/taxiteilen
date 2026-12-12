@@ -218,6 +218,19 @@ export type PaymentRow = {
   updated_at: string
 }
 
+/**
+ * One own payment as "Mein Konto → Bezahlen" reads it (usePaymentHistory):
+ * the payment with its seat status and ride embedded (FKs membership_id and
+ * ride_group_id; RLS "Users view own payments").
+ */
+export type MyPaymentRow = Pick<
+  PaymentRow,
+  'id' | 'status' | 'amount_cents' | 'paid_at' | 'refunded_at' | 'created_at'
+> & {
+  memberships: { status: MembershipStatus } | null
+  ride_groups: Pick<RideGroupRow, 'id' | 'route_id' | 'direction' | 'departure_at'> | null
+}
+
 export type TransferRow = {
   id: string
   payment_id: string

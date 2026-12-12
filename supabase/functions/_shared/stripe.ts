@@ -72,11 +72,8 @@ export async function retrieveConnectAccount(
   }
 }
 
-/** Stripe's "No such customer" (e.g. a sandbox cus_ id after the switch to live keys). */
-export function isMissingCustomerError(err: unknown): boolean {
-  const e = err as { code?: string; param?: string } | null | undefined;
-  return e?.code === "resource_missing" && e.param === "customer";
-}
+// The user's Stripe customer (create without duplicates, cleanup, export)
+export { createStripeCustomer, isMissingCustomerError } from "./customers.ts";
 
 /**
  * Live check of a user's payout readiness, mirrored into profiles. The stored
@@ -117,27 +114,4 @@ export async function syncConnectStatus(
       .eq("stripe_connect_account_id", accountId);
   }
   return { account, ready };
-}
-
-/**
- * Create the user's Stripe customer (one per user, reused for every Checkout
- * and the Customer Portal) and store its id in profiles. Callers use it when
- * profiles.stripe_customer_id is empty or Stripe no longer knows the stored id
- * (isMissingCustomerError).
- */
-export async function createStripeCustomer(
-  // deno-lint-ignore no-explicit-any
-  admin: any,
-  stripe: Stripe,
-  userId: string,
-  email: string | undefined,
-  name: string | null | undefined,
-): Promise<string> {
-  const customer = await stripe.customers.create({
-    email,
-    name: name ?? undefined,
-    metadata: { user_id: userId },
-  });
-  await admin.from("profiles").update({ stripe_customer_id: customer.id }).eq("user_id", userId);
-  return customer.id;
 }

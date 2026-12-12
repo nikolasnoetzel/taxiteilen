@@ -3,7 +3,8 @@
 //
 // POST {} → 200 { url } (a one-time portal session URL; open it in the same tab).
 // The portal only ever gets the caller's own stripe_customer_id; a missing or
-// stale customer is (re)created exactly like join-ride does. The portal
+// stale customer is (re)created exactly like join-ride does (createStripeCustomer
+// keeps it to one customer per user when both run at the same moment). The portal
 // configuration (cards, name/address/VAT ID; no subscriptions, no invoices)
 // comes from STRIPE_PORTAL_CONFIGURATION_ID (scripts/stripe-portal-setup.mjs);
 // without it Stripe uses the account's default configuration.
@@ -37,7 +38,9 @@ serve(handler(async (req) => {
     locale: "de",
     ...(configuration ? { configuration } : {}),
   });
-  const createCustomer = () => createStripeCustomer(admin, stripe, user.id, user.email, profile.full_name);
+  // `replacing`: the stale id Stripe no longer knows (null for a first customer)
+  const createCustomer = (replacing: string | null = null) =>
+    createStripeCustomer(admin, stripe, user.id, user.email, profile.full_name, replacing);
 
   const customerId = (profile.stripe_customer_id as string | null) ?? await createCustomer();
   let session: Stripe.BillingPortal.Session;
@@ -46,7 +49,7 @@ serve(handler(async (req) => {
   } catch (err) {
     if (!isMissingCustomerError(err)) throw err;
     console.warn("Stripe customer not found, replacing stale id", { user: user.id, customerId });
-    session = await createSession(stripe, params(await createCustomer()));
+    session = await createSession(stripe, params(await createCustomer(customerId)));
   }
   return json({ url: session.url });
 }));

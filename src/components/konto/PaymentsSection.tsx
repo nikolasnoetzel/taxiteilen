@@ -3,11 +3,11 @@ import { Link } from "react-router-dom";
 import { ArrowRight, CreditCard, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { useMyRides } from "@/hooks/use-rides";
+import { usePaymentHistory } from "@/hooks/use-account";
 import { useRoutes } from "@/hooks/use-routes";
 import { api } from "@/lib/api";
 import { formatDate, formatEuro } from "@/lib/format";
-import { PAYMENT_OUTCOME_LABELS, paymentHistory, type PaymentEntry } from "@/lib/konto";
+import { PAYMENT_OUTCOME_LABELS, paymentEntries, type PaymentEntry } from "@/lib/konto";
 import { KontoBlock, KontoSection } from "./KontoSection";
 
 const OUTCOME_BADGE: Record<PaymentEntry["outcome"], string> = {
@@ -25,11 +25,12 @@ const shortDate = (iso: string) =>
 
 /** Mein Konto → Bezahlen: own payments and the saved cards at Stripe. */
 export function PaymentsSection() {
-  const { data: rides, isLoading, isError } = useMyRides();
+  const { data, isLoading, isError, hasNextPage, fetchNextPage, isFetchingNextPage, isFetchNextPageError } =
+    usePaymentHistory();
   const { data: routes } = useRoutes();
   const entries = useMemo(
-    () => paymentHistory(rides ?? [], new Map((routes ?? []).map((r) => [r.id, r]))),
-    [rides, routes],
+    () => paymentEntries(data?.pages.flat() ?? [], new Map((routes ?? []).map((r) => [r.id, r]))),
+    [data, routes],
   );
   const [portalBusy, setPortalBusy] = useState(false);
 
@@ -52,43 +53,61 @@ export function PaymentsSection() {
           <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> Wird geladen …
           </p>
-        ) : isError ? (
+        ) : isError && !data ? (
           <p className="mt-2 text-sm text-muted-foreground">Deine Zahlungen konnten gerade nicht geladen werden.</p>
-        ) : entries.length === 0 ? (
+        ) : entries.length === 0 && !hasNextPage ? (
           <p className="mt-2 text-sm text-muted-foreground">Noch keine Zahlungen.</p>
         ) : (
-          <ul className="mt-3 divide-y divide-border/70">
-            {entries.map((p) => (
-              <li key={p.paymentId}>
-                <Link
-                  to={`/fahrt/${p.rideId}`}
-                  className="group -mx-2 flex min-h-11 items-center gap-3 rounded-xl px-2 py-3 transition-colors hover:bg-foreground/[0.03]"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="break-words text-sm font-semibold">
-                      {p.from && p.to ? `${p.from} → ${p.to}` : "Fahrt"}
-                    </p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      Fahrt am {formatDate(p.departureAt)} · bezahlt am {shortDate(p.paidAt)}
-                    </p>
-                    {p.refundedAt && (
-                      <p className="mt-0.5 text-xs text-muted-foreground">Erstattet am {shortDate(p.refundedAt)}</p>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1">
-                    <span className="text-sm font-semibold tabular-nums">{formatEuro(p.amountCents)}</span>
-                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${OUTCOME_BADGE[p.outcome]}`}>
-                      {PAYMENT_OUTCOME_LABELS[p.outcome]}
-                    </span>
-                  </div>
-                  <ArrowRight
-                    className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
-                    aria-hidden
-                  />
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="mt-3 divide-y divide-border/70">
+              {entries.map((p) => (
+                <li key={p.paymentId}>
+                  <Link
+                    to={`/fahrt/${p.rideId}`}
+                    className="group -mx-2 flex min-h-11 items-center gap-3 rounded-xl px-2 py-3 transition-colors hover:bg-foreground/[0.03]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-sm font-semibold">
+                        {p.from && p.to ? `${p.from} → ${p.to}` : "Fahrt"}
+                      </p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Fahrt am {formatDate(p.departureAt)} · bezahlt am {shortDate(p.paidAt)}
+                      </p>
+                      {p.refundedAt && (
+                        <p className="mt-0.5 text-xs text-muted-foreground">Erstattet am {shortDate(p.refundedAt)}</p>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <span className="text-sm font-semibold tabular-nums">{formatEuro(p.amountCents)}</span>
+                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${OUTCOME_BADGE[p.outcome]}`}>
+                        {PAYMENT_OUTCOME_LABELS[p.outcome]}
+                      </span>
+                    </div>
+                    <ArrowRight
+                      className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+                      aria-hidden
+                    />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            {hasNextPage && (
+              <Button
+                variant="outline"
+                className="mt-3 w-full sm:w-auto"
+                onClick={() => void fetchNextPage()}
+                disabled={isFetchingNextPage}
+              >
+                {isFetchingNextPage && <Loader2 className="animate-spin" />}
+                Mehr laden
+              </Button>
+            )}
+            {isFetchNextPageError && (
+              <p role="alert" className="mt-2 text-sm text-destructive">
+                Weitere Zahlungen konnten gerade nicht geladen werden. Bitte versuch es noch einmal.
+              </p>
+            )}
+          </>
         )}
       </KontoBlock>
 
@@ -102,8 +121,8 @@ export function PaymentsSection() {
           Gespeicherte Karten verwalten
         </Button>
         <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-          Deine Kartendaten liegen nur bei Stripe, unserem Zahlungsdienstleister. TaxiTeilen sieht und speichert sie
-          nicht.
+          Deine vollständige Kartennummer liegt nur bei Stripe, unserem Zahlungsdienstleister. TaxiTeilen sieht und
+          speichert sie nicht.
         </p>
       </KontoBlock>
     </KontoSection>

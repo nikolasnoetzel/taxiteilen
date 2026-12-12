@@ -198,7 +198,9 @@ serve(handler(async (req) => {
     paymentId = payment.id;
   }
 
-  const createCustomer = () => createStripeCustomer(admin, stripe, user.id, user.email, profile.full_name);
+  // `replacing`: the stale id Stripe no longer knows (null for a first customer)
+  const createCustomer = (replacing: string | null = null) =>
+    createStripeCustomer(admin, stripe, user.id, user.email, profile.full_name, replacing);
 
   const origin = trustedOrigin(req);
   // Stripe fetches the icon itself, so it must come from the public site.
@@ -269,7 +271,7 @@ serve(handler(async (req) => {
     // live keys) → replace it once instead of failing every join.
     if (!isMissingCustomerError(err)) throw err;
     console.warn("Stripe customer not found — replacing stale id", { user: user.id, customerId });
-    session = await stripe.checkout.sessions.create(sessionParams(await createCustomer()));
+    session = await stripe.checkout.sessions.create(sessionParams(await createCustomer(customerId)));
   }
 
   // Link the new session as the payment's ONLY current session. Guarded on

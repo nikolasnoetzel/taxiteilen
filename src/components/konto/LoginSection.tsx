@@ -48,7 +48,7 @@ export function LoginSection({ email, exit }: { email: string; exit: KontoExit }
 // E-mail address
 // ---------------------------------------------------------------------------
 
-type EmailStep = { kind: "closed" } | { kind: "form" } | { kind: "code"; email: string; sentAt: number };
+type EmailStep = { kind: "closed" } | { kind: "form" } | { kind: "code"; email: string; oldEmail: string; sentAt: number };
 
 function EmailChange({ current }: { current: string }) {
   const queryClient = useQueryClient();
@@ -73,7 +73,7 @@ function EmailChange({ current }: { current: string }) {
     setError(null);
     try {
       const res = await api.startEmailChange(newEmail.trim(), password);
-      setStep({ kind: "code", email: res.email, sentAt: Date.now() });
+      setStep({ kind: "code", email: res.email, oldEmail: res.old_email || current, sentAt: Date.now() });
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -81,8 +81,8 @@ function EmailChange({ current }: { current: string }) {
     }
   };
 
-  const confirm = async (code: string) => {
-    const res = await api.confirmEmailChange(code);
+  const confirm = async (codeNew: string, codeOld: string) => {
+    const res = await api.confirmEmailChange(codeNew, codeOld);
     // The session's JWT still carries the old address until it is refreshed
     try {
       await supabase.auth.refreshSession();
@@ -156,7 +156,7 @@ function EmailChange({ current }: { current: string }) {
               aria-describedby="konto-email-password-hint"
             />
             <p id="konto-email-password-hint" className="text-sm text-muted-foreground">
-              Zur Sicherheit. Danach schicken wir einen Code an die neue Adresse.
+              Zur Sicherheit. Danach schicken wir je einen Code an die neue und an deine bisherige Adresse.
             </p>
           </div>
           <FormError id={errorId}>{error}</FormError>
@@ -176,6 +176,7 @@ function EmailChange({ current }: { current: string }) {
         <EmailCodeStep
           key={step.sentAt}
           email={step.email}
+          oldEmail={step.oldEmail}
           sentAt={step.sentAt}
           onConfirm={confirm}
           onResend={resend}

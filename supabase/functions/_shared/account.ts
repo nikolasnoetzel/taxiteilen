@@ -155,31 +155,83 @@ export const LIVE_RIDE_STATUSES = ["open", "initiator_needed", "locked"] as cons
 export const LIVE_MEMBERSHIP_STATUSES = ["pending_payment", "active"] as const;
 /** Payment states whose money still waits for the payout (same as HELD_STATUSES in money.ts). */
 export const PAYOUT_HELD_STATUSES = ["paid", "retained", "transfer_failed"] as const;
+/** Problems can be reported until this many hours after departure (= PAYOUT_DELAY_HOURS in policy.ts, P8). */
+export const REPORT_WINDOW_HOURS = 48;
 
-export type DeletionBlocker = "upcoming_ride" | "open_membership" | "unsettled_payout" | "open_dispute";
+export type DeletionBlocker =
+  | "upcoming_ride"
+  | "open_membership"
+  | "takeover_pending"
+  | "unsettled_payout"
+  | "refund_pending"
+  | "open_dispute";
 
 export interface DeletionInput {
   /** All memberships of the user (any role, any status) with their ride. */
-  memberships: Array<{ status: string; ride: { status: string; departure_at: string } | null }>;
+  memberships: Array<{
+    status: string;
+    ride: { status: string; departure_at: string; payout_due_at?: string | null } | null;
+  }>;
   /** Rides the user is the initiator of (ride_groups.initiator_id). */
   initiatedRides: Array<{ status: string; departure_at: string }>;
   /** Payments in rides the user initiated, with the ride's status. */
   payoutPayments: Array<{ status: string; ride_status: string }>;
-  /** Open disputes the user raised or that concern one of their rides. */
+  /** The user's own payments (as payer) with their seat and the ride's status. */
+  ownPayments: Array<{
+    status: string;
+    membership_status: string | null;
+    membership_role: string | null;
+    ride_status: string;
+  }>;
+  /** Open disputes the user raised or that concern a ride they are still part of (disputeRideIds). */
   openDisputes: number;
 }
 
 const isLiveRide = (status: string) => (LIVE_RIDE_STATUSES as readonly string[]).includes(status);
 const isLiveSeat = (status: string) => (LIVE_MEMBERSHIP_STATUSES as readonly string[]).includes(status);
+const isHeld = (status: string) => (PAYOUT_HELD_STATUSES as readonly string[]).includes(status);
+
+/** Until when problems with this ride can be reported (payout_due_at, else departure + 48 h). */
+function reportDeadline(ride: { departure_at: string; payout_due_at?: string | null }): number {
+  const due = ride.payout_due_at ? Date.parse(ride.payout_due_at) : NaN;
+  return Number.isFinite(due) ? due : Date.parse(ride.departure_at) + REPORT_WINDOW_HOURS * 3_600_000;
+}
+
+/**
+ * Whether held money of the user's own payment goes back to them (a refund is
+ * still due), by the same rule as payoutBlocker in money.ts: a dissolved ride,
+ * a takeover initiator's own payment, or a seat that no longer counts
+ * (cancelled for free, expired, unpaid). Seats that end in a payout (active,
+ * no_show, a late cancellation that was retained) owe the user nothing.
+ */
+export function refundStillDue(p: DeletionInput["ownPayments"][number]): boolean {
+  if (!isHeld(p.status)) return false;
+  if (p.ride_status === "cancelled") return true;
+  if (p.membership_role === "initiator") return true;
+  switch (p.membership_status) {
+    case "active":
+    case "no_show":
+      return false;
+    case "cancelled_late":
+      return p.status === "paid";
+    default:
+      return true;
+  }
+}
 
 /**
  * Why the account cannot be deleted right now (empty: it can).
  *  - upcoming_ride: a seat in, or an own ride that has not departed and is
  *    not cancelled
- *  - open_membership: a seat in a ride that has departed but is not settled
- *    yet (problems can be reported until 48 h after departure)
+ *  - open_membership: a seat in a ride that has departed less than 48 h ago
+ *    (problems can still be reported, P8). After that the seat no longer
+ *    blocks, even while the initiator's payout is stuck: the rider has
+ *    nothing left to do in that ride.
+ *  - takeover_pending: the user cancelled an own ride and it waits for a
+ *    takeover (initiator_needed); it is taken over or dissolved soon
  *  - unsettled_payout: an own ride that has departed but is not paid out
  *    yet, or held money that still waits for the payout
+ *  - refund_pending: a refund of the user's own payment is still due
  *  - open_dispute: a reported problem that is not decided yet
  */
 export function deletionBlockers(input: DeletionInput, now: Date = new Date()): DeletionBlocker[] {
@@ -189,20 +241,61 @@ export function deletionBlockers(input: DeletionInput, now: Date = new Date()): 
 
   for (const m of input.memberships) {
     if (!isLiveSeat(m.status) || !m.ride || !isLiveRide(m.ride.status)) continue;
-    blockers.add(departed(m.ride.departure_at) ? "open_membership" : "upcoming_ride");
+    if (!departed(m.ride.departure_at)) blockers.add("upcoming_ride");
+    else if (t < reportDeadline(m.ride)) blockers.add("open_membership");
   }
   for (const r of input.initiatedRides) {
+    // cancel-ride keeps initiator_id on the person who cancelled (own seat
+    // cancelled_free): nothing to cancel and nothing paid out to them
+    if (r.status === "initiator_needed") {
+      blockers.add("takeover_pending");
+      continue;
+    }
     if (!isLiveRide(r.status)) continue;
     blockers.add(departed(r.departure_at) ? "unsettled_payout" : "upcoming_ride");
   }
   for (const p of input.payoutPayments) {
-    if (p.ride_status === "cancelled") continue; // goes back to the riders, not to the user
-    if ((PAYOUT_HELD_STATUSES as readonly string[]).includes(p.status)) blockers.add("unsettled_payout");
+    // cancelled: goes back to the riders; initiator_needed: goes to whoever takes over
+    if (p.ride_status === "cancelled" || p.ride_status === "initiator_needed") continue;
+    if (isHeld(p.status)) blockers.add("unsettled_payout");
   }
+  if (input.ownPayments.some(refundStillDue)) blockers.add("refund_pending");
   if (input.openDisputes > 0) blockers.add("open_dispute");
 
-  const order: DeletionBlocker[] = ["upcoming_ride", "open_membership", "unsettled_payout", "open_dispute"];
+  const order: DeletionBlocker[] = [
+    "upcoming_ride",
+    "open_membership",
+    "takeover_pending",
+    "unsettled_payout",
+    "refund_pending",
+    "open_dispute",
+  ];
   return order.filter((b) => blockers.has(b));
+}
+
+/**
+ * Rides whose open disputes keep the user from deleting the account: rides
+ * they currently offer (not one they cancelled and left), and rides where
+ * their own seat or money is still at stake (a seat that is active, unpaid
+ * or marked no-show, or a late cancellation whose payment is still held).
+ * A former member whose seat ended is no party to a dispute between others.
+ * Disputes the user raised count anyway (looked up by raised_by).
+ */
+export function disputeRideIds(input: {
+  initiatedRides: Array<{ id: string; status: string }>;
+  memberships: Array<{ ride_group_id: string; status: string }>;
+  ownPayments: Array<{ ride_group_id: string; status: string }>;
+}): string[] {
+  const ids = new Set<string>();
+  for (const r of input.initiatedRides) {
+    if (["open", "locked", "completed"].includes(r.status)) ids.add(r.id);
+  }
+  const heldIn = new Set(input.ownPayments.filter((p) => isHeld(p.status)).map((p) => p.ride_group_id));
+  for (const m of input.memberships) {
+    if (["active", "pending_payment", "no_show"].includes(m.status)) ids.add(m.ride_group_id);
+    else if (m.status === "cancelled_late" && heldIn.has(m.ride_group_id)) ids.add(m.ride_group_id);
+  }
+  return [...ids].sort();
 }
 
 /** German reason per blocker (informal "du", shown as is). */
@@ -210,9 +303,13 @@ export const DELETION_BLOCKER_MESSAGES: Record<DeletionBlocker, string> = {
   upcoming_ride:
     "Du hast noch eine anstehende Fahrt. Storniere sie oder warte, bis sie vorbei ist, dann kannst du dein Konto löschen.",
   open_membership:
-    "Eine deiner Fahrten ist noch nicht abgeschlossen. Das passiert automatisch etwa 48 Stunden nach der Abfahrt.",
+    "Eine deiner Fahrten ist gerade erst vorbei. Bis 48 Stunden nach der Abfahrt kann dazu noch ein Problem gemeldet werden, danach kannst du dein Konto löschen.",
+  takeover_pending:
+    "Wir suchen noch jemanden, der deine abgesagte Fahrt übernimmt. Danach kannst du dein Konto löschen.",
   unsettled_payout:
     "Für eine deiner angebotenen Fahrten steht die Auszahlung noch aus. Sobald sie überwiesen ist, kannst du dein Konto löschen.",
+  refund_pending:
+    "Eine Erstattung an dich ist noch nicht abgeschlossen. Danach kannst du dein Konto löschen.",
   open_dispute:
     "Zu einer deiner Fahrten ist noch ein gemeldetes Problem offen. Wir melden uns, sobald es geklärt ist.",
 };
@@ -232,12 +329,57 @@ export function deletedAccountEmail(userId: string): string {
   return `geloescht-${userId.toLowerCase()}@taxi-teilen.de`;
 }
 
+/**
+ * Auth user_metadata written at registration (auth-signup). Only what the
+ * profile trigger needs; the phone number is NOT part of it: user_metadata
+ * travels in every access token and is not touched when the number is changed
+ * or removed in Mein Konto, so the number goes straight to the profile
+ * (refresh_pending_signup_profile) instead.
+ */
+export function signupUserMetadata(reg: { fullName: string; termsAcceptedAt: string }): {
+  full_name: string;
+  terms_accepted_at: string;
+} {
+  return { full_name: reg.fullName, terms_accepted_at: reg.termsAcceptedAt };
+}
+
+/**
+ * user_metadata keys cleared when an account is deleted (null removes a key
+ * in GoTrue). Covers what auth-signup wrote (also the phone of older
+ * registrations) and the address copy GoTrue keeps there (email,
+ * email_verified, phone_verified). "sub" (the user id) stays.
+ */
+export const DELETED_USER_METADATA: Readonly<Record<string, null>> = Object.freeze({
+  full_name: null,
+  name: null,
+  phone: null,
+  terms_accepted_at: null,
+  email: null,
+  email_verified: null,
+  phone_verified: null,
+});
+
 // ---------------------------------------------------------------------------
 // E-mail change codes
 // ---------------------------------------------------------------------------
 
-/** Digits of the code mailed to the new address. */
+/** Digits of each code (one to the new address, one to the current one). */
 export const EMAIL_CHANGE_CODE_LENGTH = 8;
+
+/**
+ * Which inbox a code of an e-mail change went to: "new" (the address that is
+ * to become the login) or "old" (the current login address, proof that the
+ * change is wanted by whoever owns the account's inbox).
+ */
+export type EmailChangeInbox = "old" | "new";
+
+/**
+ * What is signed (HMAC) to store a code. The inbox is part of it, so the code
+ * from one mail never passes as the code from the other.
+ */
+export function emailChangeCodeMessage(userId: string, inbox: EmailChangeInbox, code: string): string {
+  return `email-change:${inbox}:${userId}:${code}`;
+}
 /** How long a code is valid. */
 export const EMAIL_CHANGE_CODE_TTL_MINUTES = 30;
 /** Wrong tries until the code is void and a new one must be requested. */

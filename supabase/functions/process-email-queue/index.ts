@@ -1,5 +1,7 @@
 // Drains the pgmq e-mail queues and delivers via Resend (_shared/mailer.ts).
 // Invoked every minute by pg_cron through invoke_edge_function (x-cron-secret).
+// email_send_log gets payload.log_recipient instead of the address when the
+// sender set one (enqueueEmail's logAs, e.g. the account deletion notice).
 import { createClient } from 'npm:@supabase/supabase-js@2.57.2'
 import { cfg, loadConfig } from '../_shared/config.ts'
 import { EmailSendError, sendEmail } from '../_shared/mailer.ts'
@@ -99,7 +101,7 @@ Deno.serve(async (req) => {
           await supabase.from('email_send_log').insert({
             message_id: payload.message_id,
             template_name: payload.label || queue,
-            recipient_email: payload.to,
+            recipient_email: payload.log_recipient || payload.to,
             status: 'dlq',
             error_message: `TTL exceeded (${ttlMinutes[queue]} minutes)`,
           })
@@ -121,7 +123,7 @@ Deno.serve(async (req) => {
         await supabase.from('email_send_log').insert({
           message_id: payload.message_id,
           template_name: payload.label || queue,
-          recipient_email: payload.to,
+          recipient_email: payload.log_recipient || payload.to,
           status: 'dlq',
           error_message: `Max retries (${MAX_RETRIES}) exceeded`,
         })
@@ -177,7 +179,7 @@ Deno.serve(async (req) => {
         await supabase.from('email_send_log').insert({
           message_id: payload.message_id,
           template_name: payload.label || queue,
-          recipient_email: payload.to,
+          recipient_email: payload.log_recipient || payload.to,
           status: 'sent',
         })
 
@@ -203,7 +205,7 @@ Deno.serve(async (req) => {
         await supabase.from('email_send_log').insert({
           message_id: payload.message_id,
           template_name: payload.label || queue,
-          recipient_email: payload.to,
+          recipient_email: payload.log_recipient || payload.to,
           status: 'failed',
           error_message: errorMsg.slice(0, 1000),
         })

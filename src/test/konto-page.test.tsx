@@ -1,10 +1,10 @@
 // The /konto page (src/pages/Konto.tsx) with the Supabase client, the edge
 // function wrappers and the ride hooks mocked: what it shows, what it sends.
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { MyAccountRow } from "@/integrations/supabase/types";
+import type { MyAccountRow, MyPaymentRow } from "@/integrations/supabase/types";
 
 const ACCOUNT: MyAccountRow = {
   user_id: "user-1",
@@ -24,18 +24,43 @@ const db = vi.hoisted(() => ({
   account: null as unknown,
   updates: [] as Array<Record<string, unknown>>,
   updateError: null as null | { code: string; message: string },
+  payments: [] as unknown[],
+  paymentRanges: [] as Array<[number, number]>,
 }));
+
+const REFUNDED: MyPaymentRow = {
+  id: "p1",
+  amount_cents: 2550,
+  status: "refunded",
+  paid_at: "2026-12-02T10:00:00Z",
+  refunded_at: "2026-12-03T10:00:00Z",
+  created_at: "2026-12-02T09:59:00Z",
+  memberships: { status: "cancelled_free" },
+  ride_groups: { id: "g1", route_id: "r1", direction: "from_hub", departure_at: "2026-12-20T10:00:00Z" },
+};
 const supabaseMock = vi.hoisted(() => ({
   rpc: vi.fn(async (fn: string) => (fn === "get_my_account" ? { data: [db.account], error: null } : { data: [], error: null })),
-  from: vi.fn(() => ({
-    update: (patch: Record<string, unknown>) => ({
-      eq: async () => {
-        if (db.updateError) return { error: db.updateError };
-        db.updates.push(patch);
-        return { error: null };
-      },
-    }),
-  })),
+  from: vi.fn((table: string) => {
+    if (table === "payments") {
+      // select → eq → not → order… → range (usePaymentHistory)
+      const chain: Record<string, unknown> = {};
+      for (const name of ["select", "eq", "not", "order"]) chain[name] = () => chain;
+      chain.range = async (from: number, to: number) => {
+        db.paymentRanges.push([from, to]);
+        return { data: db.payments.slice(from, to + 1), error: null };
+      };
+      return chain;
+    }
+    return {
+      update: (patch: Record<string, unknown>) => ({
+        eq: async () => {
+          if (db.updateError) return { error: db.updateError };
+          db.updates.push(patch);
+          return { error: null };
+        },
+      }),
+    };
+  }),
   auth: {
     refreshSession: vi.fn(async () => ({ data: {}, error: null })),
     signOut: vi.fn(async () => ({ error: null })),
@@ -72,24 +97,8 @@ vi.mock("@/contexts/AuthContext", () => ({
   }),
 }));
 vi.mock("@/hooks/use-rides", () => ({
-  useMyRides: () => ({
-    isLoading: false,
-    isError: false,
-    data: [
-      {
-        membership: { id: "m1", status: "cancelled_free", role: "rider" },
-        group: { id: "g1", route_id: "r1", direction: "from_hub", departure_at: "2026-12-20T10:00:00Z", status: "open" },
-        payment: {
-          id: "p1",
-          amount_cents: 2550,
-          status: "refunded",
-          paid_at: "2026-12-02T10:00:00Z",
-          refunded_at: "2026-12-03T10:00:00Z",
-          created_at: "2026-12-02T09:59:00Z",
-        },
-      },
-    ],
-  }),
+  // Bezahlen reads payments itself (usePaymentHistory); nothing on the page needs the rides list
+  useMyRides: () => ({ isLoading: false, isError: false, data: [] }),
 }));
 vi.mock("@/hooks/use-routes", () => ({
   useRoutes: () => ({
@@ -140,6 +149,8 @@ beforeEach(() => {
   db.account = { ...ACCOUNT };
   db.updates = [];
   db.updateError = null;
+  db.payments = [REFUNDED];
+  db.paymentRanges = [];
   vi.clearAllMocks();
 });
 afterEach(() => vi.useRealTimers());
@@ -156,6 +167,9 @@ describe("/konto", () => {
     expect(screen.queryByRole("heading", { level: 2, name: "Auszahlungen" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Vor- und Nachname")).toHaveValue("Anna Schmidt");
     expect(screen.getByText("Anna S.")).toBeInTheDocument();
+    // Describes what the app shows, no promise about what others can never read
+    expect(screen.getByText(/So zeigen wir dich den anderen in einer Fahrt/)).toBeInTheDocument();
+    expect(screen.queryByText(/sehen die anderen nur/)).not.toBeInTheDocument();
     expect(screen.getByLabelText(/Handynummer/)).toHaveValue("0171 1234567");
     expect(screen.getByText(/ab 24 Stunden vor der Abfahrt bis 6\s+Stunden danach/)).toBeInTheDocument();
   });
@@ -171,11 +185,28 @@ describe("/konto", () => {
   it("lists the own payments with status and refund date", async () => {
     renderKonto();
     await ready();
-    const link = screen.getByRole("link", { name: /Hamburg Flughafen → Kiel/ });
+    const link = await screen.findByRole("link", { name: /Hamburg Flughafen → Kiel/ });
     expect(link).toHaveAttribute("href", "/fahrt/g1");
     expect(within(link).getByText("Erstattet")).toBeInTheDocument();
     expect(within(link).getByText("Erstattet am 03.12.2026")).toBeInTheDocument();
     expect(within(link).getByText(/25,50/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mehr laden" })).not.toBeInTheDocument();
+  });
+
+  it("loads older payments page by page", async () => {
+    db.payments = Array.from({ length: 21 }, (_, i) => ({
+      ...REFUNDED,
+      id: `p${i}`,
+      ride_groups: { ...REFUNDED.ride_groups!, id: `g${i}` },
+    }));
+    renderKonto();
+    await ready();
+    await screen.findAllByRole("link", { name: /Hamburg Flughafen → Kiel/ });
+    expect(screen.getAllByRole("link", { name: /Hamburg Flughafen → Kiel/ })).toHaveLength(20);
+    fireEvent.click(screen.getByRole("button", { name: "Mehr laden" }));
+    await waitFor(() => expect(screen.getAllByRole("link", { name: /Hamburg Flughafen → Kiel/ })).toHaveLength(21));
+    expect(db.paymentRanges).toEqual([[0, 19], [20, 39]]);
+    expect(screen.queryByRole("button", { name: "Mehr laden" })).not.toBeInTheDocument();
   });
 
   it("saves a phone number in E.164 and refuses one that is not a number", async () => {
@@ -192,6 +223,18 @@ describe("/konto", () => {
     fireEvent.click(screen.getByRole("button", { name: "Nummer speichern" }));
     await settle();
     expect(db.updates).toEqual([{ phone: "+491609876543" }]);
+  });
+
+  it("keeps an unsaved name while the phone number is saved", async () => {
+    renderKonto();
+    await ready();
+    fireEvent.change(screen.getByLabelText("Vor- und Nachname"), { target: { value: "Anna Neumann" } });
+    fireEvent.change(screen.getByLabelText(/Handynummer/), { target: { value: "0160 9876543" } });
+    fireEvent.click(screen.getByRole("button", { name: "Nummer speichern" }));
+    await settle();
+    expect(db.updates).toEqual([{ phone: "+491609876543" }]);
+    expect(screen.getByLabelText("Vor- und Nachname")).toHaveValue("Anna Neumann");
+    expect(screen.getByRole("button", { name: "Name speichern" })).toBeEnabled();
   });
 
   it("removes the number", async () => {
@@ -223,9 +266,13 @@ describe("/konto", () => {
     expect(screen.getByText(/bekommst du immer/)).toBeInTheDocument();
   });
 
-  it("changes the e-mail address with the 8-digit code sent to the new address", async () => {
-    apiMock.startEmailChange.mockResolvedValue({ ok: true, email: "neu@example.de", expires_in_seconds: 1800 });
-    apiMock.confirmEmailChange.mockResolvedValue({ ok: true, email: "neu@example.de" });
+  async function startChange() {
+    apiMock.startEmailChange.mockResolvedValue({
+      ok: true,
+      email: "neu@example.de",
+      old_email: "anna@example.de",
+      expires_in_seconds: 1800,
+    });
     renderKonto();
     await ready();
     fireEvent.click(screen.getByRole("button", { name: "E-Mail-Adresse ändern" }));
@@ -234,35 +281,46 @@ describe("/konto", () => {
     fireEvent.click(screen.getByRole("button", { name: "Code senden" }));
     await settle();
     expect(apiMock.startEmailChange).toHaveBeenCalledWith("neu@example.de", "geheim123");
-    expect(screen.getByText(/8-stelligen Code an/)).toHaveTextContent("neu@example.de");
+  }
 
-    const code = screen.getByLabelText("Code aus der E-Mail");
-    expect(code).toHaveAttribute("autocomplete", "one-time-code");
-    fireEvent.paste(code, { clipboardData: { getData: () => "Dein Code: 1234 5678" } });
+  it("changes the e-mail address only with the codes sent to the new and to the current address", async () => {
+    apiMock.confirmEmailChange.mockResolvedValue({ ok: true, email: "neu@example.de" });
+    await startChange();
+    const hint = screen.getByText(/8-stelligen Code an deine neue Adresse/);
+    expect(hint).toHaveTextContent("neu@example.de");
+    expect(hint).toHaveTextContent("anna@example.de");
+
+    const codeNew = screen.getByLabelText("Code an die neue Adresse");
+    const codeOld = screen.getByLabelText("Code an deine bisherige Adresse");
+    expect(codeNew).toHaveAttribute("autocomplete", "one-time-code");
+    expect(codeOld).toHaveAttribute("autocomplete", "one-time-code");
+    // One code alone is not enough: nothing is sent yet
+    fireEvent.paste(codeNew, { clipboardData: { getData: () => "Dein Code: 1234 5678" } });
     await settle();
-    expect(apiMock.confirmEmailChange).toHaveBeenCalledWith("12345678");
+    expect(apiMock.confirmEmailChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Codes bestätigen" })).toBeDisabled();
+
+    fireEvent.paste(codeOld, { clipboardData: { getData: () => "87654321" } });
+    await settle();
+    expect(apiMock.confirmEmailChange).toHaveBeenCalledWith("12345678", "87654321");
     expect(supabaseMock.auth.refreshSession).toHaveBeenCalled();
-    expect(screen.queryByLabelText("Code aus der E-Mail")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Code an die neue Adresse")).not.toBeInTheDocument();
   });
 
   it("shows a wrong code inline and keeps the step open", async () => {
-    apiMock.startEmailChange.mockResolvedValue({ ok: true, email: "neu@example.de", expires_in_seconds: 1800 });
-    apiMock.confirmEmailChange.mockRejectedValue(new Error("Der Code stimmt nicht. Bitte prüfe die 8 Ziffern aus der E-Mail."));
-    renderKonto();
-    await ready();
-    fireEvent.click(screen.getByRole("button", { name: "E-Mail-Adresse ändern" }));
-    fireEvent.change(screen.getByLabelText("Neue E-Mail-Adresse"), { target: { value: "neu@example.de" } });
-    fireEvent.change(screen.getByLabelText("Aktuelles Passwort"), { target: { value: "geheim123" } });
-    fireEvent.click(screen.getByRole("button", { name: "Code senden" }));
+    apiMock.confirmEmailChange.mockRejectedValue(new Error("Der Code für deine bisherige Adresse stimmt nicht."));
+    await startChange();
+    const codeNew = screen.getByLabelText("Code an die neue Adresse");
+    const codeOld = screen.getByLabelText("Code an deine bisherige Adresse");
+    fireEvent.change(codeNew, { target: { value: "12345678" } });
+    fireEvent.change(codeOld, { target: { value: "1234567" } });
+    expect(screen.getByRole("button", { name: "Codes bestätigen" })).toBeDisabled();
+    fireEvent.change(codeOld, { target: { value: "12345670" } });
+    fireEvent.click(screen.getByRole("button", { name: "Codes bestätigen" }));
     await settle();
-    const code = screen.getByLabelText("Code aus der E-Mail");
-    fireEvent.change(code, { target: { value: "1234567" } });
-    expect(screen.getByRole("button", { name: "Code bestätigen" })).toBeDisabled();
-    fireEvent.change(code, { target: { value: "12345678" } });
-    fireEvent.click(screen.getByRole("button", { name: "Code bestätigen" }));
-    await settle();
-    expect(screen.getByRole("alert")).toHaveTextContent("Der Code stimmt nicht");
-    expect(screen.getByLabelText("Code aus der E-Mail")).toBeInTheDocument();
+    expect(apiMock.confirmEmailChange).toHaveBeenCalledWith("12345678", "12345670");
+    expect(screen.getByRole("alert")).toHaveTextContent("bisherige Adresse stimmt nicht");
+    expect(screen.getByLabelText("Code an deine bisherige Adresse")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Abbrechen" }));
     await settle();
