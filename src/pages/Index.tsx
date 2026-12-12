@@ -23,6 +23,7 @@ import { seatPriceCents, riderCharge, formatEuro } from "@/lib/pricing";
 import type { RideDirection } from "@/integrations/supabase/types";
 import { cn } from "@/lib/utils";
 import { isAppHydrated, useAnimateOnMount } from "@/hooks/use-hydrated";
+import AllRoutesList from "@/pages/seo/AllRoutesList";
 
 // Entrance animations only for elements mounted after the first client render.
 // Prerendered HTML and the hydration render use initial={false}, so content is
@@ -444,6 +445,9 @@ const Index = () => {
           </motion.div>
         </div>
       </section>
+
+      {/* ---------------- All airports and routes (crawlable links, stage A2) ---------------- */}
+      <AllRoutesList />
 
       {/* ---------------- Final CTA ---------------- */}
       <section className="border-t border-border bg-card/50">

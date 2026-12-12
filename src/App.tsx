@@ -9,9 +9,7 @@ import { AppShell, createQueryClient } from "./AppShell";
 const App = () => {
   const [queryClient] = useState(createQueryClient);
   return (
-    // v7_startTransition: navigating to a lazily loaded app page keeps the
-    // current page on screen until the chunk is there (no blank flash).
-    <BrowserRouter future={{ v7_startTransition: true }}>
+    <BrowserRouter>
       <AppShell queryClient={queryClient} />
     </BrowserRouter>
   );

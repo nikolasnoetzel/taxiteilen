@@ -1,0 +1,488 @@
+/**
+ * The page catalog: one entry per prerendered page. Single source of truth
+ * for the prerender list (src/prerender/entries.ts), head tags, JSON-LD,
+ * sitemap.xml, llms.txt / llms-full.txt and the client-side head updates.
+ *
+ * Pages: "/", "/flughafen", 13 airport pages, 28 route pages,
+ * "/so-funktionierts", "/faq", "/ueber-uns",
+ * "/ratgeber/nachts-gelandet-kein-anschluss", "/bildnachweise" and the three
+ * legal pages. Indexability: src/content/gate.ts (airports, routes) and
+ * `status: "ready"` (global pages).
+ */
+import { SITE_NAME } from "@/config/site";
+import type { FaqItem } from "./types";
+import { AIRPORTS } from "./hubs";
+import { SNAP_AIRPORTS, SNAP_ROUTES, SNAPSHOT_DATE } from "./snapshot";
+import { airportPageData, routePageData, type AirportPageData, type RoutePageData } from "./page-data";
+import { fill, type TemplateContext } from "./template";
+import howItWorks from "./pages/so-funktionierts";
+import faqPage from "./pages/faq";
+import about from "./pages/ueber-uns";
+import nightGuide from "./pages/nachtguide";
+import homeFaq from "./pages/home-faq";
+import {
+  airportNode,
+  articleNode,
+  breadcrumbNode,
+  faqNode,
+  graph,
+  itemListNode,
+  organizationNode,
+  routeServiceNode,
+  serviceId,
+  webPageNode,
+  websiteNode,
+  airportId,
+  type Crumb,
+  type JsonLdNode,
+} from "@/seo/jsonld";
+import { airportMarkdown, globalMarkdown, routeMarkdown, routesIndexMarkdown } from "@/seo/markdown";
+
+export type PageKind =
+  | "home"
+  | "airports"
+  | "airport"
+  | "route"
+  | "how"
+  | "faq"
+  | "about"
+  | "guide"
+  | "credits"
+  | "legal";
+
+export interface PageEntry {
+  /** "/flughafen/muenchen/augsburg": lowercase, no trailing slash. */
+  path: string;
+  kind: PageKind;
+  /** Full <title>. */
+  title: string;
+  description: string;
+  h1: string;
+  /** false → noindex, not in sitemap.xml or llms files. */
+  indexable: boolean;
+  /** Why the page is not indexable (empty when indexable). */
+  gateFailures: string[];
+  /** "YYYY-MM-DD": sitemap <lastmod>, JSON-LD dateModified. Editorial date, never the build time. */
+  lastmod: string;
+  /** Breadcrumb trail, Start first, the page itself last. Empty for the home page. */
+  breadcrumbs: Crumb[];
+  ogType: "website" | "article";
+  /** Site-relative OG image path (stage B provides the files). */
+  ogImage: string;
+  ogImageAlt: string;
+  /** JSON-LD @graph for this page. */
+  jsonLd: () => JsonLdNode;
+  /** Markdown version (llms-full.txt). */
+  markdown: () => string;
+  /** One line for llms.txt (after the link). */
+  llmsSummary: string;
+  airportSlug?: string;
+  routeKey?: string;
+}
+
+/** Default OG image until stage B adds per-page images. */
+export const DEFAULT_OG_IMAGE = "/og/default.jpg";
+export const DEFAULT_OG_ALT = "TaxiTeilen: Taxi vom Flughafen teilen";
+
+/**
+ * The home page still renders its own FAQ (src/pages/Index.tsx). Set this to
+ * true in the same change that renders <HomeFaq/> there, so the FAQPage
+ * markup matches the visible FAQ.
+ */
+export const HOME_RENDERS_CONTENT_FAQ = false;
+
+/** Legal pages: titles and descriptions as in stage A1, Stand from the pages. */
+const LEGAL_PAGES = [
+  {
+    path: "/agb",
+    name: "AGB",
+    title: "AGB | TaxiTeilen",
+    description:
+      "Allgemeine Geschäftsbedingungen von TaxiTeilen: Buchung, Bezahlung, Stornierung und Auszahlung bei geteilten Taxifahrten.",
+    h1: "Allgemeine Geschäftsbedingungen",
+    lastmod: "2026-12-11",
+  },
+  {
+    path: "/datenschutz",
+    name: "Datenschutz",
+    title: "Datenschutzerklärung | TaxiTeilen",
+    description: "Welche Daten TaxiTeilen verarbeitet, wofür und wie lange, und welche Rechte du hast.",
+    h1: "Datenschutzerklärung",
+    lastmod: "2026-12-11",
+  },
+  {
+    path: "/impressum",
+    name: "Impressum",
+    title: "Impressum | TaxiTeilen",
+    description: "Anbieterkennzeichnung und Kontakt von TaxiTeilen.",
+    h1: "Impressum",
+    lastmod: "2026-12-11",
+  },
+] as const;
+
+export const START: Crumb = { name: "Start", path: "/" };
+export const AIRPORTS_CRUMB: Crumb = { name: "Flughäfen", path: "/flughafen" };
+
+const GLOBAL_CTX: TemplateContext = { where: "global page" };
+const g = (text: string, extra?: Partial<TemplateContext>) => fill(text, { ...GLOBAL_CTX, ...extra });
+
+export function filledFaq(items: FaqItem[], t: (s: string) => string): { q: string; a: string }[] {
+  return items.map((it) => ({ q: t(it.q), a: t(it.a) }));
+}
+
+function suffix(title: string): string {
+  return /\|\s*TaxiTeilen$/.test(title) || title.includes(SITE_NAME) ? title : `${title} | ${SITE_NAME}`;
+}
+
+function basePageGraph(e: Omit<PageEntry, "jsonLd" | "markdown">, extra: JsonLdNode[] = [], mainEntityId?: string): JsonLdNode {
+  const nodes: JsonLdNode[] = [
+    webPageNode({
+      path: e.path,
+      name: e.h1,
+      description: e.description,
+      dateModified: e.lastmod,
+      hasBreadcrumb: e.breadcrumbs.length > 0,
+      mainEntityId,
+    }),
+  ];
+  if (e.breadcrumbs.length > 0) nodes.push(breadcrumbNode(e.path, e.breadcrumbs));
+  nodes.push(...extra);
+  return graph(nodes);
+}
+
+// ---------------------------------------------------------------- routes
+
+export function routeTitleDefaults(d: RoutePageData) {
+  const r = d.snap;
+  return {
+    title: `Taxi Flughafen ${r.airport.titleName} ↔ ${r.city.name}: {p4_rider} pro Person | ${SITE_NAME}`,
+    description:
+      "{hub_name} ↔ {city_name}: {fixed_price} Festpreis fürs ganze Taxi, zu viert {p4_rider} pro Mitfahrer inkl. {fee_percent} Gebühr. {distance_km} km, etwa {duration_min} Minuten, in beide Richtungen.",
+    h1: `Taxi teilen: ${r.hub.name} ↔ ${r.city.name}`,
+  };
+}
+
+function routeEntry(d: RoutePageData): PageEntry {
+  const r = d.snap;
+  const defaults = routeTitleDefaults(d);
+  const seo = d.content?.seo;
+  const base = {
+    path: r.path,
+    kind: "route" as const,
+    title: suffix(d.t(seo?.title ?? defaults.title)),
+    description: d.t(seo?.description ?? defaults.description),
+    h1: d.t(seo?.h1 ?? defaults.h1),
+    indexable: d.gate.indexable,
+    gateFailures: d.gate.failures,
+    lastmod: d.lastmod,
+    breadcrumbs: [START, AIRPORTS_CRUMB, { name: r.airport.searchName, path: `/flughafen/${r.airport.slug}` }, { name: r.city.name, path: r.path }],
+    ogType: "website" as const,
+    ogImage: DEFAULT_OG_IMAGE,
+    ogImageAlt: `${r.hub.name} ↔ ${r.city.name}`,
+    llmsSummary: d.t("{fixed_price} Festpreis · {p4_rider} pro Person zu viert inkl. Gebühr · {distance_km} km · etwa {duration_min} Min."),
+    routeKey: r.key,
+    airportSlug: r.airport.slug,
+  };
+  return {
+    ...base,
+    jsonLd: () => {
+      const extra: JsonLdNode[] = [routeServiceNode(r), airportNode(r.hub.code, r.hub.name, `/flughafen/${r.airport.slug}`)];
+      if (d.content?.faq.length) extra.push(faqNode(r.path, filledFaq(d.content.faq, d.t)));
+      return basePageGraph(base, extra, serviceId(r.path));
+    },
+    markdown: () => routeMarkdown(d, base.h1),
+  };
+}
+
+// ---------------------------------------------------------------- airports
+
+export function airportTitleDefaults(d: AirportPageData) {
+  const a = d.snap.airport;
+  return {
+    title: `Taxi Flughafen ${a.titleName}: Preise und Taxi teilen | ${SITE_NAME}`,
+    description: d.snap.mainRoute
+      ? `Taxi teilen am ${a.searchName}: ${d.snap.routes.length === 1 ? "eine Strecke" : `${d.snap.routes.length} Strecken`}, zum Beispiel nach {city_name} für {fixed_price} fürs ganze Taxi, zu viert {p4_rider} pro Mitfahrer. Anteil vorab bezahlt.`
+      : `Taxi teilen am ${a.searchName}: Festpreis fürs ganze Taxi, Anteil vorab bezahlt.`,
+    h1: `Taxi teilen am ${a.searchName}`,
+  };
+}
+
+function airportEntry(d: AirportPageData): PageEntry {
+  const a = d.snap.airport;
+  const defaults = airportTitleDefaults(d);
+  const seo = d.content?.seo;
+  const base = {
+    path: d.snap.path,
+    kind: "airport" as const,
+    title: suffix(d.t(seo?.title ?? defaults.title)),
+    description: d.t(seo?.description ?? defaults.description),
+    h1: d.t(seo?.h1 ?? defaults.h1),
+    indexable: d.gate.indexable,
+    gateFailures: d.gate.failures,
+    lastmod: d.lastmod,
+    breadcrumbs: [START, AIRPORTS_CRUMB, { name: a.searchName, path: d.snap.path }],
+    ogType: "website" as const,
+    ogImage: DEFAULT_OG_IMAGE,
+    ogImageAlt: a.searchName,
+    llmsSummary: d.routes.map((rd) => `${rd.snap.city.name} ${rd.t("{fixed_price}")}`).join(", "),
+    airportSlug: a.slug,
+  };
+  return {
+    ...base,
+    jsonLd: () => {
+      const extra: JsonLdNode[] = [
+        airportNode(d.snap.code, d.snap.hub.name, d.snap.path),
+        itemListNode(
+          d.snap.path,
+          `Strecken ab ${d.snap.hub.name}`,
+          d.routes.map((rd) => ({ url: rd.snap.path, name: `${rd.snap.hub.name} ↔ ${rd.snap.city.name}`, id: serviceId(rd.snap.path) })),
+        ),
+        ...d.routes.map((rd) => routeServiceNode(rd.snap)),
+      ];
+      if (d.content?.faq.length) extra.push(faqNode(d.snap.path, filledFaq(d.content.faq, d.t)));
+      return basePageGraph(base, extra, airportId(d.snap.path));
+    },
+    markdown: () => airportMarkdown(d, base.h1),
+  };
+}
+
+// ---------------------------------------------------------------- global pages
+
+function globalEntry(opts: {
+  path: string;
+  kind: PageKind;
+  crumbName: string;
+  title: string;
+  description: string;
+  h1: string;
+  indexable: boolean;
+  gateFailures?: string[];
+  lastmod: string;
+  ogType?: "website" | "article";
+  faq?: { q: string; a: string }[];
+  extraNodes?: () => JsonLdNode[];
+  markdown: () => string;
+  llmsSummary: string;
+}): PageEntry {
+  const base = {
+    path: opts.path,
+    kind: opts.kind,
+    title: suffix(opts.title),
+    description: opts.description,
+    h1: opts.h1,
+    indexable: opts.indexable,
+    gateFailures: opts.gateFailures ?? (opts.indexable ? [] : ["status draft"]),
+    lastmod: opts.lastmod,
+    breadcrumbs: [START, { name: opts.crumbName, path: opts.path }],
+    ogType: opts.ogType ?? ("website" as const),
+    ogImage: DEFAULT_OG_IMAGE,
+    ogImageAlt: DEFAULT_OG_ALT,
+    llmsSummary: opts.llmsSummary,
+  };
+  return {
+    ...base,
+    jsonLd: () => {
+      const extra = opts.extraNodes ? opts.extraNodes() : [];
+      if (opts.faq?.length) extra.push(faqNode(opts.path, opts.faq));
+      return basePageGraph(base, extra);
+    },
+    markdown: opts.markdown,
+  };
+}
+
+export const NIGHT_GUIDE_PATH = "/ratgeber/nachts-gelandet-kein-anschluss";
+
+function buildCatalog(): PageEntry[] {
+  const airports = SNAP_AIRPORTS.map((a) => airportPageData(a.airport.slug)!);
+  const routeData = airports.flatMap((a) => a.routes);
+
+  const homeLastmod = [SNAPSHOT_DATE, homeFaq.updated].sort()[1];
+  const homeTitle = "Taxi vom Flughafen teilen, Taxikosten aufteilen | TaxiTeilen";
+  const homeDescription = g(
+    "Spät gelandet und keine Bahn mehr? Teil dir das Taxi vom Flughafen in die Stadt. Fester Streckenpreis, Anteil vorab bezahlt. {airports_count} Flughäfen, {routes_count} Strecken.",
+  );
+  const homeBase = {
+    path: "/",
+    kind: "home" as const,
+    title: homeTitle,
+    description: homeDescription,
+    h1: "TaxiTeilen",
+    indexable: true,
+    gateFailures: [],
+    lastmod: homeLastmod,
+    breadcrumbs: [],
+    ogType: "website" as const,
+    ogImage: DEFAULT_OG_IMAGE,
+    ogImageAlt: DEFAULT_OG_ALT,
+    llmsSummary: "Startseite",
+  };
+  const home: PageEntry = {
+    ...homeBase,
+    jsonLd: () => {
+      const nodes: JsonLdNode[] = [
+        organizationNode(),
+        websiteNode(),
+        webPageNode({ path: "/", name: SITE_NAME, description: homeDescription, dateModified: homeLastmod, hasBreadcrumb: false }),
+      ];
+      if (HOME_RENDERS_CONTENT_FAQ) nodes.push(faqNode("/", filledFaq(homeFaq.items, (s) => g(s))));
+      return graph(nodes);
+    },
+    markdown: () => routesIndexMarkdown("TaxiTeilen", airports),
+  };
+
+  const airportsIndex = globalEntry({
+    path: "/flughafen",
+    kind: "airports",
+    crumbName: "Flughäfen",
+    title: g("Flughafen-Taxi teilen: {airports_count} Flughäfen, {routes_count} Strecken | TaxiTeilen"),
+    description: g(
+      "Alle Flughäfen und Strecken von TaxiTeilen mit Festpreis fürs ganze Taxi und Preis pro Person bei zwei, drei oder vier Plätzen. Jede Strecke in beide Richtungen.",
+    ),
+    h1: "Alle Flughäfen und Strecken",
+    indexable: SNAP_ROUTES.length > 0,
+    gateFailures: SNAP_ROUTES.length > 0 ? [] : ["snapshot empty"],
+    lastmod: SNAPSHOT_DATE,
+    extraNodes: () => [
+      itemListNode(
+        "/flughafen",
+        "Flughäfen",
+        airports.map((a) => ({ url: a.snap.path, name: a.snap.hub.name, id: airportId(a.snap.path) })),
+      ),
+    ],
+    markdown: () => routesIndexMarkdown("Alle Flughäfen und Strecken", airports),
+    llmsSummary: "Alle Flughäfen und Strecken mit Festpreis und Preis pro Person",
+  });
+
+  const how = globalEntry({
+    path: "/so-funktionierts",
+    kind: "how",
+    crumbName: "So funktioniert's",
+    title: g(howItWorks.seo.title),
+    description: g(howItWorks.seo.description),
+    h1: g(howItWorks.seo.h1),
+    indexable: howItWorks.status === "ready",
+    lastmod: howItWorks.updated,
+    faq: howItWorks.faq ? filledFaq(howItWorks.faq, (s) => g(s)) : undefined,
+    markdown: () => globalMarkdown("how"),
+    llmsSummary: "Rollen, Preisformel, Stornierung und Auszahlung",
+  });
+
+  const faqEntry = globalEntry({
+    path: "/faq",
+    kind: "faq",
+    crumbName: "Häufige Fragen",
+    title: g(faqPage.seo.title),
+    description: g(faqPage.seo.description),
+    h1: g(faqPage.seo.h1),
+    indexable: faqPage.status === "ready",
+    lastmod: faqPage.updated,
+    faq: filledFaq(
+      faqPage.groups.flatMap((gr) => gr.items),
+      (s) => g(s),
+    ),
+    markdown: () => globalMarkdown("faq"),
+    llmsSummary: "Preis, Bezahlung, Stornierung, Absagen",
+  });
+
+  const aboutEntry = globalEntry({
+    path: "/ueber-uns",
+    kind: "about",
+    crumbName: "Über uns",
+    title: g(about.seo.title),
+    description: g(about.seo.description),
+    h1: g(about.seo.h1),
+    indexable: about.status === "ready",
+    lastmod: about.updated,
+    markdown: () => globalMarkdown("about"),
+    llmsSummary: "Betreiber, wie die Festpreise entstehen",
+  });
+
+  const guideTitle = g(nightGuide.seo.title);
+  const guideDescription = g(nightGuide.seo.description);
+  const guide = globalEntry({
+    path: NIGHT_GUIDE_PATH,
+    kind: "guide",
+    crumbName: "Nachts gelandet",
+    title: guideTitle,
+    description: guideDescription,
+    h1: g(nightGuide.seo.h1),
+    indexable: nightGuide.status === "ready",
+    lastmod: nightGuide.updated,
+    ogType: "article",
+    extraNodes: () => [
+      articleNode({
+        path: NIGHT_GUIDE_PATH,
+        headline: g(nightGuide.seo.h1),
+        description: guideDescription,
+        datePublished: nightGuide.datePublished,
+        dateModified: nightGuide.updated,
+      }),
+    ],
+    markdown: () => globalMarkdown("guide"),
+    llmsSummary: "Letzte und erste Bahn an allen Flughäfen, mit Stand und Quelle",
+  });
+
+  const credits = globalEntry({
+    path: "/bildnachweise",
+    kind: "credits",
+    crumbName: "Bildnachweise",
+    title: "Bildnachweise | TaxiTeilen",
+    description: "Urheber, Lizenzen und Quellen der Fotos auf TaxiTeilen.",
+    h1: "Bildnachweise",
+    indexable: false,
+    gateFailures: ["placeholder until stage B adds the photos"],
+    lastmod: "2026-12-12",
+    markdown: () => "# Bildnachweise\n",
+    llmsSummary: "Fotos, Urheber und Lizenzen",
+  });
+
+  const legal = LEGAL_PAGES.map((l) =>
+    globalEntry({
+      path: l.path,
+      kind: "legal",
+      crumbName: l.name,
+      title: l.title,
+      description: l.description,
+      h1: l.h1,
+      indexable: true,
+      lastmod: l.lastmod,
+      markdown: () => `# ${l.h1}\n\n${l.description}\n`,
+      llmsSummary: l.description,
+    }),
+  );
+
+  return [
+    home,
+    airportsIndex,
+    ...airports.map(airportEntry),
+    ...routeData.map(routeEntry),
+    how,
+    faqEntry,
+    aboutEntry,
+    guide,
+    credits,
+    ...legal,
+  ];
+}
+
+let cache: PageEntry[] | null = null;
+
+/** All catalog pages (cached; the data is static per build). */
+export function getCatalog(): PageEntry[] {
+  if (!cache) cache = buildCatalog();
+  return cache;
+}
+
+export function getCatalogEntry(path: string): PageEntry | undefined {
+  return getCatalog().find((e) => e.path === path);
+}
+
+/** Airport slugs and route file names, for writers and tests. */
+export function contentFileNames(): { airports: string[]; routes: string[] } {
+  return {
+    airports: Object.values(AIRPORTS).map((a) => `src/content/airports/${a.slug}.ts`),
+    routes: SNAP_ROUTES.map((r) => `src/content/routes/${r.airport.slug}--${r.city.slug}.ts`),
+  };
+}
+
+export { routePageData };

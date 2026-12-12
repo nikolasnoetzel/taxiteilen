@@ -1,4 +1,6 @@
 import { renderHeadTags } from "./head";
+import { getCatalog } from "@/content/catalog";
+import { renderPageHead } from "@/seo/head";
 
 /**
  * One prerendered HTML file.
@@ -49,48 +51,27 @@ function entry(
   };
 }
 
-/** Pages that exist since stage A1. */
-const BASE_ENTRIES: PrerenderEntry[] = [
-  entry("/", {
-    title: "Taxi vom Flughafen teilen, Taxikosten aufteilen | TaxiTeilen",
-    description:
-      "Spät gelandet und keine Bahn mehr? Teil dir das Taxi vom Flughafen in die Stadt. Fester Streckenpreis, Anteil vorab bezahlt.",
-    indexable: true,
-  }),
-  entry("/agb", {
-    title: "AGB | TaxiTeilen",
-    description:
-      "Allgemeine Geschäftsbedingungen von TaxiTeilen: Buchung, Bezahlung, Stornierung und Auszahlung bei geteilten Taxifahrten.",
-    indexable: true,
-  }),
-  entry("/datenschutz", {
-    title: "Datenschutzerklärung | TaxiTeilen",
-    description: "Welche Daten TaxiTeilen verarbeitet, wofür und wie lange, und welche Rechte du hast.",
-    indexable: true,
-  }),
-  entry("/impressum", {
-    title: "Impressum | TaxiTeilen",
-    description: "Anbieterkennzeichnung und Kontakt von TaxiTeilen.",
-    indexable: true,
-  }),
-  entry(
-    NOT_FOUND_PATH,
-    {
-      title: "Seite nicht gefunden | TaxiTeilen",
-      description: "Diese Seite gibt es nicht. Von der Startseite aus findest du alle Strecken.",
-      indexable: false,
-      canonical: false,
-    },
-    "404.html",
-  ),
-];
+/** The 404 page (not in the catalog). */
+const NOT_FOUND_ENTRY: PrerenderEntry = entry(
+  NOT_FOUND_PATH,
+  {
+    title: "Seite nicht gefunden | TaxiTeilen",
+    description: "Diese Seite gibt es nicht. Von der Startseite aus findest du alle Strecken.",
+    indexable: false,
+    canonical: false,
+  },
+  "404.html",
+);
 
 /**
- * All prerendered pages. Stage A2: append the catalog's entries here
- * (e.g. `...buildCatalog().map(toPrerenderEntry)`) and register their routes
- * in src/AppRoutes.tsx. Paths must be unique; the prerender script fails on
- * duplicates.
+ * All prerendered pages: every page of the catalog (src/content/catalog.ts:
+ * home, airports, routes, guides, legal pages) plus 404.html. To add a page,
+ * add it to the catalog and register its route in src/AppRoutes.tsx. Paths
+ * must be unique; the prerender script fails on duplicates.
  */
 export function getPrerenderEntries(): PrerenderEntry[] {
-  return [...BASE_ENTRIES];
+  const pages = getCatalog().map(
+    (p): PrerenderEntry => ({ path: p.path, outFile: pathToOutFile(p.path), head: renderPageHead(p), indexable: p.indexable }),
+  );
+  return [...pages, NOT_FOUND_ENTRY];
 }

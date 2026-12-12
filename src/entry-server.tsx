@@ -13,10 +13,20 @@ import { renderToPipeableStream } from "react-dom/server";
 import { StaticRouter } from "react-router-dom/server";
 import { AppShell, createQueryClient } from "./AppShell";
 import { getPrerenderEntries, type PrerenderEntry } from "./prerender/entries";
+import { getStaticFiles as getSeoStaticFiles } from "./seo/static-files";
 
 export { getPrerenderEntries, NOT_FOUND_PATH, pathToOutFile } from "./prerender/entries";
 export type { PrerenderEntry } from "./prerender/entries";
 export { SITE_URL } from "./config/site";
+
+/**
+ * Generated files for dist/ (sitemap.xml, robots.txt, llms.txt,
+ * llms-full.txt). scripts/prerender.mjs calls this after the pages; the
+ * catalog decides what is indexable, so the entries argument is not needed.
+ */
+export function getStaticFiles(_entries?: unknown): { file: string; content: string }[] {
+  return getSeoStaticFiles();
+}
 
 export interface RenderResult {
   /** Markup for inside <div id="root">. */
@@ -41,7 +51,7 @@ export function renderApp(url: string): Promise<string> {
     sink.on("error", reject);
 
     const { pipe, abort } = renderToPipeableStream(
-      <StaticRouter location={url} future={{ v7_startTransition: true }}>
+      <StaticRouter location={url}>
         <AppShell queryClient={queryClient} />
       </StaticRouter>,
       {
