@@ -27,6 +27,21 @@ Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
   speichern/ungültig/entfernen, Export, Lösch-Prüfung (ohne Bestätigung),
   Kundenportal.
 
+### Beleg-Abrechnung (gebaut, nicht gemergt, nicht live)
+
+- Stand gesichert auf Branch `claude/settlement-wip` (gleicher Inhalt wie
+  der lokale Review-Stand `9ceb41e`): Datenmodell, Geldfluss mit 10 %
+  Puffer, Belege hochladen und prüfen, Admin-Prüfung, Mitfahrer-Ansicht,
+  Policies P9 bis P14, Entwürfe für AGB/Datenschutz, 794 Tests grün.
+  Fünf Review-Winkel, 36 bestätigte Befunde behoben.
+- Bleibt per `settlement_config.receipt_model_enabled = false` aus, bis
+  Anwalt und Steuerberater zugestimmt haben.
+- Vor jedem Deploy: auf `claude/taxi-talen-rebuild-rfp67x` mergen
+  (rund 11 Konflikte, Anleitung in `docs/settlement.md` K.1 auf dem
+  Backup-Branch), etwa 20 neue Mail-Labels in transaktional und abschaltbar
+  einteilen, alle Checks neu laufen lassen, Functions am gemergten SHA
+  ausrollen.
+
 ### Offen aus „Mein Konto"
 
 - [N] Supabase → Auth → Providers → Email: „Secure password change"
