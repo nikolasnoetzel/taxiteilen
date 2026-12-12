@@ -42,10 +42,10 @@ const Datenschutz = () => {
             <section className="space-y-4">
               <h2 className="font-display text-xl font-bold text-foreground">2. Zwecke und Rechtsgrundlagen (Art. 6 DSGVO)</h2>
               <ul className="list-disc space-y-2 pl-6">
-                <li>Bereitstellung der Plattformfunktionen — Art. 6 Abs. 1 lit. b (Vertragserfüllung)</li>
-                <li>Zahlungsabwicklung über Stripe Connect — Art. 6 Abs. 1 lit. b</li>
-                <li>Betrugsvorbeugung und Plattformsicherheit — Art. 6 Abs. 1 lit. f (berechtigte Interessen)</li>
-                <li>Erfüllung gesetzlicher Pflichten — Art. 6 Abs. 1 lit. c</li>
+                <li>Bereitstellung der Plattformfunktionen: Art. 6 Abs. 1 lit. b (Vertragserfüllung)</li>
+                <li>Zahlungsabwicklung über Stripe Connect: Art. 6 Abs. 1 lit. b</li>
+                <li>Betrugsvorbeugung und Plattformsicherheit: Art. 6 Abs. 1 lit. f (berechtigte Interessen)</li>
+                <li>Erfüllung gesetzlicher Pflichten: Art. 6 Abs. 1 lit. c</li>
               </ul>
             </section>
 
@@ -62,7 +62,7 @@ const Datenschutz = () => {
                 <p><strong>Resend (Plus Five Five, Inc.)</strong> (Versand von E-Mails, z. B. Bestätigungen und Fahrt-Benachrichtigungen)<br />
                 Verarbeitet E-Mail-Adresse und Nachrichteninhalt. Auftragsverarbeitung nach Art. 28 DSGVO; Übermittlung in die USA auf Grundlage der EU-Standardvertragsklauseln.</p>
                 <p><strong>Flugdaten-Dienst</strong> (nur wenn du freiwillig eine Flugnummer hinterlegst)<br />
-                Wir übermitteln ausschließlich Flugnummer und Datum, um Verspätungen abzufragen — keine Namen oder Kontaktdaten.</p>
+                Wir übermitteln ausschließlich Flugnummer und Datum, um Verspätungen abzufragen, aber keine Namen oder Kontaktdaten.</p>
                 <p>Keine Datenweitergabe an Taxiunternehmen. TaxiTeilen ist kein Vertragspartner der Taxiunternehmen und übermittelt diesen keine personenbezogenen Nutzerdaten.</p>
                 <p>Keine Datenweitergabe zu Werbezwecken.</p>
               </div>

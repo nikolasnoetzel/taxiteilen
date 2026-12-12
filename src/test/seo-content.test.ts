@@ -81,13 +81,22 @@ describe("publish gate", () => {
 
   it("fails when an owner decision is pending (flag or central price list)", () => {
     expect(routeGate(freeRoute, routeContent(freeRoute.key, { ownerDecisionPending: true })).indexable).toBe(false);
-    for (const key of ["MUC:muenchen", "DRS:dresden", "BER:berlin", "BRE:bremen"]) {
+    // Every key on the central price list must exist and must block the page.
+    for (const key of PRICE_DECISION_PENDING) {
       const snap = getSnapRoute(key)!;
       expect(snap, key).toBeDefined();
       const g = routeGate(snap, routeContent(key));
       expect(g.indexable, key).toBe(false);
       expect(g.failures.join(" "), key).toMatch(/price decision pending/);
     }
+  });
+
+  it("has no price decision pending since the prices were aligned (12.12.2026)", () => {
+    // product_price_checks marks every former case "resolved: price aligned".
+    for (const key of ["MUC:muenchen", "DRS:dresden", "BER:berlin", "BRE:bremen", "DUS:duesseldorf"]) {
+      expect(PRICE_DECISION_PENDING.has(key), key).toBe(false);
+    }
+    expect(getSnapRoute("MUC:muenchen")!.fixedPriceCents).toBe(9600);
   });
 
   it("airport passes iff it has content and its main city route passes", () => {
@@ -156,9 +165,9 @@ describe("catalog", () => {
     for (const e of catalog.filter((x) => x.kind === "airport")) {
       expect(e.indexable, e.path).toBe(airportPageData(e.airportSlug!)!.gate.indexable);
     }
-    expect(getCatalogEntry("/flughafen/muenchen/muenchen")!.indexable).toBe(false);
-    expect(getCatalogEntry("/flughafen/muenchen")!.indexable).toBe(false);
-    expect(getCatalogEntry("/bildnachweise")!.indexable).toBe(false);
+    expect(getCatalogEntry("/flughafen/muenchen/muenchen")!.indexable).toBe(true);
+    expect(getCatalogEntry("/flughafen/muenchen")!.indexable).toBe(true);
+    expect(getCatalogEntry("/bildnachweise")!.indexable).toBe(true);
     for (const p of ["/", "/agb", "/datenschutz", "/impressum"]) expect(getCatalogEntry(p)!.indexable, p).toBe(true);
   });
 
@@ -256,6 +265,13 @@ describe("sitemap, robots, llms", () => {
       expect(full, e.path).not.toContain(`${SITE_URL}${e.path}\n`);
     }
     for (const e of catalog.filter((x) => x.indexable && x.path !== "/")) expect(short, e.path).toContain(`${SITE_URL}${e.path}`);
+    // Markdown links inside llms-full.txt point only at indexable pages too.
+    const indexablePaths = new Set(catalog.filter((x) => x.indexable).map((x) => x.path));
+    for (const m of full.matchAll(/\]\((https:\/\/[^)\s]+)\)/g)) {
+      if (!m[1].startsWith(SITE_URL)) continue;
+      const p = m[1].slice(SITE_URL.length).split("#")[0] || "/";
+      expect(indexablePaths.has(p), `llms-full.txt links ${m[1]}`).toBe(true);
+    }
     expect(short).not.toMatch(/bis zu 75/);
   });
 

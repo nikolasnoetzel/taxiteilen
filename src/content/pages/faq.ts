@@ -10,7 +10,9 @@ const faq: FaqPageContent = {
       "Was eine geteilte Taxifahrt kostet, wie du bezahlst, bis wann du stornieren kannst und was passiert, wenn der Initiator absagt.",
     h1: "Häufige Fragen",
   },
-  intro: ["Hier stehen die Regeln für Preis, Bezahlung und Stornierung. Fehlt dir eine Antwort, schreib uns über die Adresse im Impressum."],
+  intro: [
+    "Hier stehen die Regeln für Preis, Bezahlung und Stornierung, so wie sie bei jeder Fahrt gelten. Den Ablauf Schritt für Schritt findest du unter „So funktioniert's“.",
+  ],
   groups: [
     {
       heading: "TaxiTeilen",
@@ -39,6 +41,18 @@ const faq: FaqPageContent = {
           a: "Jede Strecke hat einen Festpreis. Geteilt durch die angebotenen Plätze ergibt das den Platzpreis, und als Mitfahrer zahlst du den Platzpreis plus {fee_percent} Servicegebühr. Beispiel {HAM:kiel.hub_name} nach Kiel mit vier Plätzen: {HAM:kiel.fixed_price} Festpreis, {HAM:kiel.p4_seat} Platzpreis, du zahlst {HAM:kiel.p4_rider}.",
         },
         {
+          q: "Woher kommt der Festpreis einer Strecke?",
+          a: "Wo die Stadt einen amtlichen Festpreis festlegt, übernehmen wir ihn. Sonst nehmen wir einen Richtwert des Flughafens oder der Stadt oder rechnen die Strecke nach dem amtlichen Taxitarif und runden ab. Die Grundlage steht mit Quelle auf der Seite jeder Strecke. Der Festpreis gilt zu jeder Uhrzeit, also auch nachts.",
+        },
+        {
+          q: "Was ist, wenn das Taxi am Ende mehr oder weniger kostet?",
+          a: "Den Fahrer zahlt der Initiator. Die Anteile der Mitfahrer richten sich immer nach dem Festpreis und ändern sich nicht. Damit es passt, nennt der Initiator dem Fahrer den Festpreis vor dem Einsteigen.",
+        },
+        {
+          q: "Wie viele Plätze hat eine Fahrt?",
+          a: "Zwei bis acht, je nachdem, was der Initiator anbietet. Reist er selbst zu zweit, belegt er zwei Plätze. Ab fünf Fahrgästen braucht ihr ein Großraumtaxi; das klärt der Initiator bei der Bestellung.",
+        },
+        {
           q: "Was passiert, wenn nicht alle Plätze voll werden?",
           a: "Dein Preis bleibt gleich. Er hängt an den Plätzen, die der Initiator anbietet, und steht fest, sobald die Fahrt angelegt ist. Einen freien Platz trägt der Initiator. Hat 24 Stunden vor der Abfahrt noch niemand gebucht, kann er die Fahrt kostenlos absagen oder offen lassen.",
         },
@@ -65,8 +79,12 @@ const faq: FaqPageContent = {
           a: "Bis 24 Stunden vor der Abfahrt kostenlos, du bekommst Anteil und Gebühr zurück. Danach behalten wir den Betrag ein: Dein Anteil geht an den Initiator, der mit dir geplant hat, die Gebühr bleibt bei uns.",
         },
         {
+          q: "Was passiert, wenn ich zur Abfahrt nicht komme?",
+          a: "Das gilt wie eine späte Stornierung: Dein Anteil geht an den Initiator, die Gebühr bleibt bei uns. Der Initiator kann das bis 48 Stunden nach der Abfahrt melden. Du bekommst dann eine E-Mail und kannst widersprechen, wenn es nicht stimmt.",
+        },
+        {
           q: "Was passiert, wenn der Initiator absagt?",
-          a: "Sagt er mindestens 24 Stunden vorher ab, kann ein Mitfahrer die Fahrt innerhalb von 12 Stunden übernehmen, spätestens bis 24 Stunden vor der Abfahrt. Übernimmt niemand, lösen wir die Fahrt auf und alle bekommen ihr Geld vollständig zurück. Sagt er weniger als 24 Stunden vorher ab, bekommen alle Mitfahrer ihr Geld vollständig zurück, und der Initiator erhält einen Strike. Nach drei Strikes sperren wir das Konto.",
+          a: "Sagt er mindestens 24 Stunden vorher ab, kann ein Mitfahrer die Fahrt innerhalb von 12 Stunden übernehmen, spätestens bis 24 Stunden vor der Abfahrt; dafür braucht er ein eingerichtetes Auszahlungskonto. Übernimmt niemand, lösen wir die Fahrt auf und alle bekommen ihr Geld vollständig zurück. Sagt er weniger als 24 Stunden vorher ab, bekommen alle Mitfahrer ihr Geld vollständig zurück, und der Initiator erhält einen Strike. Nach drei Strikes sperren wir das Konto.",
         },
       ],
     },

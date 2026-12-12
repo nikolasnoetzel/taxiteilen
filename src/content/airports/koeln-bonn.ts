@@ -25,7 +25,7 @@ const koelnBonn: AirportContent = {
   seo: {
     title: "Taxi Flughafen Köln/Bonn: Kosten, Tarif, S-Bahn nachts | TaxiTeilen",
     description:
-      "Taxi am Flughafen Köln/Bonn: Kölner Tarif {fact:tarif}, kein Nachtzuschlag. Bahn und Bus laut Flughafen rund um die Uhr. Taxi teilen nach Köln oder Bonn.",
+      "Taxi am Flughafen Köln/Bonn: {fact:tarif}, kein Nachtzuschlag. Bahn und Bus laut Flughafen rund um die Uhr. Taxi teilen nach Köln oder Bonn.",
     h1: "Taxi vom Flughafen Köln/Bonn: Kosten, S-Bahn nachts und Taxi teilen",
     primaryQueries: [
       "taxi flughafen köln bonn festpreis",

@@ -7,7 +7,7 @@ import type { PageEntry } from "@/content/catalog";
 import { fill, formatDate } from "@/content/template";
 import { SNAPSHOT_DATE } from "@/content/snapshot";
 
-const g = (s: string) => fill(s, { where: "llms.txt" }).replace(/ /g, " ");
+const g = (s: string) => fill(s, { where: "llms.txt" }).replace(/\u00a0/g, " ");
 
 function intro(): string[] {
   return [
@@ -29,7 +29,7 @@ function intro(): string[] {
   ];
 }
 
-const link = (e: PageEntry, label?: string) => `- [${label ?? e.h1}](${absoluteUrl(e.path)}): ${e.llmsSummary.replace(/ /g, " ")}`;
+const link = (e: PageEntry, label?: string) => `- [${label ?? e.h1}](${absoluteUrl(e.path)}): ${e.llmsSummary.replace(/\u00a0/g, " ")}`;
 
 export function renderLlmsTxt(entries: PageEntry[]): string {
   const idx = entries.filter((e) => e.indexable);
@@ -38,7 +38,7 @@ export function renderLlmsTxt(entries: PageEntry[]): string {
   const routes = idx.filter((e) => e.kind === "route");
   const rules = idx.filter((e) => ["how", "faq", "about"].includes(e.kind));
   const guides = idx.filter((e) => e.kind === "guide");
-  const legal = idx.filter((e) => e.kind === "legal");
+  const legal = idx.filter((e) => e.kind === "legal" || e.kind === "credits");
   if (airports.length) lines.push("## Flughäfen", "", ...airports.map((e) => link(e)), "");
   if (routes.length) {
     lines.push("## Strecken (Taxi-Festpreis gesamt · pro Person zu viert inkl. Gebühr · km · Minuten)", "", ...routes.map((e) => link(e)), "");
@@ -51,7 +51,7 @@ export function renderLlmsTxt(entries: PageEntry[]): string {
 
 export function renderLlmsFullTxt(entries: PageEntry[]): string {
   const parts = [intro().join("\n").trim()];
-  for (const e of entries.filter((x) => x.indexable && x.kind !== "legal")) {
+  for (const e of entries.filter((x) => x.indexable && x.kind !== "legal" && x.kind !== "credits")) {
     parts.push(e.markdown().trim());
   }
   return `${parts.join("\n\n---\n\n")}\n`;

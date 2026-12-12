@@ -42,7 +42,7 @@ const Impressum = () => {
             </h2>
             <p className="leading-relaxed text-muted-foreground">
               Telefon: <span className="rounded bg-primary/30 px-1 py-0.5 font-semibold">089 123456789</span><br />
-              E-Mail: <span className="rounded bg-primary/30 px-1 py-0.5 font-semibold">info@taxiteilen.de</span>
+              E-Mail: <span className="rounded bg-primary/30 px-1 py-0.5 font-semibold">info@taxi-teilen.de</span>
             </p>
           </section>
 

@@ -6,7 +6,7 @@ import { fill } from "@/content/template";
 
 /**
  * Home FAQ from src/content/pages/home-faq.ts (numbers from data, same text
- * the home FAQPage JSON-LD uses once HOME_RENDERS_CONTENT_FAQ is true).
+ * the home FAQPage JSON-LD uses, see HOME_RENDERS_CONTENT_FAQ).
  * Native <details>: the answers are in the prerendered HTML.
  */
 const ITEMS = filledFaq(homeFaq.items, (s) => fill(s, { where: "home FAQ" }));

@@ -2,9 +2,9 @@ import type { HomeFaqContent } from "../types";
 
 /**
  * FAQ on the home page. Numbers come from placeholders ({HAM:kiel.p4_rider} …),
- * never typed. Rendered by <HomeFaq/> (src/pages/seo/HomeFaq.tsx); the home
- * JSON-LD FAQPage uses the same items once Index.tsx renders <HomeFaq/>
- * (HOME_RENDERS_CONTENT_FAQ in src/content/catalog.ts).
+ * never typed. Rendered by HomeFaqSection (src/components/home); the home
+ * JSON-LD FAQPage uses the same items (HOME_RENDERS_CONTENT_FAQ in
+ * src/content/catalog.ts).
  */
 const homeFaq: HomeFaqContent = {
   updated: "2026-12-12",
@@ -17,6 +17,10 @@ const homeFaq: HomeFaqContent = {
     {
       q: "Was kostet mich die Fahrt?",
       a: "Jede Strecke hat einen Festpreis. Geteilt durch die angebotenen Plätze ergibt das den Platzpreis, und als Mitfahrer zahlst du den Platzpreis plus {fee_percent} Servicegebühr. Beispiel {HAM:kiel.hub_name} nach Kiel mit vier Plätzen: {HAM:kiel.fixed_price} Festpreis, {HAM:kiel.p4_seat} Platzpreis, du zahlst {HAM:kiel.p4_rider}.",
+    },
+    {
+      q: "Woher kommt der Festpreis?",
+      a: "Wo die Stadt einen amtlichen Festpreis festlegt, übernehmen wir ihn. Sonst nehmen wir einen Richtwert des Flughafens oder der Stadt oder rechnen die Strecke nach dem amtlichen Taxitarif und runden ab. Die Grundlage steht mit Quelle auf der Seite jeder Strecke, und der Preis gilt zu jeder Uhrzeit.",
     },
     {
       q: "Was passiert, wenn nicht alle Plätze voll werden?",

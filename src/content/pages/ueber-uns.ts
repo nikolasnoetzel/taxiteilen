@@ -28,7 +28,7 @@ const about: AboutContent = {
       id: "preise",
       heading: "Wie die Festpreise entstehen",
       paragraphs: [
-        "Für jede Strecke legen wir einen Festpreis für das ganze Taxi fest. Er orientiert sich an amtlichen Taxitarifen und an Festpreisen der Taxizentralen für vier Personen und eine einfache Fahrt. Jede Strecke gilt in beide Richtungen.",
+        "Für jede Strecke legen wir einen Festpreis für das ganze Taxi fest. Wo die Stadt einen amtlichen Festpreis vorgibt, übernehmen wir ihn; sonst nehmen wir einen Richtwert des Flughafens oder der Stadt oder rechnen nach dem amtlichen Taxitarif und runden ab. Die Grundlage steht mit Quelle auf jeder Streckenseite. Jede Strecke gilt in beide Richtungen und zu jeder Uhrzeit zum selben Preis.",
         "Wir verdienen nicht am Fahrpreis. Der Initiator bekommt die Anteile der Mitfahrer vollständig; wir behalten nur die Servicegebühr von {fee_percent}, die Mitfahrer zusätzlich zahlen.",
       ],
     },

@@ -43,7 +43,7 @@ const AGB = () => {
               <p>Der Initiator legt eine Fahrt an und ist verpflichtet:</p>
               <ul className="list-disc space-y-2 pl-6">
                 <li>vor Veröffentlichung der Fahrt ein Auszahlungskonto über Stripe einzurichten,</li>
-                <li>das Taxi rechtzeitig — spätestens 60 Minuten vor der geplanten Abfahrt — telefonisch zu bestellen,</li>
+                <li>das Taxi rechtzeitig (spätestens 60 Minuten vor der geplanten Abfahrt) telefonisch zu bestellen,</li>
                 <li>den Taxifahrer direkt zu bezahlen und</li>
                 <li>die Gruppe über Treffpunkt und Details zu informieren.</li>
               </ul>

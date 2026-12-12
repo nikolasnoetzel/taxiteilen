@@ -26,7 +26,7 @@ const dortmund: AirportContent = {
   seo: {
     title: "Taxi Dortmund Flughafen: Preise, Taxistand, letzter Bus | TaxiTeilen",
     description:
-      "Taxi vom Flughafen Dortmund zum Hauptbahnhof: laut Flughafen {fact:richtwert-hbf}, nachts etwa 10 % mehr. Letzter Bus {fact:bus490}. Taxi teilen mit TaxiTeilen.",
+      "Taxi vom Flughafen Dortmund zum Hauptbahnhof: laut Flughafen {fact:richtwert-hbf}, nachts etwa 10 % mehr. Letzter Bus um 22:30 Uhr. Taxi teilen mit TaxiTeilen.",
     h1: "Taxi vom Flughafen Dortmund: Preise, letzter Bus und Taxi teilen",
     primaryQueries: ["taxi dortmund flughafen preise", "taxi dortmund flughafen kosten", "mitfahrgelegenheit dortmund flughafen"],
   },

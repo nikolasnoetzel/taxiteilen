@@ -39,15 +39,24 @@ export interface RenderResult {
 export function renderApp(url: string): Promise<string> {
   const queryClient = createQueryClient();
   return new Promise((resolve, reject) => {
-    let html = "";
+    const chunks: Buffer[] = [];
     let failed: unknown = null;
     const sink = new Writable({
       write(chunk, _encoding, callback) {
-        html += chunk.toString();
+        // Keep raw bytes and decode once at the end, so a multibyte character
+        // split across two chunks is not broken.
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
         callback();
       },
     });
-    sink.on("finish", () => (failed ? reject(failed) : resolve(html)));
+    sink.on("finish", () => {
+      if (failed) return reject(failed);
+      // React 18's Node stream writer can flush the unused tail of its
+      // 2 KB view buffer as NUL bytes when a multibyte character ("ö", "→")
+      // does not fit at the end of the view. The real character follows in
+      // the next chunk, so the NULs are pure padding: drop them.
+      resolve(Buffer.concat(chunks).toString("utf8").split(String.fromCharCode(0)).join(""));
+    });
     sink.on("error", reject);
 
     const { pipe, abort } = renderToPipeableStream(

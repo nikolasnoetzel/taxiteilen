@@ -17,10 +17,19 @@ describe.skipIf(!hasEnv)("entry-server (SSR)", () => {
     }
   });
 
+  it("never leaves NUL bytes from React's stream buffer in the HTML", async () => {
+    const { renderApp } = await import("@/entry-server");
+    // These pages put a multibyte character ("ö", "→") at a 2 KB buffer edge.
+    for (const p of ["/flughafen/hamburg/kiel", "/flughafen/duesseldorf", "/flughafen/duesseldorf/duisburg"]) {
+      const html = await renderApp(p);
+      expect(html.includes(String.fromCharCode(0)), p).toBe(false);
+    }
+  });
+
   it("puts the home FAQ answers into the HTML", async () => {
     const { renderApp } = await import("@/entry-server");
     const html = await renderApp("/");
     expect(html).toContain("<details");
-    expect(html).toContain("Bis 24 Stunden vor Abfahrt kostenlos");
+    expect(html).toContain("Bis 24 Stunden vor der Abfahrt kostenlos");
   });
 });

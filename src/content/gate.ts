@@ -18,17 +18,15 @@ import type { SnapAirport, SnapRoute } from "./snapshot";
 
 /**
  * Routes whose fixed price is above an official or airport figure
- * (verified-facts.json → product_price_checks, flagged "yes", "owner decision"
- * or "borderline"). They stay noindex until the owner decides on the price,
- * whatever the content file says. Remove a key here once the price is settled.
+ * (verified-facts.json → product_price_checks). They stay noindex until the
+ * owner decides on the price, whatever the content file says. Add a key here
+ * ("HUB:citySlug") when a price is above the real fare again.
+ *
+ * Empty since 12.12.2026: the owner aligned all 28 prices with official or
+ * published fares (commit 6ae2af1, docs/routes.md); product_price_checks marks
+ * every former case "resolved: price aligned".
  */
-export const PRICE_DECISION_PENDING: ReadonlySet<string> = new Set([
-  "MUC:muenchen", // 110 € vs. Streckenfestpreis Flughafen ↔ Zone Hauptbahnhof 96 €
-  "DRS:dresden", // 50 € vs. Festpreis Flughafen → Hauptbahnhof 39 €
-  "BER:berlin", // 80 € vs. Richtwert ca. 58–63 € (berlin.de)
-  "BRE:bremen", // 25 € vs. rund 18 € (Flughafen)
-  "DUS:duesseldorf", // 40 € vs. Hbf ca. 34 €, Zentrum ca. 32 € (borderline)
-]);
+export const PRICE_DECISION_PENDING: ReadonlySet<string> = new Set<string>([]);
 
 export interface GateResult {
   indexable: boolean;

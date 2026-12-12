@@ -5,27 +5,27 @@ import type { RouteContent } from "../types";
  * (needs_recheck false, confidence high, Stand 12.12.2026). Copy follows
  * research/copy/flughafen-muenchen.md.
  *
- * Owner decision pending (gate.ts PRICE_DECISION_PENDING): our fixed price is
- * above the official 96 € to Zone Hauptbahnhof. The page states the official
- * figure in its fact box and stays noindex until the price is decided.
+ * Price: since 12.12.2026 TaxiTeilen uses the official Streckenfestpreis
+ * Flughafen ↔ Zone Hauptbahnhof (96 €, product_price_checks MUC:muenchen), so
+ * no owner decision is pending in content. The page stays noindex while
+ * gate.ts PRICE_DECISION_PENDING lists MUC:muenchen (remove it once the
+ * snapshot carries the new price).
  */
 const route: RouteContent = {
   kind: "route",
   routeKey: "MUC:muenchen",
   stand: "2026-12-12",
-  ownerDecisionPending: true,
-  ownerDecisionNote:
-    "TaxiTeilen 110 € vs. amtlicher Streckenfestpreis Flughafen ↔ Zone Hauptbahnhof 96 € (+15 %). Preis senken oder die Strecke als „jede Adresse in München“ definieren und so umsetzen.",
+  ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen München ↔ München: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen München ↔ Hauptbahnhof: {p4_rider} pro Person | TaxiTeilen",
     description:
-      "Flughafen München in die Stadt im geteilten Taxi: {fixed_price} fürs ganze Taxi, zu viert {p4_rider} pro Mitfahrer. Amtlicher Festpreis zum Hauptbahnhof {fact:festpreis-hbf}. Letzte S8 {fact:letzte-s8}.",
+      "Flughafen München zum Hauptbahnhof im geteilten Taxi: {fact:festpreis-hbf} amtlicher Festpreis, zu viert {p4_rider} pro Mitfahrer. Letzte S8 um {fact:letzte-s8}, erste um {fact:erste-s8}.",
     h1: "Taxi teilen: Flughafen München ↔ München",
     primaryQueries: ["taxi flughafen münchen innenstadt kosten"],
   },
   intro: [
     "TaxiTeilen rechnet die Taxifahrt vom Flughafen München nach München mit {fixed_price} Festpreis, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr.",
-    "Zur Zone Hauptbahnhof gilt laut Münchner Taxitarifordnung ein amtlicher Festpreis von {fact:festpreis-hbf}, zu jeder Uhrzeit. Nachts fährt die letzte S8 um {fact:letzte-s8}, die nächste erst um {fact:erste-s8}.",
+    "Das ist der amtliche Festpreis der Münchner Taxitarifordnung zwischen Flughafen und Zone Hauptbahnhof, der zu jeder Uhrzeit gilt. Nachts fährt die letzte S8 um {fact:letzte-s8}, die nächste erst um {fact:erste-s8}.",
   ],
   facts: [
     {
@@ -102,7 +102,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi nach München kostet",
     paragraphs: [
       "Zwischen Flughafen und Zone Hauptbahnhof gilt der amtliche Festpreis von {fact:festpreis-hbf}, zu jeder Uhrzeit und ohne Nachtzuschlag. Für andere Adressen in München läuft der Taxameter.",
-      "TaxiTeilen rechnet die Strecke derzeit mit {fixed_price} für das ganze Taxi. Das ist mehr als der amtliche Festpreis zur Zone Hauptbahnhof.",
+      "TaxiTeilen übernimmt diesen Festpreis: {fixed_price} für das ganze Taxi. Er gilt für die Fahrt zur Zone Hauptbahnhof; wollt ihr zu Adressen weiter draußen, läuft im Taxi der Taxameter, und ihr sprecht das vorher im Gruppenchat ab.",
     ],
     sourceIds: ["S6"],
   },
@@ -114,12 +114,13 @@ const route: RouteContent = {
     sourceIds: ["S7"],
   },
   localTips: [
-    "Laut Stadt München sind die Taxizentralen in der Regel rund um die Uhr besetzt. Der Initiator bestellt das Taxi am besten schon vor der Landung vor.",
+    "Laut Stadt München sind die Taxizentralen in der Regel rund um die Uhr besetzt. Der Initiator ruft an, sobald alle gelandet sind und ihr Gepäck habt.",
+    "Der Lufthansa Express Bus fährt ab Terminal 2 zuletzt um 22:25 Uhr zum Hauptbahnhof. Wer später landet, hat bis {fact:letzte-s8} die S8 und danach das Taxi.",
   ],
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen München in die Innenstadt?",
-      a: "Zur Zone Hauptbahnhof gilt laut Taxitarifordnung ein Festpreis von {fact:festpreis-hbf}, zu jeder Uhrzeit. Für andere Adressen läuft der Taxameter. TaxiTeilen rechnet die Strecke mit {fixed_price} für das ganze Taxi.",
+      a: "Zur Zone Hauptbahnhof gilt laut Taxitarifordnung ein Festpreis von {fact:festpreis-hbf}, zu jeder Uhrzeit. Für andere Adressen läuft der Taxameter. TaxiTeilen übernimmt den Festpreis; zu viert zahlt jeder Mitfahrer {p4_rider}.",
       sourceIds: ["S6"],
     },
     {

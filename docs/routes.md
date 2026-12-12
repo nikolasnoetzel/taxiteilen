@@ -8,7 +8,12 @@ Die Preise pro Strecke sind **von uns gesetzt** (Tabelle `routes`, Spalte
 Ändern: per neuer Migration (Vorlage:
 `supabase/migrations/20261212160000_route_prices_official.sql`) und diese Datei
 nachziehen. Bereits erstellte Fahrten behalten ihren eingefrorenen Sitzpreis.
-Danach den Seiten-Snapshot aktualisieren: `node scripts/snapshot.mjs`.
+Danach den Seiten-Snapshot aktualisieren: `node scripts/snapshot.mjs`, bauen
+(`npm run build`) und `npm run check:content` laufen lassen (prüft u. a., dass
+jeder Preis auf den SEO-Seiten aus Snapshot + `src/lib/pricing.ts` stammt).
+Liegt ein Preis wieder über einem amtlichen Wert, die Strecke in
+`PRICE_DECISION_PENDING` (`src/content/gate.ts`) eintragen: Die Seite bleibt
+dann noindex, bis entschieden ist.
 
 Stand: **12.12.2026**. Alle 28 Preise wurden an amtliche bzw. veröffentlichte
 Taxipreise angepasst (Entscheidung Inhaber); jede Strecke wurde von einem

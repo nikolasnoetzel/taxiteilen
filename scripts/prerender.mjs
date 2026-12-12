@@ -75,6 +75,7 @@ function validatePage(entry, file, headHtml, bodyHtml) {
   const noindex = /<meta name="robots" content="[^"]*noindex/.test(headHtml);
   if (entry.indexable && noindex) fail(`${where}: indexable entry carries robots noindex`);
   if (!entry.indexable && !noindex) fail(`${where}: non-indexable entry lacks robots noindex`);
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(headHtml + bodyHtml)) fail(`${where}: control character (e.g. NUL) in output`);
   const h1 = bodyHtml.match(/<h1[\s>]/g)?.length ?? 0;
   if (h1 !== 1) fail(`${where}: expected exactly one <h1>, found ${h1}`);
   if (/style="[^"]*opacity:\s*0(?![.\d])/.test(bodyHtml)) {

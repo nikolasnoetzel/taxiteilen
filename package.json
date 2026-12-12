@@ -11,6 +11,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "serve:dist": "node scripts/serve-dist.mjs",
+    "check:content": "node scripts/check-content.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },

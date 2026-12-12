@@ -39,6 +39,16 @@ const howItWorks: HowItWorksContent = {
       paragraphs: [
         "Beispiel {HAM:kiel.hub_name} nach Kiel: Für die Strecke rechnen wir mit {HAM:kiel.fixed_price} Festpreis. Die Tabelle zeigt, was jeder Mitfahrer bei zwei, drei oder vier Plätzen zahlt und was der Initiator trägt, wenn alle Plätze gebucht sind.",
         "Zu viert zahlst du als Mitfahrer {HAM:kiel.p4_share} des Festpreises. Bleibt ein Platz frei, trägt ihn der Initiator; dein Preis ändert sich nicht.",
+        "Eine Fahrt hat zwei bis acht Plätze. Reist du als Initiator zu zweit, belegst du gleich zwei davon selbst; ihr teilt euch dann den Anteil des Initiators.",
+      ],
+    },
+    {
+      id: "festpreis",
+      heading: "Woher der Festpreis kommt",
+      paragraphs: [
+        "Jede Strecke hat einen Festpreis für das ganze Taxi. Wo die Stadt einen amtlichen Festpreis festlegt, etwa vom Flughafen München zur Zone Hauptbahnhof, übernehmen wir ihn. Sonst nehmen wir einen Richtwert des Flughafens oder der Stadt oder rechnen die Strecke nach dem amtlichen Taxitarif und runden ab.",
+        "Welche Grundlage gilt, steht auf der Seite jeder Strecke unter „Auf einen Blick“, mit Quelle und Stand. Der Festpreis gilt zu jeder Uhrzeit und in beide Richtungen.",
+        "Im Taxi zahlt der Initiator, was der Fahrer verlangt. Die Anteile der Mitfahrer richten sich immer nach dem Festpreis. Damit es keine Überraschung gibt, nennt der Initiator dem Fahrer den Festpreis vor dem Einsteigen, besonders auf Strecken über die Stadtgrenze hinaus, wo der Preis frei zu vereinbaren ist.",
       ],
     },
     {
@@ -57,9 +67,10 @@ const howItWorks: HowItWorksContent = {
       id: "absagen",
       heading: "Wenn jemand absagt",
       paragraphs: [
-        "Stornierst du weniger als 24 Stunden vor der Abfahrt, behalten wir den Betrag ein. Dein Anteil geht an den Initiator, die Gebühr bleibt bei uns.",
-        "Sagt der Initiator mindestens 24 Stunden vorher ab, kann ein Mitfahrer die Fahrt innerhalb von 12 Stunden übernehmen, spätestens bis 24 Stunden vor der Abfahrt. Übernimmt niemand, lösen wir die Fahrt auf und alle bekommen ihr Geld vollständig zurück.",
+        "Stornierst du weniger als 24 Stunden vor der Abfahrt, behalten wir den Betrag ein. Dein Anteil geht an den Initiator, die Gebühr bleibt bei uns. Dasselbe gilt, wenn du zur Abfahrt nicht erscheinst; das kann der Initiator bis 48 Stunden danach melden, und du kannst widersprechen.",
+        "Sagt der Initiator mindestens 24 Stunden vorher ab, kann ein Mitfahrer die Fahrt innerhalb von 12 Stunden übernehmen, spätestens bis 24 Stunden vor der Abfahrt. Dafür braucht er ein eingerichtetes Auszahlungskonto; seinen eigenen Anteil bekommt er zurück. Übernimmt niemand, lösen wir die Fahrt auf und alle bekommen ihr Geld vollständig zurück.",
         "Sagt der Initiator weniger als 24 Stunden vorher ab, bekommen alle Mitfahrer ihr Geld vollständig zurück, und der Initiator erhält einen Strike. Nach drei Strikes sperren wir das Konto.",
+        "Hat 24 Stunden vor der Abfahrt noch niemand gebucht, fragen wir den Initiator per E-Mail, ob er absagen oder die Fahrt offen lassen will. Bleibt sie bis zur Abfahrt leer, sagen wir sie ab. Es kostet niemanden etwas.",
       ],
     },
   ],

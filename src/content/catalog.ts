@@ -9,6 +9,7 @@
  * legal pages. Indexability: src/content/gate.ts (airports, routes) and
  * `status: "ready"` (global pages).
  */
+import { ALL_CREDITS } from "@/components/home/photos";
 import { SITE_NAME } from "@/config/site";
 import type { FaqItem } from "./types";
 import { AIRPORTS } from "./hubs";
@@ -85,11 +86,11 @@ export const DEFAULT_OG_IMAGE = "/og/default.jpg";
 export const DEFAULT_OG_ALT = "TaxiTeilen: Taxi vom Flughafen teilen";
 
 /**
- * The home page still renders its own FAQ (src/pages/Index.tsx). Set this to
- * true in the same change that renders <HomeFaq/> there, so the FAQPage
- * markup matches the visible FAQ.
+ * The home page renders the home-faq.ts items (src/components/home/
+ * HomeFaqSection.tsx), so its FAQPage markup matches the visible FAQ. Set to
+ * false if the home page ever stops rendering them.
  */
-export const HOME_RENDERS_CONTENT_FAQ = false;
+export const HOME_RENDERS_CONTENT_FAQ = true;
 
 /** Legal pages: titles and descriptions as in stage A1, Stand from the pages. */
 const LEGAL_PAGES = [
@@ -114,7 +115,7 @@ const LEGAL_PAGES = [
     path: "/impressum",
     name: "Impressum",
     title: "Impressum | TaxiTeilen",
-    description: "Anbieterkennzeichnung und Kontakt von TaxiTeilen.",
+    description: "Anbieterkennzeichnung von TaxiTeilen: Betreiber, Handelsregister, Vertretung und Kontakt.",
     h1: "Impressum",
     lastmod: "2026-12-11",
   },
@@ -429,10 +430,20 @@ function buildCatalog(): PageEntry[] {
     title: "Bildnachweise | TaxiTeilen",
     description: "Urheber, Lizenzen und Quellen der Fotos auf TaxiTeilen.",
     h1: "Bildnachweise",
-    indexable: false,
-    gateFailures: ["placeholder until stage B adds the photos"],
+    indexable: true,
     lastmod: "2026-12-12",
-    markdown: () => "# Bildnachweise\n",
+    markdown: () =>
+      [
+        "# Bildnachweise",
+        "",
+        "Urheber, Lizenz und Quelle jedes Fotos auf TaxiTeilen.",
+        "",
+        ...ALL_CREDITS.map(
+          (c) =>
+            `- ${c.alt} Foto: ${c.author}. Lizenz: [${c.licence}](${c.licenceUrl}). Quelle: ${c.sourceUrl}. Änderungen: ${c.modifications}.`,
+        ),
+        "",
+      ].join("\n"),
     llmsSummary: "Fotos, Urheber und Lizenzen",
   });
 
