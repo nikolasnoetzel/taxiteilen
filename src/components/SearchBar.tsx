@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeftRight, ArrowUpDown, CalendarDays, MapPin, Plane, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -74,7 +74,12 @@ export function SearchBar({ className }: { className?: string }) {
   };
 
   const dateLabel = formatDateValue(date);
-  const today = new Date().toISOString().split("T")[0];
+  // Set after mount: prerendered HTML is built on another day than it is
+  // viewed, so a render-time date would not match during hydration.
+  const [today, setToday] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    setToday(new Date().toISOString().split("T")[0]);
+  }, []);
 
   // One tappable row per segment on phones; inline segment from md.
   const seg =

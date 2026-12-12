@@ -1,7 +1,17 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Logo } from "@/components/Logo";
 
 const Footer = () => {
+  // Build year in the prerendered HTML and on hydration (identical), then the
+  // visitor's current year after mount (pages built in December, read in January).
+  const [year, setYear] = useState<number>(() =>
+    typeof __BUILD_YEAR__ === "number" ? __BUILD_YEAR__ : new Date().getFullYear()
+  );
+  useEffect(() => {
+    setYear(new Date().getFullYear());
+  }, []);
+
   return (
     <footer className="border-t border-border bg-background">
       <div className="container pt-12 pb-[max(3rem,env(safe-area-inset-bottom))] md:py-14">
@@ -33,7 +43,7 @@ const Footer = () => {
         <div className="mt-10 border-t border-border pt-6 text-xs text-muted-foreground md:mt-12">
           <p>
             TaxiTeilen vermittelt Fahrgemeinschaften — wir sind kein Taxiunternehmen
-            und keine Vertragspartei der Beförderung. © {new Date().getFullYear()} TaxiTeilen
+            und keine Vertragspartei der Beförderung. © {year} TaxiTeilen
           </p>
         </div>
       </div>

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   ArrowRight,
+  ChevronDown,
   HandCoins,
   PhoneCall,
   PlaneLanding,
@@ -16,20 +17,18 @@ import Footer from "@/components/Footer";
 import { SearchBar } from "@/components/SearchBar";
 import { RouteStack } from "@/components/RideCard";
 import { Button } from "@/components/ui/button";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
 import { useRoutes, type RouteWithPlaces } from "@/hooks/use-routes";
 import { directionalRoutes } from "@/lib/directions";
 import { seatPriceCents, riderCharge, formatEuro } from "@/lib/pricing";
 import type { RideDirection } from "@/integrations/supabase/types";
 import { cn } from "@/lib/utils";
+import { isAppHydrated, useAnimateOnMount } from "@/hooks/use-hydrated";
 
+// Entrance animations only for elements mounted after the first client render.
+// Prerendered HTML and the hydration render use initial={false}, so content is
+// visible without JS and matches the server markup (see use-hydrated.ts).
 const fadeUp = {
-  initial: { opacity: 0, y: 24 },
+  initial: { opacity: 0, y: 24 } as { opacity: number; y: number } | false,
   whileInView: { opacity: 1, y: 0 },
   viewport: { once: true, margin: "-80px" },
   transition: { duration: 0.55, ease: [0.21, 0.65, 0.36, 1] as const },
@@ -173,7 +172,7 @@ function PopularRoutes({ routes, isLoading }: { routes: RouteWithPlaces[]; isLoa
       {/* Routes of the selected airport */}
       <motion.ul
         key={`${active.hub.id}:${direction}`}
-        initial={{ opacity: 0, y: 10 }}
+        initial={isAppHydrated() ? { opacity: 0, y: 10 } : false}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3, ease: [0.21, 0.65, 0.36, 1] }}
         className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3"
@@ -226,6 +225,8 @@ function PopularRoutes({ routes, isLoading }: { routes: RouteWithPlaces[]; isLoa
 
 const Index = () => {
   const { data: routes, isLoading: routesLoading } = useRoutes();
+  const animateIn = useAnimateOnMount();
+  const reveal = animateIn ? fadeUp : { ...fadeUp, initial: false as const };
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -252,7 +253,7 @@ const Index = () => {
 
         <div className="container relative pt-10 pb-12 md:pt-28 md:pb-24">
           <motion.div
-            initial={{ opacity: 0, y: 28 }}
+            initial={animateIn ? { opacity: 0, y: 28 } : false}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.65, ease: [0.21, 0.65, 0.36, 1] }}
             className="max-w-3xl"
@@ -273,7 +274,7 @@ const Index = () => {
           </motion.div>
 
           <motion.div
-            initial={{ opacity: 0, y: 28 }}
+            initial={animateIn ? { opacity: 0, y: 28 } : false}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.15, duration: 0.65, ease: [0.21, 0.65, 0.36, 1] }}
             className="mt-8 max-w-4xl md:mt-10"
@@ -293,7 +294,7 @@ const Index = () => {
       {/* ---------------- Popular routes ---------------- */}
       <section id="strecken" className="border-t border-border bg-card/50">
         <div className="container py-14 md:py-24">
-          <motion.div {...fadeUp} className="mb-6 flex items-end justify-between gap-6 md:mb-10">
+          <motion.div {...reveal} className="mb-6 flex items-end justify-between gap-6 md:mb-10">
             <div className="min-w-0">
               <h2 className="text-3xl font-bold md:text-4xl">Beliebte Strecken</h2>
               <p className="mt-2 text-muted-foreground">
@@ -302,7 +303,7 @@ const Index = () => {
             </div>
           </motion.div>
 
-          <motion.div {...fadeUp}>
+          <motion.div {...reveal}>
             <PopularRoutes routes={routes ?? []} isLoading={routesLoading} />
           </motion.div>
         </div>
@@ -311,7 +312,7 @@ const Index = () => {
       {/* ---------------- How it works ---------------- */}
       <section id="so-funktionierts" className="border-t border-border">
         <div className="container py-14 md:py-24">
-          <motion.h2 {...fadeUp} className="text-3xl font-bold md:text-4xl">
+          <motion.h2 {...reveal} className="text-3xl font-bold md:text-4xl">
             So funktioniert's
           </motion.h2>
           <div className="mt-6 grid grid-cols-1 gap-3 md:mt-10 md:grid-cols-2 md:gap-4 lg:grid-cols-4">
@@ -339,8 +340,8 @@ const Index = () => {
             ].map((step, i) => (
               <motion.div
                 key={step.title}
-                {...fadeUp}
-                transition={{ ...fadeUp.transition, delay: i * 0.06 }}
+                {...reveal}
+                transition={{ ...reveal.transition, delay: i * 0.06 }}
                 className="min-w-0 rounded-2xl border border-border/70 bg-card p-5 shadow-lift md:p-6"
               >
                 {/* Phones: icon beside number + title, text full width below */}
@@ -366,7 +367,7 @@ const Index = () => {
       <section className="border-t border-border bg-foreground text-background">
         <div className="container py-14 md:py-24">
           <div className="grid grid-cols-1 gap-10 md:grid-cols-2 md:items-center md:gap-12">
-            <motion.div {...fadeUp}>
+            <motion.div {...reveal}>
               <h2 className="text-3xl font-bold md:text-4xl">
                 Dein Geld ist <span className="serif-accent text-accent">abgesichert</span>.
               </h2>
@@ -375,7 +376,7 @@ const Index = () => {
                 hat. Klare Regeln für jeden Fall — ohne Kleingedrucktes.
               </p>
             </motion.div>
-            <motion.ul {...fadeUp} className="space-y-4">
+            <motion.ul {...reveal} className="space-y-4">
               {[
                 ["Bis 24 h vor Abfahrt", "Kostenlos stornieren, volle Rückerstattung."],
                 ["Initiator sagt ab", "Alle Mitfahrer erhalten ihr Geld vollständig zurück."],
@@ -398,11 +399,14 @@ const Index = () => {
       {/* ---------------- FAQ ---------------- */}
       <section className="border-t border-border">
         <div className="container max-w-3xl py-14 md:py-24">
-          <motion.h2 {...fadeUp} className="mb-4 text-3xl font-bold md:mb-8 md:text-4xl">
+          <motion.h2 {...reveal} className="mb-4 text-3xl font-bold md:mb-8 md:text-4xl">
             Häufige Fragen
           </motion.h2>
-          <motion.div {...fadeUp}>
-            <Accordion type="single" collapsible className="w-full">
+          <motion.div {...reveal}>
+            {/* Native <details>: the answers are in the prerendered HTML (a closed
+                Radix AccordionContent is not rendered at all). name="faq" keeps
+                one answer open at a time in current browsers. */}
+            <div className="w-full">
               {[
                 [
                   "Wie wird der Preis berechnet?",
@@ -425,12 +429,18 @@ const Index = () => {
                   "Zahlungen laufen über Stripe (Karte, Apple Pay, Google Pay). Das Geld liegt bis 48 Stunden nach der Fahrt bei uns und wird erst dann an den Initiator ausgezahlt — bei Problemen wird die Auszahlung pausiert.",
                 ],
               ].map(([q, a]) => (
-                <AccordionItem key={q} value={q}>
-                  <AccordionTrigger className="text-left font-display font-semibold">{q}</AccordionTrigger>
-                  <AccordionContent className="text-muted-foreground leading-relaxed">{a}</AccordionContent>
-                </AccordionItem>
+                <details key={q} name="faq" className="group border-b">
+                  <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-4 py-4 text-left font-display font-semibold transition-all hover:underline [&::-webkit-details-marker]:hidden">
+                    {q}
+                    <ChevronDown
+                      className="h-4 w-4 shrink-0 transition-transform duration-200 group-open:rotate-180"
+                      aria-hidden
+                    />
+                  </summary>
+                  <p className="pb-4 text-sm leading-relaxed text-muted-foreground">{a}</p>
+                </details>
               ))}
-            </Accordion>
+            </div>
           </motion.div>
         </div>
       </section>
@@ -438,7 +448,7 @@ const Index = () => {
       {/* ---------------- Final CTA ---------------- */}
       <section className="border-t border-border bg-card/50">
         <div className="container py-14 text-center md:py-24">
-          <motion.div {...fadeUp}>
+          <motion.div {...reveal}>
             <h2 className="mx-auto max-w-xl text-3xl font-bold md:text-5xl">
               Nächster Flug? <span className="serif-accent">Teil dir's.</span>
             </h2>
