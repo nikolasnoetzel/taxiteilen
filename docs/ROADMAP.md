@@ -1,12 +1,47 @@
 # Roadmap & Handoff
 
-Stand: 11.12.2026 (Session 5: Mobile-Pass, drei Review-Runden, Geld- und
-Dispute-Härtung). Einstieg für die nächste Arbeits-Session: erst `README.md`,
+Stand: 12.12.2026 (Session 6: SEO/GEO-Seiten, Preise, Live-Audit, Mein
+Konto; Beleg-Abrechnung in Arbeit, noch nicht gemergt). Einstieg für die nächste Arbeits-Session: erst `README.md`,
 dann `docs/policies.md`, dann dieses Dokument, dann `docs/go-live.md`.
 
 **Arbeits-Branch:** `claude/taxi-talen-rebuild-rfp67x` — das ist der Stand,
 der auf Vercel und dem neuen Supabase-Projekt läuft. `main` wird noch von
 Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
+
+## Handoff 12.12.2026
+
+### Live seit heute
+
+- **SEO/GEO-Seiten** (32 indexierbare, vorgerenderte Seiten, Sitemap,
+  robots.txt, llms.txt), eine Schrift, Foto-Hero, Nacht-Story.
+- **Streckenpreise** an offizielle bzw. veröffentlichte Taxipreise angepasst
+  (Methode und Quellen in `docs/routes.md`).
+- **Live-Audit** (34 bestätigte Befunde) behoben, CSP und Permissions-Policy
+  aktiv, `npm run typecheck` prüft jetzt wirklich den App-Code.
+- **Mein Konto** (`/konto`, Migration `20261213100000_account`, alle 25
+  Functions auf `175e575`): Name, optionale Handynummer (Gruppe sieht sie
+  24 h vor bis 6 h nach Abfahrt), E-Mail-Wechsel mit zwei Codes, Passwort,
+  Abmelden überall, Zahlungsliste, Stripe-Kundenportal für gespeicherte
+  Karten, Erinnerungs-Mails abschaltbar, Datenexport (JSON), Konto löschen
+  (anonymisieren + sperren). Live getestet mit dem Testkonto: Nummer
+  speichern/ungültig/entfernen, Export, Lösch-Prüfung (ohne Bestätigung),
+  Kundenportal.
+
+### Offen aus „Mein Konto"
+
+- [N] Supabase → Auth → Providers → Email: „Secure password change"
+  einschalten (zweite Linie; `account-password` verlangt das alte Passwort
+  ohnehin).
+- [N] Stripe Branding/Public details (siehe `docs/go-live.md` Phase 2): das
+  Kundenportal zeigt noch „Taxi Teilen sandbox" in Stripe-Blau.
+- [C] Nach einem E-Mail-Wechsel prüfen, ob `auth.identities` die neue Adresse
+  trägt (Login mit neuer Adresse wurde noch nicht live getestet).
+- [C] Mitfahrende können über die API den vollen Namen lesen (UI zeigt
+  „Vorname N."). Copy ist angepasst; technisch per View lösbar.
+- [C] Support-Weg, wenn jemand das alte Postfach verloren hat
+  (E-Mail-Wechsel braucht beide Codes).
+- [C] Gedankenstriche in `_shared/emails.ts` und im Checkout-Produktnamen
+  (nach dem Merge der Beleg-Abrechnung).
 
 ## Handoff 11.12.2026
 

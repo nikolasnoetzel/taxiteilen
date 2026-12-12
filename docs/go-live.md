@@ -69,8 +69,14 @@ Migrationen auf `bkkvhislnpgfbcnarsls`, in Dateinamen-Reihenfolge aus
 - ✅ Webhooks für Plattform- und Connect-Events registriert.
 - ✅ Checkout erzwingt EUR (`adaptive_pricing` aus) und bietet Karte,
   Apple Pay und Google Pay an.
-- [N] Optional: Settings → Connect → Branding (Name „TaxiTeilen",
-  Markenfarbe `#F5C518`) — erscheint im Express-Onboarding.
+- ✅ Kundenportal für „Mein Konto → Gespeicherte Karten verwalten" per
+  `scripts/stripe-portal-setup.mjs` angelegt (Karten, Name, Rechnungsadresse,
+  USt-IdNr.; keine Abos, keine Rechnungen), Kennung im Vault als
+  `STRIPE_PORTAL_CONFIGURATION_ID`. Live getestet am 12.12.2026.
+- [N] Settings → Business → **Public details**: Name „TaxiTeilen" (heute
+  „Taxi Teilen sandbox"); Settings → **Branding**: Icon/Logo, Markenfarbe
+  `#F5C518`, Akzent `#16130E`. Das gilt für Kundenportal, Express-Onboarding
+  und Belege. Den Checkout färbt der Code selbst (`branding_settings`).
 - [N] Optional: Settings → Payment methods → **SEPA-Lastschrift aus**
   (der Code pinnt `card`, das Dashboard ist die zweite Linie).
 
@@ -156,7 +162,10 @@ Die Domain `taxi-teilen.de` liegt bei Namecheap (Nameserver
 
    `permanent: true` ist bei Vercel ein 308. Vorschau-URLs
    (`taxiteilen-git-…vercel.app`) bleiben unberührt.
-7. [C] Prüfen, dass Canonical und Domain zusammenpassen:
+7. [C] Links im Stripe-Kundenportal auf die Domain umstellen (aktualisiert
+   die bestehende Konfiguration, legt keine neue an):
+   `SITE_URL=https://taxi-teilen.de STRIPE_SECRET_KEY=sk_test_… node scripts/stripe-portal-setup.mjs`
+8. [C] Prüfen, dass Canonical und Domain zusammenpassen:
 
    ```bash
    for p in / /flughafen/hamburg/kiel /flughafen/muenchen; do
@@ -207,6 +216,10 @@ Die Domain `taxi-teilen.de` liegt bei Namecheap (Nameserver
    (Die Functions prüfen den Connect-Status zusätzlich live bei Stripe.)
 4. [C] Live-Webhooks per `scripts/stripe-bootstrap.mjs` anlegen und beide
    `whsec_…` in den Vault schreiben.
+   Außerdem das Kundenportal im Live-Modus anlegen
+   (`scripts/stripe-portal-setup.mjs` mit dem Live-Key) und die ausgegebene
+   `bpc_…`-Kennung als `STRIPE_PORTAL_CONFIGURATION_ID` in den Vault
+   schreiben; Branding und Public details im Live-Modus erneut setzen.
 5. [N+C] Live-Testfahrt mit echter Karte und kleinem Betrag (z. B.
    Nürnberg ↔ NUE 35 € → Anteil 8,75 € + 15 % = 10,06 €): Beitritt, Storno
    mit Refund, Express-Onboarding mit echtem Bankkonto, Auszahlung prüfen.
