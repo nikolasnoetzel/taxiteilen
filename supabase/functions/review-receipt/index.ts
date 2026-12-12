@@ -189,12 +189,17 @@ async function blindRead(
     const { error } = await admin.from("receipts").update(keys).eq("id", receipt.id);
     if (error && error.code === "23505") {
       duplicateContent = true;
-      let query = admin.from("receipts").select("ride_group_id").eq("status", "active").neq("id", receipt.id).limit(1);
-      query = keys.content_key
-        ? query.eq("content_key", keys.content_key as string)
-        : query.eq("tse_serial", keys.tse_serial as string).eq("tse_tx_number", keys.tse_tx_number as string);
-      const { data: other } = await query.maybeSingle();
-      collisionWith = (other as { ride_group_id?: string } | null)?.ride_group_id ?? null;
+      // Either key can be the one that collided: look for the other receipt by
+      // the TSE tuple first, then by the content key.
+      const lookups: Array<Record<string, string>> = [];
+      if (keys.tse_serial) lookups.push({ tse_serial: keys.tse_serial as string, tse_tx_number: keys.tse_tx_number as string });
+      if (keys.content_key) lookups.push({ content_key: keys.content_key as string });
+      for (const match of lookups) {
+        const { data: other } = await admin.from("receipts").select("ride_group_id").eq("status", "active")
+          .neq("id", receipt.id).match(match).limit(1).maybeSingle();
+        collisionWith = (other as { ride_group_id?: string } | null)?.ride_group_id ?? null;
+        if (collisionWith) break;
+      }
       if (keys.tse_public_key_hash) {
         await admin.from("receipts").update({ tse_public_key_hash: keys.tse_public_key_hash }).eq("id", receipt.id);
       }
