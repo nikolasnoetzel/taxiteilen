@@ -3,6 +3,7 @@
 // once-only mails are guarded by ride_group_events markers. Shared with vitest.
 import {
   effectiveDepartureAt,
+  isNoReceiptHold,
   type RideDirection,
   type SettlementConfig,
   type SettlementStatus,
@@ -62,8 +63,9 @@ export const FLIGHT_POLL_AFTER_DEPARTURE_HOURS = 2;
 
 /** Hold rules apply: no_receipt_hold, or "kein Beleg" declared and still no receipt (4b). */
 export function inNoReceiptHold(row: Pick<TickRow, "status" | "escalationReasons" | "receiptsCount">): boolean {
-  if (row.status === "no_receipt_hold") return true;
-  return row.status === "escalated" && row.receiptsCount === 0 && row.escalationReasons.includes("no_receipt_declared");
+  return isNoReceiptHold({
+    status: row.status, receiptsCount: row.receiptsCount, noReceiptDeclared: row.escalationReasons.includes("no_receipt_declared"),
+  });
 }
 
 /** What is due for one settlement at `now`. Several actions can be due at once. */

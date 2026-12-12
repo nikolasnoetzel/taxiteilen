@@ -141,8 +141,21 @@ describe("rider texts (F.5, F.9)", () => {
     expect(riderStatusText({ status: "resubmit_requested", initiatorName: "Lena", amountFinal: false })).toBe(
       "Wir haben Lena um ein besseres Foto gebeten.",
     );
-    expect(plain(riderStatusText({ status: "settled", initiatorName: "Lena", amountFinal: true, refundedCents: 1294 })!)).toBe(
+    expect(plain(riderStatusText({ status: "settled", initiatorName: "Lena", amountFinal: true, refundedCents: 1294, refundStatus: "succeeded" })!)).toBe(
       "Abgerechnet. 12,94 € sind zurück auf deiner Karte (5 bis 10 Werktage).",
+    );
+    // review fix: only a confirmed refund is "zurück auf deiner Karte"
+    expect(plain(riderStatusText({ status: "settled", initiatorName: "Lena", amountFinal: true, refundedCents: 1294, refundStatus: "pending" })!)).toBe(
+      "Abgerechnet. 12,94 € sind auf dem Weg zurück auf deine Karte (5 bis 10 Werktage).",
+    );
+    for (const refundStatus of ["failed", "canceled", "blocked_chargeback"]) {
+      expect(plain(riderStatusText({ status: "settled", initiatorName: "Lena", amountFinal: true, refundedCents: 1294, refundStatus })!)).toBe(
+        "Abgerechnet. Deine Erstattung über 12,94 € verzögert sich. Wir kümmern uns darum und melden uns bei dir.",
+      );
+    }
+    // review fix: after "kein Beleg" the rider is asked about the ride, not told a receipt is there
+    expect(riderStatusText({ status: "escalated", initiatorName: "Lena", amountFinal: false, noReceiptHold: true })).toBe(
+      "Der Beleg fehlt noch. Deine Zahlung liegt bis zur Abrechnung bei uns.",
     );
     expect(riderStatusText({ status: "executing", initiatorName: "Lena", amountFinal: true })).toBe("Wird gerade abgerechnet.");
   });

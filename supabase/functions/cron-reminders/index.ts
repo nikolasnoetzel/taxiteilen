@@ -42,7 +42,9 @@ serve(handler(async (req) => {
       const email = profiles.get(m.user_id)?.email;
       if (!email) continue;
       if (g.settlement_model === "receipt" && m.user_id === g.initiator_id) {
-        await enqueueEmail(admin, email, settlementTemplates.reminder_initiator_receipt(emailCtx, g.id), "reminder_48h");
+        // Own, transactional label: it carries the duty to bring a receipt,
+        // so a reminder opt-out ("reminder_48h") must not suppress it.
+        await enqueueEmail(admin, email, settlementTemplates.reminder_initiator_receipt(emailCtx, g.id), "reminder_initiator_receipt");
       } else {
         await enqueueEmail(admin, email, templates.reminder(emailCtx), "reminder_48h");
       }

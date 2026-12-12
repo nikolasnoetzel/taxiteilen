@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { api, ApiRequestError } from "@/lib/api";
+import { berlinToIso } from "@/lib/format";
 import { formatEuro } from "@/lib/pricing";
 import { CHECK_DEFS } from "@/lib/settlement";
 import type { AdminSettlementCard, FraudLabel, ReceiptKind, ReviewDecision, ReviewDecisionInput } from "@/lib/settlement-api";
@@ -173,6 +174,7 @@ function BlindReadForm({ card, onRead, startedAt }: { card: AdminSettlementCard;
   const [amount, setAmount] = useState("");
   const [tip, setTip] = useState("");
   const [date, setDate] = useState<string | null>(null);
+  const [otherDate, setOtherDate] = useState("");
   const [time, setTime] = useState("");
   const [company, setCompany] = useState("");
   const [taxi, setTaxi] = useState("");
@@ -184,6 +186,8 @@ function BlindReadForm({ card, onRead, startedAt }: { card: AdminSettlementCard;
   const amountCents = parseEuroInput(amount);
   const tipCents = tip.trim() ? parseEuroInput(tip) : 0;
   const ok = unreadable || (amountCents !== null && amountCents > 0 && tipCents !== null);
+  // A printed date outside the ride window is the main fraud signal: it can be typed as it is.
+  const readDate = date === "other" ? (otherDate || null) : date;
   const start = card.effective_departure_at;
   const end = new Date(new Date(start).getTime() + card.duration_min * 60_000).toISOString();
 
@@ -198,7 +202,8 @@ function BlindReadForm({ card, onRead, startedAt }: { card: AdminSettlementCard;
           receipt_id: receipt.id,
           amount_total_cents: unreadable ? null : amountCents,
           tip_cents: unreadable ? null : tipCents,
-          receipt_datetime: !unreadable && date && time ? new Date(`${date}T${time}:00`).toISOString() : null,
+          // German time whatever the admin's browser zone is
+          receipt_datetime: !unreadable && readDate && time ? berlinToIso(readDate, time) : null,
           company: company.trim() || null,
           taxi_number: taxi.trim() || null,
           receipt_kind: kind,
@@ -239,9 +244,23 @@ function BlindReadForm({ card, onRead, startedAt }: { card: AdminSettlementCard;
             <ChoiceChips
               legend="Datum"
               value={date}
-              options={card.window_dates.map((d) => ({ value: d, label: chipDate(d) }))}
+              options={[...card.window_dates.map((d) => ({ value: d, label: chipDate(d) })), { value: "other", label: "anderes Datum" }]}
               onChange={setDate}
             />
+            {date === "other" && (
+              <div className="space-y-1.5">
+                <label htmlFor={`br-date-${card.ride_group_id}`} className="block text-sm font-semibold">
+                  Datum wie gedruckt
+                </label>
+                <Input
+                  id={`br-date-${card.ride_group_id}`}
+                  type="date"
+                  className="h-11 text-base"
+                  value={otherDate}
+                  onChange={(e) => setOtherDate(e.target.value)}
+                />
+              </div>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label htmlFor={`br-time-${card.ride_group_id}`} className="block text-sm font-semibold">Uhrzeit</label>

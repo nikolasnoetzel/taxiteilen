@@ -357,7 +357,7 @@ export type ReceiptRow = {
   height: number | null
   sha256: string
   /** bigint (64-bit dHash): PostgREST liefert ihn als Zahl, Präzision nicht garantiert. */
-  phash: number
+  phash: number | null
   original_sha256: string | null
   original_mime: string | null
   exif_datetime: string | null
@@ -599,6 +599,8 @@ export type RideSettlementMine = {
 export type RideSettlementInitiator = {
   expected_payout_cents: number | null
   expected_label: 'voraussichtlich' | 'ausgezahlt'
+  /** mit offenen Forderungen verrechnet (G.6); Auszahlung = expected_payout_cents - netted_cents */
+  netted_cents?: number
   objections_open: number
   can_upload: boolean
   next_action: 'upload_receipt' | 'respond_objection' | null
@@ -617,6 +619,8 @@ export type RideSettlementView =
       shared_amount_cents?: number | null
       final_seat_share_cents?: number | null
       objection_deadline?: string | null
+      /** Regeln ohne Beleg gelten (Sperre, oder "kein Beleg" erklärt und noch kein Beleg) */
+      no_receipt_hold?: boolean
       settle_due_at?: string | null
       receipt_due_at?: string
       effective_departure_at?: string
@@ -639,6 +643,7 @@ export type SettlementActionRow = {
     | 'waiting_for_receipt'
     | 'in_review'
     | 'refund_expected'
+    | 'refund_delayed'
     | 'refunded'
     | null
   status: SettlementStatus

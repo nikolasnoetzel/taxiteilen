@@ -583,7 +583,7 @@ export async function adminAlert(
 export async function logSettlementEvent(
   admin: SupabaseClient,
   rideId: string,
-  kind: "attestation" | "objection" | "correction" | "notice_sent",
+  kind: "attestation" | "objection" | "correction" | "notice_sent" | "access_refused",
   actor: { kind: ActorKind; id?: string | null },
   payload: Record<string, unknown>,
 ): Promise<void> {
@@ -591,6 +591,32 @@ export async function logSettlementEvent(
     ride_group_id: rideId, kind, actor_kind: actor.kind, actor_id: actor.id ?? null, payload,
   });
   if (error) console.error("settlement_events insert failed", { rideId, kind, error: error.message });
+}
+
+/**
+ * Separation of duties: an admin never reviews, decides or corrects a ride they
+ * are on themselves (as initiator or with any membership). In manual review the
+ * admin's decision is the only control, so such a case goes to another admin.
+ * The refusal is logged in settlement_events.
+ */
+export async function requireNoConflictOfInterest(
+  admin: SupabaseClient,
+  adminId: string,
+  rideId: string,
+  initiatorId: string,
+  action: string,
+): Promise<void> {
+  let involved = adminId === initiatorId;
+  if (!involved) {
+    const { data, error } = await admin.from("memberships").select("id")
+      .eq("ride_group_id", rideId).eq("user_id", adminId).limit(1);
+    if (error) throw new Error(`memberships read failed: ${error.message}`);
+    involved = (data ?? []).length > 0;
+  }
+  if (!involved) return;
+  await logSettlementEvent(admin, rideId, "access_refused", { kind: "admin", id: adminId },
+    { reason: "conflict_of_interest", action });
+  throw new ApiError("conflict_of_interest", 403, "Diese Fahrt betrifft dich selbst. Die Prüfung macht ein anderer Admin.");
 }
 
 /** Admin check for the admin endpoints (E.3). */
@@ -607,9 +633,20 @@ export function centsField(value: unknown): number | null {
 }
 
 /**
+ * Who uploaded a storage object (storage.objects owner), or null. Storage
+ * list() never returns the owner, so this reads it through a service-role RPC.
+ */
+export async function storageObjectOwner(admin: SupabaseClient, bucket: string, path: string): Promise<string | null> {
+  const { data, error } = await admin.rpc("storage_object_owner", { p_bucket: bucket, p_name: path });
+  if (error) throw new Error(`storage_object_owner failed: ${error.message}`);
+  return typeof data === "string" && data ? data : null;
+}
+
+/**
  * A storage object by full path, or null. `owner` (the uploader's user id)
  * must match when given: storage policies let only the right person upload,
- * this re-checks it server-side.
+ * this re-checks it server-side. An object without an owner (written by the
+ * service role) never counts as the caller's upload.
  */
 export async function statStorageObject(
   admin: SupabaseClient,
@@ -623,9 +660,9 @@ export async function statStorageObject(
   const { data, error } = await admin.storage.from(bucket).list(folder, { search: name, limit: 10 });
   if (error) throw new Error(`storage list failed: ${error.message}`);
   const object = (data ?? []).find((o) => o.name === name) as
-    | { name: string; owner?: string | null; metadata?: { size?: number } | null }
+    | { name: string; metadata?: { size?: number } | null }
     | undefined;
   if (!object) return null;
-  if (owner && object.owner && object.owner !== owner) return null;
+  if (owner && (await storageObjectOwner(admin, bucket, path)) !== owner) return null;
   return { name: object.name, size: object.metadata?.size ?? null };
 }

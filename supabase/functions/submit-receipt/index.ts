@@ -55,6 +55,7 @@ import {
   openIfDeparted,
   previewPlan,
   receiptGroup,
+  storageObjectOwner,
   termsOf,
 } from "../_shared/settlement-io.ts";
 import { rideCheckContext } from "../_shared/settlement-flow.ts";
@@ -92,7 +93,8 @@ async function statObject(admin: SupabaseClient, bucket: string, path: string, u
   if (error) throw new Error(`storage list failed: ${error.message}`);
   const object = (data ?? []).find((o) => o.name === name);
   if (!object) return null;
-  if ((object as { owner?: string | null }).owner && (object as { owner?: string | null }).owner !== userId) {
+  // list() never carries the owner; read it from storage.objects.
+  if ((await storageObjectOwner(admin, bucket, path)) !== userId) {
     throw new ApiError("receipt_file_invalid", 400, "Das Foto konnten wir nicht lesen. Bitte mach ein neues Foto.");
   }
   return object;

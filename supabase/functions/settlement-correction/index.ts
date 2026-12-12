@@ -17,6 +17,7 @@ import {
   logSettlementEvent,
   receiptGroup,
   requireAdmin,
+  requireNoConflictOfInterest,
 } from "../_shared/settlement-io.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -47,6 +48,7 @@ serve(handler(async (req) => {
   const ctx = await loadGroup(admin, payment.ride_group_id);
   const { group } = receiptGroup(ctx);
   if (!isReceiptRide(group)) throw new ApiError("group_not_found", 404);
+  await requireNoConflictOfInterest(admin, user.id, group.id, group.initiator_id, "correction");
   const settlement = await loadSettlement(admin, group.id);
   const config = await loadSettlementConfig(admin);
   if (!settlement || settlement.status !== "settled" || !settlement.settled_at ||

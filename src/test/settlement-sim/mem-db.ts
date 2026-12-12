@@ -625,8 +625,9 @@ export class MemDb {
       case "find_similar_receipts": return this.findSimilar(a);
       case "tse_key_reputation": return this.tseReputation(a.p_key_hash);
       case "refresh_route_fare_stats": return 0;
-      case "receipt_retention_due": return [];
+      case "receipt_retention_due": return this.retentionDue(a.p_days, a.p_limit ?? 200);
       case "receipt_storage_orphans": return [];
+      case "storage_object_owner": return this.storage.get(`${a.p_bucket}/${a.p_name}`)?.owner ?? null;
       case "enqueue_email": return this.enqueue(a.queue_name, a.payload);
       case "read_email_batch": return this.readBatch(a.queue_name, a.batch_size, a.vt);
       case "delete_email": return this.deleteMsg(a.queue_name, a.message_id);
@@ -637,6 +638,20 @@ export class MemDb {
       }
       default: throw new PgError(`function public.${fn} does not exist (mem-db)`, "42883");
     }
+  }
+
+  /** Mirror of public.receipt_retention_due (migration 20261215110000). */
+  retentionDue(days: number, limit: number): Row[] {
+    const cutoff = Date.now() - Math.max(days, 1) * 86_400_000;
+    const ride = (r: Row, s: Row) => r.ride_group_id === s.ride_group_id;
+    return this.all("ride_settlements", (s) => ["settled", "void"].includes(s.status)
+      && Date.parse(s.settled_at ?? s.updated_at) < cutoff
+      && !this.find("ride_group_events", (e) => ride(e, s) && e.event === "receipt_retention_done")
+      && !this.find("receipt_objections", (o) => ride(o, s) && o.status === "open")
+      && !this.find("disputes", (d) => ride(d, s) && d.status === "open")
+      && !this.find("payments", (p) => ride(p, s) && ["pending", "failed", "canceled", "blocked_chargeback"].includes(p.settlement_refund_status))
+      && !this.find("settlement_corrections", (c) => ride(c, s) && ["pending", "failed"].includes(c.status)))
+      .slice(0, limit).map((s) => ({ ride_group_id: s.ride_group_id }));
   }
 
   /** Mirror of public.settlement_transition (migration 20261215100000). */

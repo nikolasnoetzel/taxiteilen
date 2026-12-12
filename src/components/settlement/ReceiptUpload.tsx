@@ -18,6 +18,7 @@ import {
   chipDate,
   isValidReceiptTotal,
   parseEuroInput,
+  receiptAmountProblems,
   uploadPreview,
   uploadPreviewText,
 } from "@/lib/settlement-view";
@@ -188,6 +189,13 @@ export function ReceiptUpload({
     return uploadPreview({ terms, totalCents: sumTotal, tipCents: sumTip, privateExtraCents: extraCents, otherPersons });
   }, [allTotalsOk, tips, extraCents, terms, sumTotal, sumTip, otherPersons]);
   const warnings = preview ? amountWarnings({ sharedCents: preview.sharedCents, rCapCents: terms.rCapCents, fareLowCents }) : [];
+  // Per-field reasons, so "Beleg einreichen" never stays disabled without saying why.
+  const tipProblem = (c: CabDraft) =>
+    receiptAmountProblems({ totalCents: cabTotalCents(c), tipCents: c.tip.trim() ? cabTipCents(c) : null, privateExtraCents: null }).tip;
+  const extraProblem = commonDestination === "no" && allTotalsOk
+    ? receiptAmountProblems({ totalCents: sumTotal, tipCents: sumTip, privateExtraCents: extraCents >= 0 ? extraCents : null }).privateExtra
+    : null;
+  const amountProblem = activeCabs.map(tipProblem).find(Boolean) ?? extraProblem;
 
   const cabReady = (c: CabDraft) =>
     Boolean(c.prepared && c.accepted && c.kind && isValidReceiptTotal(cabTotalCents(c)) && cabTipCents(c) >= 0 && cabDate(c));
@@ -199,11 +207,12 @@ export function ReceiptUpload({
     setSubmitting(true);
     setSubmitError(null);
     try {
-      await Promise.all(activeCabs.map((c) => uploadReceipt(c.prepared!, c.paths!)));
+      const uploads = await Promise.all(activeCabs.map((c) => uploadReceipt(c.prepared!, c.paths!)));
       const parts: SubmitReceiptPart[] = activeCabs.map((c, i) => ({
         cab_index: (i + 1) as 1 | 2,
         storage_path: c.paths!.storagePath,
-        original_path: c.paths!.originalPath,
+        // Nur ein ausdrücklich gescheitertes Original fällt weg (U8)
+        original_path: uploads[i]?.originalUploaded === false ? null : c.paths!.originalPath,
         kind: c.kind as ReceiptKind,
         total_cents: cabTotalCents(c)!,
         tip_cents: Math.max(cabTipCents(c), 0),
@@ -330,6 +339,7 @@ export function ReceiptUpload({
                 large={false}
                 value={c.tip}
                 invalid={c.tip.trim() !== "" && cabTipCents(c) < 0}
+                error={tipProblem(c)}
                 hint="Das Trinkgeld wird nicht geteilt."
                 onChange={(tip) => update(i, { tip })}
               />
@@ -389,6 +399,7 @@ export function ReceiptUpload({
               large={false}
               value={privateExtra}
               invalid={privateExtra.trim() !== "" && extraCents < 0}
+              error={extraProblem}
               hint="Diesen Teil trägst du selbst."
               onChange={setPrivateExtra}
             />
@@ -434,7 +445,19 @@ export function ReceiptUpload({
               {submitError}
             </p>
           )}
-          <Button type="button" size="lg" className="w-full" onClick={submit} disabled={!ready || submitting}>
+          {!preview && amountProblem && (
+            <p id="receipt-blocked" className="text-sm font-semibold text-destructive" role="status">
+              {amountProblem} Bitte prüf die Beträge oben.
+            </p>
+          )}
+          <Button
+            type="button"
+            size="lg"
+            className="w-full"
+            onClick={submit}
+            disabled={!ready || submitting}
+            aria-describedby={!preview && amountProblem ? "receipt-blocked" : undefined}
+          >
             {submitting ? <Loader2 className="animate-spin" aria-hidden /> : null}
             {submitting ? "Wird hochgeladen…" : submitError ? "Erneut senden" : "Beleg einreichen"}
           </Button>

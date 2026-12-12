@@ -39,6 +39,7 @@ import {
   type ReceiptGroup,
   receiptGroup,
   requireAdmin,
+  requireNoConflictOfInterest,
   type SettlementRow,
   termsOf,
   transition,
@@ -114,6 +115,8 @@ serve(handler(async (req) => {
   if (!isReceiptRide(group)) throw new ApiError("group_not_found", 404);
   const settlement = await loadSettlement(admin, rideId);
   if (!settlement) throw new ApiError("group_not_found", 404);
+  await requireNoConflictOfInterest(admin, user.id, rideId, group.initiator_id,
+    typeof body.phase === "string" ? body.phase.slice(0, 40) : "unknown");
   const config = await loadSettlementConfig(admin);
 
   if (body.phase === "blind_read") {

@@ -17,6 +17,7 @@ import { useRoutes } from "@/hooks/use-routes";
 import { directionalRoutes, parseDirectionalKey } from "@/lib/directions";
 import type { RideDirection } from "@/integrations/supabase/types";
 import { api, ApiRequestError, CREATE_RIDE_DRAFT_KEY, rememberOnboardingReturn } from "@/lib/api";
+import { requestTermsConsent } from "@/lib/terms-request";
 import { seatPriceCents, formatEuro } from "@/lib/pricing";
 import { berlinToIso, formatDepartureShort } from "@/lib/format";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -250,6 +251,7 @@ const CreateRide = () => {
       // New terms in force (H.3): TermsGate re-reads and asks for consent
       if (err instanceof ApiRequestError && err.code === "terms_update_required") {
         queryClient.invalidateQueries({ queryKey: ["terms-accepted"] });
+        requestTermsConsent();
       }
       toast.error((err as Error).message);
     } finally {

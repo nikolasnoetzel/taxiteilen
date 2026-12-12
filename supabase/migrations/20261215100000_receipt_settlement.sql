@@ -144,7 +144,7 @@ CREATE TABLE IF NOT EXISTS public.receipts (
   size_bytes integer NOT NULL CHECK (size_bytes BETWEEN 1 AND 8388608),
   width integer, height integer,
   sha256 text NOT NULL,
-  phash bigint NOT NULL,                               -- 64-bit dHash des entzerrten Belegs (weiches Signal)
+  phash bigint,                                        -- 64-bit dHash des entzerrten Belegs (weiches Signal); nach phash_lookback_days geleert (H.4)
   original_sha256 text, original_mime text,
   exif_datetime timestamptz, exif_time_in_window boolean, gps_present boolean, gps_near_route_end boolean,
   c2pa_status text CHECK (c2pa_status IN ('absent','valid','invalid','unsupported')),
@@ -162,6 +162,7 @@ CREATE TABLE IF NOT EXISTS public.receipts (
   image_deleted_at timestamptz, retention_until timestamptz,
   CHECK (declared_tip_cents < declared_total_cents)
 );
+ALTER TABLE public.receipts ALTER COLUMN phash DROP NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_receipts_ride ON public.receipts (ride_group_id, uploaded_at DESC);
 CREATE INDEX IF NOT EXISTS idx_receipts_sha ON public.receipts (sha256);
 CREATE INDEX IF NOT EXISTS idx_receipts_uploader ON public.receipts (uploaded_by, uploaded_at DESC);
@@ -248,7 +249,7 @@ CREATE INDEX IF NOT EXISTS idx_objections_user ON public.receipt_objections (use
 CREATE TABLE IF NOT EXISTS public.settlement_events (    -- nur anhängen; inkl. Mitgliedschaftsänderungen (8b)
   id bigserial PRIMARY KEY,
   ride_group_id uuid REFERENCES public.ride_groups(id) ON DELETE CASCADE,
-  kind text NOT NULL CHECK (kind IN ('transition','membership_change','attestation','objection','notice_sent','refund_status','correction','config')),
+  kind text NOT NULL CHECK (kind IN ('transition','membership_change','attestation','objection','notice_sent','refund_status','correction','config','access_refused')),
   from_status text, to_status text,
   actor_kind text NOT NULL CHECK (actor_kind IN ('initiator','rider','admin','rules','ai','cron','system','backstop')),
   actor_id uuid,
@@ -689,6 +690,13 @@ COMMENT ON FUNCTION public.ride_resale_allocation(uuid) IS
 CREATE OR REPLACE FUNCTION public.is_admin(p_user uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
 $$ SELECT coalesce((SELECT is_admin FROM public.profiles WHERE user_id = p_user), false) $$;
+COMMENT ON FUNCTION public.is_admin(uuid) IS
+  'Nur service_role. Policies und Lesefunktionen nutzen current_user_is_admin(), damit niemand fremde Konten auf Adminrechte abfragen kann.';
+
+-- Adminprüfung nur für die eigene Sitzung (Policies, Lesefunktionen)
+CREATE OR REPLACE FUNCTION public.current_user_is_admin() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS
+$$ SELECT auth.uid() IS NOT NULL AND coalesce((SELECT p.is_admin FROM public.profiles p WHERE p.user_id = auth.uid()), false) $$;
 
 CREATE OR REPLACE FUNCTION public.receipt_ride_id(p_name text) RETURNS uuid
 LANGUAGE plpgsql IMMUTABLE AS $$
@@ -762,11 +770,20 @@ BEGIN
   RETURN v_objects < 16;
 END $$;
 
+-- Wer ein Objekt hochgeladen hat. Storage list() liefert den owner nicht,
+-- die Functions prüfen ihn hierüber (nur service_role).
+CREATE OR REPLACE FUNCTION public.storage_object_owner(p_bucket text, p_name text) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT coalesce(o.owner_id, o.owner::text) FROM storage.objects o
+  WHERE o.bucket_id = p_bucket AND o.name = p_name
+  LIMIT 1
+$$;
+
 -- Initiator:in, Admin oder bei Abfahrt aktives Mitglied darf das Belegbild sehen
 CREATE OR REPLACE FUNCTION public.can_view_receipt_image(p_ride uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT auth.uid() IS NOT NULL AND p_ride IS NOT NULL AND (
-       public.is_admin(auth.uid())
+       public.current_user_is_admin()
     OR EXISTS (SELECT 1 FROM public.ride_groups g WHERE g.id = p_ride AND g.initiator_id = auth.uid())
     OR EXISTS (SELECT 1 FROM public.memberships m
                WHERE m.ride_group_id = p_ride AND m.user_id = auth.uid() AND m.status = 'active'))
@@ -858,9 +875,14 @@ BEGIN
   IF p_expected_version IS NOT NULL AND p_expected_version <> s.version THEN
     RETURN jsonb_build_object('applied', false, 'reason', 'version_conflict', 'status', s.status, 'version', s.version);
   END IF;
-  IF p_to = 'void' AND p_ride_statuses IS NOT NULL AND NOT (v_ride.status = ANY (p_ride_statuses)) THEN
-    RETURN jsonb_build_object('applied', false, 'reason', 'ride_status_mismatch', 'status', s.status, 'version', s.version,
-                              'ride_status', v_ride.status);
+  -- Auflösen nur, solange die Fahrt im erwarteten Status ist (unter der
+  -- Fahrt-Sperre oben): eine Übernahme, die zwischen Lesen und Auflösen
+  -- gewinnt, lässt die Abrechnung lebendig (v_ride ist nur für void gesetzt).
+  IF p_to = 'void' AND p_ride_statuses IS NOT NULL THEN
+    IF NOT (v_ride.status = ANY (p_ride_statuses)) THEN
+      RETURN jsonb_build_object('applied', false, 'reason', 'ride_status_mismatch', 'status', s.status, 'version', s.version,
+                                'ride_status', v_ride.status);
+    END IF;
   END IF;
   IF NOT public.settlement_transition_allowed(s.status, p_to) THEN
     RAISE EXCEPTION 'settlement_transition: invalid transition % -> %', s.status, p_to;
@@ -1116,7 +1138,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   FROM public.receipts r
   WHERE r.uploaded_at >= coalesce(p_since, now() - interval '365 days')
     AND (p_exclude_ride IS NULL OR r.ride_group_id <> p_exclude_ride)
-    AND (r.sha256 = p_sha OR bit_count((r.phash # p_phash)::bit(64)) <= coalesce(p_max_distance, 6))
+    AND (r.sha256 = p_sha
+         OR (r.phash IS NOT NULL AND p_phash IS NOT NULL
+             AND bit_count((r.phash # p_phash)::bit(64)) <= coalesce(p_max_distance, 6)))
   ORDER BY 6, r.uploaded_at DESC
   LIMIT 20
 $$;
@@ -1360,18 +1384,27 @@ DECLARE
   v_init jsonb := NULL;
   v_payout bigint;
   v_can_upload boolean;
+  v_hold boolean;
 BEGIN
   IF v_uid IS NULL OR p_group IS NULL THEN RETURN NULL; END IF;
   SELECT * INTO g FROM public.ride_groups WHERE id = p_group;
   IF NOT FOUND THEN RETURN NULL; END IF;
   v_is_initiator := g.initiator_id = v_uid;
-  IF NOT v_is_initiator AND NOT public.is_admin(v_uid)
-     AND NOT EXISTS (SELECT 1 FROM public.memberships m WHERE m.ride_group_id = p_group AND m.user_id = v_uid) THEN
+  -- Mitfahrer:innen sehen die Abrechnung nur mit einer Buchung, die an der
+  -- Fahrt hängt (aktiv, No-Show, spät storniert) und bezahlt war. Abgelaufene
+  -- oder kostenlos stornierte Buchungen bleiben draußen.
+  IF NOT v_is_initiator AND NOT public.current_user_is_admin()
+     AND NOT EXISTS (SELECT 1 FROM public.memberships m JOIN public.payments p ON p.membership_id = m.id
+                     WHERE m.ride_group_id = p_group AND m.user_id = v_uid
+                       AND m.status IN ('active','no_show','cancelled_late')
+                       AND p.status IN ('paid','retained','transfer_failed','transferred','refunded')) THEN
     RETURN NULL;
   END IF;
   IF g.settlement_model <> 'receipt' THEN RETURN jsonb_build_object('model', 'fixed'); END IF;
   SELECT * INTO s FROM public.ride_settlements WHERE ride_group_id = p_group;
   IF NOT FOUND THEN RETURN jsonb_build_object('model', 'receipt', 'status', NULL); END IF;
+  v_hold := s.status = 'no_receipt_hold'
+    OR (s.status = 'escalated' AND s.receipts_count = 0 AND 'no_receipt_declared' = ANY(s.escalation_reasons));
 
   v_view := public.can_view_receipt_image(p_group);
   SELECT coalesce(jsonb_agg(jsonb_build_object(
@@ -1474,11 +1507,16 @@ BEGIN
     v_init := jsonb_build_object(
       'expected_payout_cents', v_payout,
       'expected_label', CASE WHEN s.status = 'settled' THEN 'ausgezahlt' ELSE 'voraussichtlich' END,
+      -- mit offenen Forderungen verrechnet (G.6): so viel weniger kommt an
+      'netted_cents', (SELECT coalesce(sum(rr.amount_cents), 0)::integer
+                       FROM public.receivable_recoveries rr JOIN public.payments p ON p.id = rr.payment_id
+                       WHERE p.ride_group_id = p_group),
       'objections_open', (SELECT count(*) FROM public.receipt_objections o
                           WHERE o.ride_group_id = p_group AND o.status = 'open'),
       'can_upload', v_can_upload,
       'next_action', CASE
-        WHEN v_can_upload AND s.status IN ('pending_ride','awaiting_receipt','resubmit_requested','no_receipt_hold')
+        WHEN v_can_upload AND (s.status IN ('pending_ride','awaiting_receipt','resubmit_requested','no_receipt_hold')
+                               OR v_hold)
           THEN 'upload_receipt'
         WHEN EXISTS (SELECT 1 FROM public.receipt_objections o
                      WHERE o.ride_group_id = p_group AND o.status = 'open' AND o.initiator_response IS NULL)
@@ -1497,6 +1535,9 @@ BEGIN
     'shared_amount_cents', CASE WHEN v_known THEN v_shared END,
     'final_seat_share_cents', CASE WHEN v_known THEN v_f END,
     'objection_deadline', s.objection_deadline,
+    -- Regeln ohne Beleg gelten (B.4 4b): Sperre, oder "kein Beleg" erklärt und
+    -- noch kein Beleg da. Gleiche Regel wie inNoReceiptHold (settlement.ts).
+    'no_receipt_hold', v_hold,
     'settle_due_at', s.settle_due_at,
     'receipt_due_at', s.receipt_due_at,
     'effective_departure_at', s.effective_departure_at,
@@ -1510,7 +1551,7 @@ END $$;
 --   action: upload_receipt | check_receipt | attest_ride | respond_objection | NULL
 --   chip:   Initiator:in receipt_missing | resubmit_needed | receipt_in_review
 --           | payout_expected | paid_out
---           Mitfahrer:in waiting_for_receipt | in_review | refund_expected | refunded
+--           Mitfahrer:in waiting_for_receipt | in_review | refund_expected | refund_delayed | refunded
 CREATE OR REPLACE FUNCTION public.get_my_settlement_actions()
 RETURNS TABLE (ride_group_id uuid, role text, action text, chip text, status text,
                due_at timestamptz, amount_cents integer)
@@ -1549,7 +1590,7 @@ BEGIN
       action := v_init->>'next_action';
       IF r.status IN ('pending_ride','awaiting_receipt') THEN
         chip := 'receipt_missing'; due_at := r.receipt_due_at;
-      ELSIF r.status = 'no_receipt_hold' THEN
+      ELSIF (v->>'no_receipt_hold')::boolean THEN
         chip := 'receipt_missing'; due_at := r.hold_backstop_at;
       ELSIF r.status = 'resubmit_requested' THEN
         chip := 'resubmit_needed';
@@ -1560,19 +1601,30 @@ BEGIN
         chip := 'payout_expected'; due_at := r.settle_due_at;
         amount_cents := (v_init->>'expected_payout_cents')::integer;
       ELSIF r.status = 'settled' THEN
-        chip := 'paid_out'; amount_cents := (v_init->>'expected_payout_cents')::integer;
+        chip := 'paid_out';
+        amount_cents := (v_init->>'expected_payout_cents')::integer - coalesce((v_init->>'netted_cents')::integer, 0);
       END IF;
     ELSE
       v_my := v->'my';
       IF v_my IS NULL OR jsonb_typeof(v_my) <> 'object' THEN CONTINUE; END IF;
       role := 'rider';
-      IF r.status IN ('pending_ride','awaiting_receipt','resubmit_requested','no_receipt_hold') THEN
+      IF r.status IN ('pending_ride','awaiting_receipt','resubmit_requested','no_receipt_hold')
+         OR (v->>'no_receipt_hold')::boolean THEN
         chip := 'waiting_for_receipt';
-        IF r.status = 'no_receipt_hold' AND (v_my->>'witness')::boolean AND jsonb_typeof(v_my->'attestation') <> 'object' THEN
+        IF (v->>'no_receipt_hold')::boolean AND (v_my->>'witness')::boolean
+           AND (jsonb_typeof(v_my->'attestation') <> 'object' OR v_my->'attestation'->>'ride_happened' IS NULL) THEN
           action := 'attest_ride'; due_at := r.hold_backstop_at;
         END IF;
+      ELSIF r.status = 'settled' AND v_my->>'refunded_cents' IS NOT NULL THEN
+        chip := 'refunded'; amount_cents := (v_my->>'refunded_cents')::integer;
+      ELSIF r.status = 'settled' AND coalesce((v_my->>'expected_refund_cents')::integer, 0) > 0
+            AND v_my->>'refund_status' IN ('failed','canceled','blocked_chargeback') THEN
+        -- Erstattung hängt: nie "Erstattet" zeigen, solange nichts zurück ist
+        chip := 'refund_delayed'; amount_cents := (v_my->>'expected_refund_cents')::integer;
+      ELSIF r.status = 'settled' AND coalesce((v_my->>'expected_refund_cents')::integer, 0) > 0 THEN
+        chip := 'refund_expected'; amount_cents := (v_my->>'expected_refund_cents')::integer;
       ELSIF r.status = 'settled' THEN
-        chip := 'refunded'; amount_cents := coalesce((v_my->>'refunded_cents')::integer, (v_my->>'expected_refund_cents')::integer);
+        chip := 'refunded'; amount_cents := 0;
       ELSIF (v->>'amount_final')::boolean OR r.status = 'executing' THEN
         chip := 'refund_expected'; amount_cents := (v_my->>'expected_refund_cents')::integer;
       ELSE
@@ -1760,13 +1812,14 @@ BEGIN
     'settlement_corrections','initiator_receivables','receivable_recoveries','terms_acceptances']
   LOOP
     EXECUTE format('DROP POLICY IF EXISTS "Admins read" ON public.%I', t);
-    EXECUTE format('CREATE POLICY "Admins read" ON public.%I FOR SELECT TO authenticated USING (public.is_admin(auth.uid()))', t);
+    EXECUTE format('CREATE POLICY "Admins read" ON public.%I FOR SELECT TO authenticated USING (public.current_user_is_admin())', t);
   END LOOP;
 END $$;
+-- Eigene Meldungen und Antworten liest man über get_ride_settlement; die
+-- Tabellen enthalten Prüfdaten (linked_to_initiator, initiator_response,
+-- recommendation), die nur Admins sehen.
 DROP POLICY IF EXISTS "Users read own objections" ON public.receipt_objections;
-CREATE POLICY "Users read own objections" ON public.receipt_objections FOR SELECT TO authenticated USING (user_id = auth.uid());
 DROP POLICY IF EXISTS "Users read own attestations" ON public.rider_attestations;
-CREATE POLICY "Users read own attestations" ON public.rider_attestations FOR SELECT TO authenticated USING (user_id = auth.uid());
 DROP POLICY IF EXISTS "Users read own terms" ON public.terms_acceptances;
 CREATE POLICY "Users read own terms" ON public.terms_acceptances FOR SELECT TO authenticated USING (user_id = auth.uid());
 
@@ -1785,6 +1838,8 @@ REVOKE ALL ON FUNCTION
   public.settlement_refund_transition_allowed(text, text),
   public.ride_resale_allocation(uuid),
   public.is_admin(uuid),
+  public.current_user_is_admin(),
+  public.storage_object_owner(text, text),
   public.receipt_ride_id(text),
   public.can_upload_receipt(uuid),
   public.can_upload_witness_photo(uuid),
@@ -1809,7 +1864,7 @@ FROM PUBLIC, anon, authenticated;
 
 -- Für eingeloggte Nutzer (Policies, Storage, Rideseite, Dashboard)
 GRANT EXECUTE ON FUNCTION
-  public.is_admin(uuid),
+  public.current_user_is_admin(),
   public.receipt_ride_id(text),
   public.can_upload_receipt(uuid),
   public.can_upload_witness_photo(uuid),
@@ -1820,6 +1875,8 @@ TO authenticated, service_role;
 
 -- Nur Edge Functions (service_role)
 GRANT EXECUTE ON FUNCTION
+  public.is_admin(uuid),
+  public.storage_object_owner(text, text),
   public.settlement_config_int(text, integer),
   public.settlement_config_bool(text, boolean),
   public.settlement_config_text(text, text),

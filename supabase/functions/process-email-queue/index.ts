@@ -23,7 +23,7 @@ async function reportNotice(supabase: any, queue: string, payload: Record<string
     p_ride: notice.ride_group_id,
     p_kind: notice.kind,
     p_shown_amount_cents: notice.shown_amount_cents,
-    p_generation: notice.generation,
+    p_generation: notice.generation ?? null,
   })
   if (error) console.error('mark_settlement_notice_sent failed', { ride: notice.ride_group_id, error })
 }

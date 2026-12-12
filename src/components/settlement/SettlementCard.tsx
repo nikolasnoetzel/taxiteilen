@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { formatEuro } from "@/lib/pricing";
-import { rideWindowDates, type SettlementTerms } from "@/lib/settlement";
+import { isNoReceiptHold, rideWindowDates, type SettlementTerms } from "@/lib/settlement";
 import type { RideSettlementView } from "@/integrations/supabase/types";
 import {
   RECEIPT_PROBLEM_REASONS,
@@ -47,7 +47,94 @@ export interface SettlementCardProps {
   otherPersons: number;
   fareLowCents: number | null;
   connectReady?: boolean;
+  /** answer preselected from the mail link (?fahrt=ja|nein|nicht-dabei); still needs an explicit send */
+  presetRideAnswer?: RideAnswer | null;
   onChanged: () => void;
+}
+
+export type RideAnswer = "yes" | "no" | "not_there";
+
+/** The no-receipt rules apply: hold, or "kein Beleg" declared and still no receipt (same rule as the cron). */
+function holdOf(view: ReceiptView, extra: SettlementExtra | null | undefined): boolean {
+  return Boolean(view.no_receipt_hold) || isNoReceiptHold({
+    status: view.status,
+    receiptsCount: (view.receipts ?? []).length,
+    noReceiptDeclared: Boolean(extra?.no_receipt_declared),
+  });
+}
+
+/** What is distributed: min(F, R_cap). */
+function countedOf(view: ReceiptView, extra: SettlementExtra | null | undefined, terms: SettlementTerms): number | null {
+  if (extra?.counted_amount_cents != null) return extra.counted_amount_cents;
+  if (view.shared_amount_cents == null) return null;
+  return Math.min(view.shared_amount_cents, view.r_cap_cents ?? terms.rCapCents);
+}
+
+/**
+ * One-shot answer (attestations): the chips only select, a button sends
+ * (WCAG 3.2.2: arrow keys on a radio group must not submit). "Nein" and
+ * "War nicht dabei" need a second confirmation because they stop the payout.
+ */
+function AnswerQuestion<T extends string>({
+  legend,
+  options,
+  initial,
+  negative,
+  busy,
+  onSend,
+}: {
+  legend: string;
+  options: readonly { value: T; label: string }[];
+  initial?: T | null;
+  negative: readonly T[];
+  busy: boolean;
+  onSend: (value: T) => void;
+}) {
+  const [value, setValue] = useState<T | null>(initial ?? null);
+  const [confirming, setConfirming] = useState(false);
+  const label = options.find((o) => o.value === value)?.label;
+  return (
+    <div className="space-y-3">
+      <ChoiceChips
+        legend={legend}
+        value={value}
+        options={options}
+        onChange={(v) => {
+          setValue(v);
+          setConfirming(false);
+        }}
+      />
+      {confirming && value ? (
+        <div className="space-y-2 rounded-xl border border-destructive/40 bg-destructive/5 p-3" role="alert">
+          <p className="text-sm font-semibold">
+            Du antwortest „{label}“. Das können wir danach nicht mehr ändern. Sicher?
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="destructive" disabled={busy} onClick={() => onSend(value)}>
+              {busy ? <Loader2 className="animate-spin" aria-hidden /> : null}
+              Ja, so senden
+            </Button>
+            <Button variant="outline" disabled={busy} onClick={() => setConfirming(false)}>
+              Zurück
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Button
+          variant="outline"
+          disabled={busy || value === null}
+          onClick={() => {
+            if (value === null) return;
+            if (negative.includes(value)) setConfirming(true);
+            else onSend(value);
+          }}
+        >
+          {busy ? <Loader2 className="animate-spin" aria-hidden /> : null}
+          Antwort senden
+        </Button>
+      )}
+    </div>
+  );
 }
 
 function useReceiptImages(rideId: string, enabled: boolean) {
@@ -191,8 +278,11 @@ function InitiatorView(props: SettlementCardProps) {
   const departed = new Date(departureAt).getTime() <= now;
   const soon = new Date(departureAt).getTime() - 30 * 60_000 <= now;
   const nrCap = view.richtpreis_cents ? noReceiptCapCents(view.richtpreis_cents, fareLowCents) : null;
+  const hold = holdOf(view, extra);
   const text = initiatorStatusText({
     status,
+    noReceiptHold: hold,
+    countedCents: countedOf(view, extra, terms),
     richtpreisCents: terms.richtpreisCents,
     expectedAtRichtpreisCents: expectedPayoutAt(terms, otherPersons, terms.richtpreisCents),
     receiptTotalCents: extra?.receipt_total_cents,
@@ -205,10 +295,12 @@ function InitiatorView(props: SettlementCardProps) {
   });
   const uploadStates = ["awaiting_receipt", "resubmit_requested", "no_receipt_hold"];
   const canUpload = Boolean(init?.can_upload);
-  const showUpload = canUpload && (uploadStates.includes(status ?? "") || (status === "pending_ride" && departed));
-  const canReplace = canUpload && !showUpload && ["in_review", "escalated", "approved", "extracting"].includes(status ?? "");
+  // After "kein Beleg" (escalated, no receipt) the initiator can still upload one: same form as in the hold.
+  const showUpload = canUpload && (uploadStates.includes(status ?? "") || hold || (status === "pending_ride" && departed));
+  const canReplace = canUpload && !showUpload && !hold && ["in_review", "escalated", "approved", "extracting"].includes(status ?? "");
   const due =
-    status === "resubmit_requested" ? extra?.resubmit_due_at : status === "no_receipt_hold" ? extra?.hold_backstop_at : view.receipt_due_at;
+    status === "resubmit_requested" ? extra?.resubmit_due_at : hold ? extra?.hold_backstop_at : view.receipt_due_at;
+  const netted = init?.netted_cents ?? 0;
   const left = hoursLeft(due, now);
   const windowDates = view.effective_departure_at ? rideWindowDates(view.effective_departure_at, durationMin) : [];
   const quoteOpen =
@@ -236,7 +328,8 @@ function InitiatorView(props: SettlementCardProps) {
       )}
       {status === "settled" && init?.expected_payout_cents != null && (
         <p className="text-sm font-semibold" role="status">
-          Ausgezahlt: {formatEuro(init.expected_payout_cents)}
+          Ausgezahlt: {formatEuro(init.expected_payout_cents - netted)}
+          {netted > 0 ? ` (${formatEuro(netted)} mit einer offenen Forderung verrechnet)` : ""}
         </p>
       )}
       {showUpload && left !== null && <p className="text-sm font-semibold">Noch {left} {left === 1 ? "Stunde" : "Stunden"}</p>}
@@ -250,6 +343,7 @@ function InitiatorView(props: SettlementCardProps) {
           windowDates={windowDates}
           allowNoReceipt={status === "awaiting_receipt" || status === "resubmit_requested" || (status === "pending_ride" && departed)}
           noReceiptCapCents={nrCap}
+          title={status === "escalated" && hold ? "Beleg doch hochladen" : undefined}
           onDone={onChanged}
         />
       )}
@@ -308,24 +402,29 @@ function WitnessPhoto({ rideId, onDone }: { rideId: string; onDone: () => void }
 }
 
 function RiderView(props: SettlementCardProps) {
-  const { rideId, view, extra, initiatorName, onChanged } = props;
+  const { rideId, view, extra, initiatorName, terms, onChanged } = props;
   const my = view.my;
   const status = view.status;
   const [busy, setBusy] = useState(false);
   if (!my) return null;
   const witness = my.witness;
+  const hold = holdOf(view, extra);
   const amountKnown = Boolean(view.amount_final) && view.shared_amount_cents != null;
+  const counted = countedOf(view, extra, terms);
+  const capped = amountKnown && counted != null && counted < view.shared_amount_cents!;
   const text = riderStatusText({
     status,
     initiatorName,
     amountFinal: amountKnown,
     backstopAt: extra?.hold_backstop_at,
     refundedCents: my.refunded_cents ?? my.expected_refund_cents,
+    refundStatus: my.refunded_cents != null ? (my.refund_status ?? "succeeded") : my.refund_status,
+    noReceiptHold: hold,
   });
-  const showReceipt = ["extracting", "in_review", "approved", "escalated"].includes(status ?? "");
+  const showReceipt = !hold && ["extracting", "in_review", "approved", "escalated"].includes(status ?? "");
   const answered = my.attestation?.receipt_answer != null;
   const askReceipt = showReceipt && witness && !answered && (view.receipts ?? []).length > 0;
-  const askRide = status === "no_receipt_hold" && witness && my.attestation?.ride_happened == null;
+  const askRide = hold && witness && my.attestation?.ride_happened == null;
   const settledAt = extra?.settled_at ? new Date(extra.settled_at).getTime() : null;
   const postWindow = status === "settled" && settledAt !== null && Date.now() < settledAt + 30 * 86_400_000;
   const receiptReasons = my.can_object || postWindow;
@@ -356,10 +455,15 @@ function RiderView(props: SettlementCardProps) {
       {showReceipt && amountKnown && (
         <div className="space-y-1 text-sm">
           <p>
-            {extra?.receipt_total_cents != null && extra.receipt_total_cents !== view.shared_amount_cents
-              ? `Taxipreis laut Beleg: ${formatEuro(extra.receipt_total_cents)}, verteilt: ${formatEuro(view.shared_amount_cents!)}`
+            {capped || (extra?.receipt_total_cents != null && extra.receipt_total_cents !== view.shared_amount_cents)
+              ? `Taxipreis laut Beleg: ${formatEuro(extra?.receipt_total_cents ?? view.shared_amount_cents!)}, verteilt: ${formatEuro(capped ? counted! : view.shared_amount_cents!)}`
               : `Taxipreis laut Beleg: ${formatEuro(view.shared_amount_cents!)}`}
           </p>
+          {capped && (
+            <p>
+              Verteilt werden höchstens {formatEuro(counted!)} (Richtpreis plus 10 %). Den Rest trägt {initiatorName}.
+            </p>
+          )}
           {my.expected_share_cents != null && my.expected_fee_cents != null && (
             <p>
               Dein Anteil: {formatEuro(my.expected_share_cents)} + {formatEuro(my.expected_fee_cents)} Gebühr
@@ -372,14 +476,15 @@ function RiderView(props: SettlementCardProps) {
       )}
       {askReceipt && (
         <div className="space-y-2">
-          <ChoiceChips
+          <AnswerQuestion
             legend="Passt der Beleg zu eurer Fahrt?"
-            value={null}
             options={[
               { value: "confirm", label: "Ja" },
               { value: "deny", label: "Nein" },
-            ]}
-            onChange={(v) => !busy && attest({ ride_group_id: rideId, receipt_answer: v })}
+            ] as const}
+            negative={["deny"] as const}
+            busy={busy}
+            onSend={(v) => attest({ ride_group_id: rideId, receipt_answer: v })}
           />
           {view.objection_deadline && <p className="text-xs text-muted-foreground">Frist: {formatDeadline(view.objection_deadline)}</p>}
         </div>
@@ -390,15 +495,17 @@ function RiderView(props: SettlementCardProps) {
         </p>
       )}
       {askRide && (
-        <ChoiceChips
+        <AnswerQuestion<RideAnswer>
           legend="Hat die Fahrt mit dir stattgefunden?"
-          value={null}
           options={[
             { value: "yes", label: "Ja" },
             { value: "no", label: "Nein" },
             { value: "not_there", label: "War nicht dabei" },
           ]}
-          onChange={(v) => !busy && attest({ ride_group_id: rideId, ride_happened: v })}
+          initial={props.presetRideAnswer ?? null}
+          negative={["no", "not_there"]}
+          busy={busy}
+          onSend={(v) => attest({ ride_group_id: rideId, ride_happened: v })}
         />
       )}
       {my.objection && my.objection.status === "open" && (

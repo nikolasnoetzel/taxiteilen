@@ -284,15 +284,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   LIMIT greatest(least(p_limit, 1000), 1);
 $$;
 
--- Speicherobjekte ohne Zweck: Originale älter als 1 Stunde (submit-receipt
--- löscht sie sonst sofort) und Objekte im Bucket receipts ohne Beleg-,
+-- Speicherobjekte ohne Zweck: Originale älter als 45 Minuten (submit-receipt
+-- löscht sie sonst sofort; der Lauf alle 15 Minuten hält damit "spätestens
+-- nach einer Stunde" aus H.4 ein) und Objekte im Bucket receipts ohne Beleg-,
 -- Bestätigungs-, Meldungs- oder Übungszeile, älter als 24 Stunden.
 CREATE OR REPLACE FUNCTION public.receipt_storage_orphans(p_limit integer DEFAULT 500)
 RETURNS TABLE (bucket_id text, name text, created_at timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT o.bucket_id, o.name, o.created_at
   FROM storage.objects o
-  WHERE (o.bucket_id = 'receipt-originals' AND o.created_at < now() - interval '1 hour')
+  WHERE (o.bucket_id = 'receipt-originals' AND o.created_at < now() - interval '45 minutes')
      OR (o.bucket_id = 'receipts' AND o.created_at < now() - interval '24 hours'
          AND NOT EXISTS (SELECT 1 FROM public.receipts r WHERE r.storage_path = o.name)
          AND NOT EXISTS (SELECT 1 FROM public.rider_attestations a WHERE a.meter_photo_path = o.name)
@@ -324,7 +325,9 @@ TO service_role;
 DO $$ BEGIN
   PERFORM cron.schedule('taxiteilen-settlement', '3-59/10 * * * *',
     $cmd$SELECT public.invoke_edge_function('cron-settlement')$cmd$);
-  PERFORM cron.schedule('taxiteilen-receipt-retention', '17 3 * * *',
+  -- alle 15 Minuten: Quarantäne-Originale spätestens nach einer Stunde weg
+  -- (H.4); die Fahrt-Bereinigung ist idempotent (receipt_retention_done).
+  PERFORM cron.schedule('taxiteilen-receipt-retention', '2-59/15 * * * *',
     $cmd$SELECT public.invoke_edge_function('cron-receipt-retention')$cmd$);
 EXCEPTION WHEN OTHERS THEN
   RAISE WARNING 'cron scheduling skipped: %', SQLERRM;

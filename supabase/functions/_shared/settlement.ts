@@ -605,6 +605,21 @@ export const SETTLEMENT_TRANSITIONS: Readonly<Record<SettlementStatus, readonly 
 };
 
 /** True if from -> to is a B.3 transition, or a same-state patch of a non-terminal state. */
+/**
+ * The no-receipt rules apply (B.4 4b): no_receipt_hold, or the initiator
+ * declared "kein Beleg" (escalated with no_receipt_declared) and there is still
+ * no receipt. One predicate for the cron (backstop, hold), the rider question
+ * "Hat die Fahrt stattgefunden?" and the status texts.
+ */
+export function isNoReceiptHold(input: {
+  status: SettlementStatus | null | undefined;
+  receiptsCount: number;
+  noReceiptDeclared: boolean;
+}): boolean {
+  if (input.status === "no_receipt_hold") return true;
+  return input.status === "escalated" && input.receiptsCount === 0 && input.noReceiptDeclared;
+}
+
 export function canTransition(from: SettlementStatus, to: SettlementStatus): boolean {
   if (from === to) return !TERMINAL_SETTLEMENT_STATUSES.includes(from);
   return SETTLEMENT_TRANSITIONS[from]?.includes(to) ?? false;

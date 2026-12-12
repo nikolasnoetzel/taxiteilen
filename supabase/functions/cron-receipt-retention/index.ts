@@ -1,4 +1,4 @@
-// Daily ('17 3 * * *'): retention of receipt data (spec H.4, E.1).
+// Every 15 minutes ('2-59/15 * * * *'): retention of receipt data (spec H.4, E.1).
 // 1. Rides settled or voided more than image_retention_days ago, with nothing
 //    open (objection, dispute or chargeback, blocked refund, correction):
 //    receipt images and witness meter photos are deleted from storage and the
@@ -6,11 +6,14 @@
 //    raw_output, receipt_objections note/initiator_response, decision_note).
 //    Amounts, dates, codes, labels, check results, hashes and content keys
 //    stay (tax retention). input_snapshot holds no free text (codes and
-//    amounts only), so it stays as well.
-// 2. Quarantine originals older than 1 h and objects in 'receipts' without a
-//    row that points to them, older than 24 h, are deleted.
-// phash stays: the column is NOT NULL (foundation) and the duplicate search
-// only looks back phash_lookback_days (find_similar_receipts p_since).
+//    amounts only), so it stays as well. The taxi number the initiator typed
+//    (receipts.declared_taxi_number) goes with the image.
+// 2. Quarantine originals older than 45 min (so at the latest after 1 h with
+//    this schedule) and objects in 'receipts' without a row that points to
+//    them, older than 24 h, are deleted.
+// 3. The image fingerprint (receipts.phash) is cleared once it is older than
+//    phash_lookback_days: the duplicate search never looks further back.
+// The ride purge marks receipt_retention_done, so frequent runs repeat nothing.
 // With receipt_model_enabled = false there are no receipt rides: empty runs.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
@@ -24,7 +27,7 @@ serve(handler(async (req) => {
   const admin = adminClient();
   await requireCronSecret(req, admin);
   const config = await loadSettlementConfig(admin, 0);
-  const result = { rides_purged: 0, images_deleted: 0, originals_deleted: 0, orphans_deleted: 0, errors: 0 };
+  const result = { rides_purged: 0, images_deleted: 0, originals_deleted: 0, orphans_deleted: 0, phash_cleared: 0, errors: 0 };
 
   const { data: due, error } = await admin.rpc("receipt_retention_due", {
     p_days: config.image_retention_days, p_limit: RIDES_PER_RUN,
@@ -38,6 +41,16 @@ serve(handler(async (req) => {
       result.errors++;
       console.error("cron-receipt-retention: ride failed", { ride: row.ride_group_id, error: (err as Error).message });
     }
+  }
+
+  const phashCutoff = new Date(Date.now() - config.phash_lookback_days * 86_400_000).toISOString();
+  const { data: cleared, error: phashError } = await admin.from("receipts").update({ phash: null })
+    .lt("uploaded_at", phashCutoff).not("phash", "is", null).select("id");
+  if (phashError) {
+    result.errors++;
+    console.error("cron-receipt-retention: phash purge failed", { error: phashError.message });
+  } else {
+    result.phash_cleared = (cleared ?? []).length;
   }
 
   const { data: orphans, error: orphanError } = await admin.rpc("receipt_storage_orphans", { p_limit: OBJECTS_PER_RUN });
@@ -83,6 +96,8 @@ async function purgeRide(admin: SupabaseClient, rideId: string): Promise<number>
   const updates = [
     admin.from("receipts").update({ storage_path: null, image_deleted_at: now })
       .eq("ride_group_id", rideId).not("storage_path", "is", null),
+    admin.from("receipts").update({ declared_taxi_number: null })
+      .eq("ride_group_id", rideId).not("declared_taxi_number", "is", null),
     admin.from("rider_attestations").update({ meter_photo_path: null }).eq("ride_group_id", rideId),
     admin.from("receipt_objections").update({ meter_photo_path: null, note: null, initiator_response: null })
       .eq("ride_group_id", rideId),

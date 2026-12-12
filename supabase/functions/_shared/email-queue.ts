@@ -28,8 +28,8 @@ export interface SettlementNotice {
   ride_group_id: string;
   kind: "receipt" | "amount";
   shown_amount_cents: number | null;
-  /** ride_settlements.notice_generation when queued; null for notices queued before the field existed */
-  generation: number | null;
+  /** ride_settlements.notice_generation when queued (absent: queued before the field existed, not checked) */
+  generation?: number;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -48,6 +48,6 @@ export function settlementNotice(payload: { notice?: unknown } | null | undefine
   }
   return {
     ride_group_id: n.ride_group_id, kind: n.kind, shown_amount_cents: (shown as number | null | undefined) ?? null,
-    generation: (generation as number | null | undefined) ?? null,
+    ...(typeof generation === "number" ? { generation } : {}),
   };
 }

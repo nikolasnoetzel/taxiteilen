@@ -179,3 +179,42 @@ describe("digest and nightly slots (Europe/Berlin)", () => {
     expect(nightlySlot(at("2026-07-14T01:13:00Z"))).toBe("2026-07-14");
   });
 });
+
+describe("review fixes: timers that never fired", () => {
+  const from = (estimates: Array<string | null>, over: Partial<TickRow> = {}) =>
+    row({ direction: "from_hub", flightEstimates: estimates, ...over });
+
+  it("S7: a delay first reported after the scheduled time still moves T0' later", () => {
+    // departure 05:30, flight on time until then; at 05:35 the estimate says 07:00
+    const r = from(["2026-12-14T07:00:00.000Z"], { status: "awaiting_receipt" });
+    const actions = planTick(r, at("2026-12-14T05:43:00Z"), config);
+    expect(actions).toContainEqual({
+      kind: "update_departure", effectiveDepartureAt: "2026-12-14T07:00:00.000Z", receiptDueAt: "2026-12-17T07:00:00.000Z",
+    });
+  });
+
+  it("S7: after T0' passed it never moves earlier, and polling ends at departure + 2 h", () => {
+    const r = from(["2026-12-14T05:40:00.000Z"], { status: "awaiting_receipt", effectiveDepartureAt: "2026-12-14T06:00:00.000Z" });
+    expect(planTick(r, at("2026-12-14T06:10:00Z"), config).some((a) => a.kind === "update_departure")).toBe(false);
+    const later = from(["2026-12-14T08:00:00.000Z"], { status: "awaiting_receipt", effectiveDepartureAt: "2026-12-14T06:00:00.000Z" });
+    expect(planTick(later, at("2026-12-14T06:10:00Z"), config).some((a) => a.kind === "update_departure")).toBe(true);
+    expect(planTick(later, at("2026-12-14T07:31:00Z"), config).some((a) => a.kind === "update_departure")).toBe(false);
+  });
+
+  it("S3: an approved no-receipt decision whose notice never went out alerts after 6 h", () => {
+    const r = row({ status: "approved", decision: "settle_no_receipt", decidedAt: "2026-12-19T10:00:00.000Z", submittedAt: null });
+    expect(kinds(r, "2026-12-19T15:59:00Z")).not.toContain("notice_missing");
+    expect(kinds(r, "2026-12-19T16:00:00Z")).toContain("notice_missing");
+    expect(kinds({ ...r, heldRiders: 0 }, "2026-12-19T16:00:00Z")).toEqual([]);
+  });
+
+  it("S3: approved and notified but without settle_due_at (a raised amount notice lost) alerts after 6 h", () => {
+    const r = row({
+      status: "approved", decision: "approve", decidedAt: "2026-12-15T10:00:00.000Z", submittedAt: "2026-12-14T09:00:00.000Z",
+      riderNotifiedAt: "2026-12-14T09:05:00.000Z", settleDueAt: null,
+    });
+    expect(kinds(r, "2026-12-15T15:59:00Z")).not.toContain("settle_due_missing");
+    expect(kinds(r, "2026-12-15T16:00:00Z")).toContain("settle_due_missing");
+    expect(kinds({ ...r, settleDueAt: "2026-12-17T10:00:00.000Z" }, "2026-12-15T16:00:00Z")).not.toContain("settle_due_missing");
+  });
+});

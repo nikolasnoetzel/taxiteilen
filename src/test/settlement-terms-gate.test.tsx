@@ -48,6 +48,7 @@ vi.mock("@/lib/api", async (orig) => {
 });
 
 import TermsGate from "@/components/TermsGate";
+import { requestTermsConsent } from "@/lib/terms-request";
 
 function renderGate() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -106,5 +107,30 @@ describe("TermsGate and the receipt switch (H.3, dark launch)", () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("switch on: the new terms never block the app; 'Später' closes, a receipt action asks again", async () => {
+    state.config = { receipt_model_enabled: true, terms_version_receipt: "receipt-1" };
+    state.configError = null;
+    renderGate();
+    expect(await screen.findByText("Unsere AGB haben sich geändert")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Abmelden" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Später" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(state.acceptTerms).not.toHaveBeenCalled();
+    // e.g. join-ride answered terms_update_required
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 2));
+      requestTermsConsent();
+    });
+    expect(await screen.findByText("Unsere AGB haben sich geändert")).toBeInTheDocument();
+  });
+
+  it("switch off: the first consent (no terms at all yet) still cannot be put off", async () => {
+    state.profile = { terms_accepted_at: null };
+    renderGate();
+    expect(await screen.findByText("Fast geschafft")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Später" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Abmelden" })).toBeInTheDocument();
   });
 });

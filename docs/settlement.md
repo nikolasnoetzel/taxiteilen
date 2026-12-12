@@ -98,7 +98,9 @@ Do 17.12. 06:30, die Regel ohne Beleg entscheidet Di 22.12. 06:30 (P11).
 
 Neue Cron-Jobs (kommen mit der Migration `20261215110000`):
 `taxiteilen-settlement` alle 10 min (`3-59/10 * * * *`) und
-`taxiteilen-receipt-retention` täglich 03:17. Solange der Schalter aus ist,
+`taxiteilen-receipt-retention` alle 15 min (`2-59/15 * * * *`, damit
+Quarantäne-Originale spätestens nach einer Stunde weg sind; die Bereinigung
+einer Fahrt läuft nur einmal). Solange der Schalter aus ist,
 gibt es keine Beleg-Fahrten und jeder Lauf ist leer. `verify_jwt` ist für
 `cron-settlement`, `extract-receipt` und `cron-receipt-retention` aus
 (`supabase/config.toml`, Cron-Secret wie bei den anderen Crons).

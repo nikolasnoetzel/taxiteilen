@@ -36,6 +36,8 @@ const FUNCTIONS = [
   "create-ride",
   "cron-lock-rides",
   "cron-payout",
+  "cron-receipt-retention",
+  "cron-reminders",
   "cron-settlement",
   "declare-no-receipt",
   "join-ride",
@@ -384,7 +386,8 @@ export function fakeSupabaseClient() {
         !o.path.slice(folder.length + 1).includes("/") && (!opts?.search || o.path.slice(folder.length + 1).includes(opts.search)));
       return {
         data: objs.slice(0, opts?.limit ?? 100).map((o) => ({
-          name: o.path.slice(folder.length + 1), id: o.path, owner: o.owner, created_at: o.created_at, metadata: { size: o.bytes.length },
+          // Like storage-js: list() never returns the owner (storage_object_owner does).
+          name: o.path.slice(folder.length + 1), id: o.path, created_at: o.created_at, metadata: { size: o.bytes.length },
         })),
         error: null,
       };

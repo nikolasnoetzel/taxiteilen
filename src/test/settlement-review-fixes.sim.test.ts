@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { World, fakeSupabaseClient } from "./settlement-sim/world";
 import { StripeError } from "./settlement-sim/stripe-sim";
-import { blindRead, blindReadAndApprove, MIN, receiptRide, type RideSetup, settle, uploadAndSubmit } from "./settlement-sim/scenario";
+import { blindRead, blindReadAndApprove, decide, MIN, receiptBody, receiptRide, type RideSetup, settle, uploadAndSubmit } from "./settlement-sim/scenario";
 import { committedSettlementCents } from "../../supabase/functions/_shared/stripe-settlement";
 
 vi.mock("https://deno.land/std@0.190.0/http/server.ts", async () => {
@@ -327,5 +327,174 @@ describe("S6: an admin dissolve on an old version loses against a concurrent app
     expect(res.body.error).toBe("version_conflict");
     expect(w.settlement(r.ride).status).toBe("approved");
     expect(w.ride(r.ride).status).toBe("locked");
+  });
+});
+
+describe("S1/S2: rider notices delivered late or from an older receipt", () => {
+  const riderNotices = () => w.queued().filter((m) => m.notice && m.label === "receipt_submitted_rider");
+
+  it("S1: an older notice with a lower figure delivered after the raised one neither lowers shown nor drops settle_due_at", async () => {
+    const r = await receiptRide(w);
+    if (Date.now() < Date.parse(r.departure) + 2 * 3_600_000) w.setTime(Date.parse(r.departure) + 2 * 3_600_000);
+    await w.ok("submit-receipt", r.initiator, receiptBodyFor(r, 14000));
+    const old = riderNotices()[0];
+    expect(old.notice.shown_amount_cents).toBe(14000);
+    await w.processMail();
+    await blindRead(w, r, { amount: 15000 });
+    await decide(w, r, "adjust", { amount_total_cents: 15000, reason_code: "typo" });
+    const raised = { ...w.settlement(r.ride) };
+    expect(raised.shown_amount_cents).toBe(15000);
+    expect(raised.settle_due_at).toBeTruthy();
+    // the old mail is retried and delivered now
+    await w.db.rpc("enqueue_email", { queue_name: "transactional_emails", payload: old });
+    await w.processMail();
+    const after = w.settlement(r.ride);
+    expect(after.shown_amount_cents).toBe(15000);
+    expect(after.settle_due_at).toBe(raised.settle_due_at);
+    await settle(w, r);
+    expect(w.settlement(r.ride).status).toBe("settled");
+  });
+
+  it("S2: a notice of a replaced receipt does not start the window for the new one", async () => {
+    const r = await receiptRide(w);
+    if (Date.now() < Date.parse(r.departure) + 2 * 3_600_000) w.setTime(Date.parse(r.departure) + 2 * 3_600_000);
+    await w.ok("submit-receipt", r.initiator, receiptBodyFor(r, 16000));
+    const first = { ...w.settlement(r.ride) };
+    const oldNotices = riderNotices();
+    expect(oldNotices.length).toBeGreaterThan(0);
+    // the replacement comes in before process-email-queue drained the first notices
+    await w.ok("submit-receipt", r.initiator, receiptBodyFor(r, 15000, "b"));
+    const replaced = { ...w.settlement(r.ride) };
+    expect(replaced.notice_generation).toBe((first.notice_generation ?? 0) + 1);
+    for (const m of oldNotices) expect(m.notice.generation).toBe(first.notice_generation ?? 0);
+    await w.processMail();
+    const s = w.settlement(r.ride);
+    expect(s.shown_amount_cents).not.toBe(16000);
+    const staleEvents = w.db.all("settlement_events", (e) => e.ride_group_id === r.ride && e.kind === "notice_sent" &&
+      e.payload?.shown_amount_cents === 16000 && Date.parse(e.created_at) >= Date.parse(replaced.updated_at));
+    expect(staleEvents).toEqual([]);
+  });
+
+  function receiptBodyFor(r: RideSetup, total: number, scene = "a") {
+    return receiptBody(w, r, { total, scene });
+  }
+});
+
+describe("S5: a refused backstop writes no review row per tick and alerts once", () => {
+  it("open objection carried into the hold", async () => {
+    const r = await receiptRide(w);
+    await uploadAndSubmit(w, r, { total: 15000 });
+    await w.ok("object-receipt", r.riders[0], { ride_group_id: r.ride, reason_code: "amount_wrong", seen_amount_cents: 12000 });
+    await decide(w, r, "resubmit", { reason_code: "unreadable" });
+    expect(w.settlement(r.ride).status).toBe("resubmit_requested");
+    expect(w.db.all("receipt_objections", (o) => o.ride_group_id === r.ride && o.status === "open")).toHaveLength(1);
+    await w.advanceWithCrons(50 * 3_600_000, 30);
+    expect(w.settlement(r.ride).status).toBe("no_receipt_hold");
+    await w.ok("attest-ride", r.riders[1], { ride_group_id: r.ride, ride_happened: "yes", in_cab_until_end: true });
+    const backstopAt = Date.parse(w.settlement(r.ride).hold_backstop_at);
+    w.setTime(backstopAt + 60_000);
+    await w.advanceWithCrons(3 * 3_600_000, 10, ["cron-settlement"]);
+    expect(w.settlement(r.ride).status).toBe("no_receipt_hold");
+    expect(w.db.all("receipt_reviews", (x) => x.ride_group_id === r.ride && x.kind === "backstop")).toEqual([]);
+    await w.processMail();
+    const alerts = w.adminMails().filter((m) => /Regel nach 5 Tagen ohne Beleg/.test(m.text));
+    expect(alerts).toHaveLength(1);
+  }, 60_000);
+});
+
+describe("X8: an admin never reviews or corrects a ride they are on", () => {
+  it("refuses the initiator-admin in every review phase and logs the refusal", async () => {
+    const r = await receiptRide(w);
+    await uploadAndSubmit(w, r, { total: 15000 });
+    w.db.all("profiles", (p) => p.user_id === r.initiator)[0].is_admin = true;
+    const s = w.settlement(r.ride);
+    const rc = w.db.all("receipts", (x) => x.ride_group_id === r.ride && x.status === "active")[0];
+    const read = await w.call("review-receipt", r.initiator, {
+      ride_group_id: r.ride, phase: "blind_read",
+      blind_read: { receipt_id: rc.id, amount_total_cents: 15000, tip_cents: 0, receipt_datetime: new Date(Date.parse(r.departure) + 70 * MIN).toISOString(), company: "Taxi Kiel", taxi_number: "17", receipt_kind: rc.declared_kind, tse: null },
+    });
+    expect(read.status).toBe(403);
+    expect(read.body.error).toBe("conflict_of_interest");
+    const approve = await w.call("review-receipt", r.initiator, { ride_group_id: r.ride, phase: "decide", decision: "approve", expected_version: s.version });
+    expect(approve.status).toBe(403);
+    expect(approve.body.error).toBe("conflict_of_interest");
+    expect(w.settlement(r.ride).status).toBe(s.status);
+    expect(w.settlement(r.ride).version).toBe(s.version);
+    const events = w.db.all("settlement_events", (e) => e.ride_group_id === r.ride && e.kind === "access_refused");
+    expect(events.map((e) => e.payload.action)).toEqual(["blind_read", "decide"]);
+
+    // An uninvolved admin still decides as before.
+    await blindReadAndApprove(w, r, { amount: 15000 });
+    expect(w.settlement(r.ride).status).toBe("approved");
+  });
+
+  it("refuses a correction by an admin who rode along", async () => {
+    const r = await settledRide();
+    w.db.all("profiles", (p) => p.user_id === r.riders[1])[0].is_admin = true;
+    const p = w.paymentOf(r.ride, r.riders[0]);
+    const res = await w.call("settlement-correction", r.riders[1], { payment_id: p.id, amount_cents: 500, reason_code: "other" });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe("conflict_of_interest");
+    expect(w.db.all("settlement_corrections", (c) => c.payment_id === p.id)).toEqual([]);
+    expect(correctionRefunds()).toEqual([]);
+  });
+});
+
+describe("X5: uploads are checked against storage.objects.owner, not the list() result", () => {
+  it("a rider cannot attach another rider's meter photo", async () => {
+    const r = await receiptRide(w);
+    await uploadAndSubmit(w, r, { total: 15000 });
+    const path = `${r.ride}/witness/${w.db.uuid()}.jpg`;
+    w.upload("receipts", path, new Uint8Array([1, 2, 3]), r.riders[0]);
+    const foreign = await w.call("attest-ride", r.riders[1], { ride_group_id: r.ride, meter_photo_path: path });
+    expect(foreign.status).toBe(400);
+    expect(foreign.body.error).toBe("receipt_file_missing");
+    const own = await w.call("attest-ride", r.riders[0], { ride_group_id: r.ride, meter_photo_path: path });
+    expect(own.status).toBe(200);
+  });
+
+  it("submit-receipt refuses a receipt file that the initiator did not upload", async () => {
+    const r = await receiptRide(w);
+    w.setTime(Date.parse(r.departure) + 2 * 60 * MIN);
+    const body = receiptBody(w, r, { total: 15000 });
+    const stored = w.db.storage.get(`receipts/${body.receipts[0].storage_path}`)!;
+    stored.owner = r.riders[0];
+    const res = await w.call("submit-receipt", r.initiator, body);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("receipt_file_invalid");
+    expect(w.db.all("receipts", (x) => x.ride_group_id === r.ride)).toEqual([]);
+  });
+});
+
+describe("X9: retention clears the typed taxi number and old image fingerprints", () => {
+  it("purges declared_taxi_number with the image, and phash after phash_lookback_days", async () => {
+    const r = await settledRide();
+    const [rc] = w.db.all("receipts", (x) => x.ride_group_id === r.ride);
+    expect(rc.declared_taxi_number).toBe("17");
+    expect(rc.phash).not.toBeNull();
+
+    w.advance(181 * 24 * 60 * MIN);
+    const first = await w.cron("cron-receipt-retention");
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({ rides_purged: 1, errors: 0, phash_cleared: 0 });
+    expect(rc).toMatchObject({ storage_path: null, declared_taxi_number: null });
+    expect(rc.phash).not.toBeNull(); // still inside the 365-day duplicate window
+
+    w.advance(185 * 24 * 60 * MIN);
+    const second = await w.cron("cron-receipt-retention");
+    expect(second.body).toMatchObject({ rides_purged: 0, phash_cleared: 1, errors: 0 });
+    expect(rc.phash).toBeNull();
+  });
+});
+
+describe("D2: the receipt duty reminder is not an optional reminder mail", () => {
+  it("goes out under its own label, riders keep reminder_48h", async () => {
+    const r = await receiptRide(w, { stopAt: "booked" });
+    w.setTime(Date.parse(r.departure) - 47 * 60 * MIN);
+    expect((await w.cron("cron-reminders")).status).toBe(200);
+    await w.processMail();
+    const labels = w.db.all("email_send_log", (l) => l.status === "sent" && /reminder/.test(l.template_name))
+      .map((l) => l.template_name).sort();
+    expect(labels).toEqual(["reminder_48h", "reminder_48h", "reminder_48h", "reminder_initiator_receipt"]);
   });
 });
