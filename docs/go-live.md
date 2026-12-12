@@ -98,17 +98,17 @@ deshalb diese drei Klicks im Dashboard (Projekt `taxiteilen`):
    Vorschau-URLs).
 3. **Settings → Domains → `taxi-teilen.de` hinzufügen** (+ `www.taxi-teilen.de`
    als Redirect). Vercel zeigt danach die nötigen DNS-Einträge an.
-4. **Settings → Environment Variables → `VITE_SITE_URL` (nur Production).**
-   Aus diesem Wert baut der Build jede Canonical-URL, `og:url`,
-   `sitemap.xml`, `robots.txt` und `llms.txt` (`src/config/site.ts`, ohne
-   Wert: `https://taxi-teilen.de`). Ein Production-Build **ohne** gesetzten
-   Wert bricht absichtlich ab (`scripts/prerender.mjs`), damit kein Build mit
-   Canonicals auf `taxi-teilen.de` live geht, solange die Domain noch auf
-   Lovable v1 zeigt.
-   - Bis Phase 5 erledigt ist: `https://taxiteilen.vercel.app`. Besser noch:
-     die SEO-Seiten erst nach Phase 5 nach Production deployen.
-   - Ab Phase 5 (DNS zeigt auf Vercel): `https://taxi-teilen.de`, dann neu
-     deployen (der Wert wird beim Build eingesetzt, nicht zur Laufzeit).
+4. **`VITE_SITE_URL` steht in `.env.production` im Repo** (kein
+   Vercel-Setting nötig). Aus diesem Wert baut der Build jede Canonical-URL,
+   `og:url`, `sitemap.xml`, `robots.txt` und `llms.txt`
+   (`src/config/site.ts`, ohne Wert: `https://taxi-teilen.de`). Ein
+   Production-Build **ohne** Wert bricht absichtlich ab
+   (`scripts/prerender.mjs`), damit kein Build mit Canonicals auf
+   `taxi-teilen.de` live geht, solange die Domain noch auf Lovable v1 zeigt.
+   Eine Vercel-Umgebungsvariable gleichen Namens hätte Vorrang.
+   - Bis Phase 5 erledigt ist: `https://taxiteilen.vercel.app` (Stand heute).
+   - Ab Phase 5 (DNS zeigt auf Vercel): `https://taxi-teilen.de`, committen
+     und neu deployen (der Wert wird beim Build eingesetzt, nicht zur Laufzeit).
 
 ## Phase 5 — Domain umziehen [N bei Namecheap, Rest C]
 
@@ -135,8 +135,8 @@ Die Domain `taxi-teilen.de` liegt bei Namecheap (Nameserver
    `SITE_URL` = `https://taxi-teilen.de` setzen, `ALLOWED_ORIGINS` um
    `https://taxi-teilen.de` ergänzen, Supabase-Auth-Redirects
    ergänzen. Bis dahin gehen Mails vom Übergangsabsender raus.
-5. [N] Vercel → Environment Variables (Production): `VITE_SITE_URL` =
-   `https://taxi-teilen.de` (siehe Phase 4.4), dann **Redeploy**.
+5. [C] In `.env.production`: `VITE_SITE_URL=https://taxi-teilen.de`
+   (siehe Phase 4.4), committen, dann **Redeploy**.
 6. [C] Erst wenn Schritt 4 und 5 erledigt sind (sonst landen Mail-Links und
    Auth-Redirects auf einer Domain, die Supabase noch nicht kennt): in
    `vercel.json` die Weiterleitung von `taxiteilen.vercel.app` auf die

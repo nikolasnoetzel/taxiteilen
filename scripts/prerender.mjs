@@ -98,19 +98,25 @@ function validatePage(entry, file, headHtml, bodyHtml) {
  * VITE_SITE_URL, src/config/site.ts falls back to https://taxi-teilen.de, and
  * until that domain points to Vercel (docs/go-live.md Phase 5) every
  * canonical, og:url and the sitemap would point to the old Lovable v1 site.
+ * The value comes from the environment or from the committed .env.production
+ * (read the same way Vite reads it for the build).
  */
-function checkSiteUrl() {
-  if (process.env.VERCEL_ENV === "production" && !process.env.VITE_SITE_URL) {
+async function checkSiteUrl() {
+  const { loadEnv } = await import("vite");
+  const fromFiles = loadEnv("production", root, "VITE_").VITE_SITE_URL;
+  const siteUrl = process.env.VITE_SITE_URL || fromFiles;
+  if (process.env.VERCEL_ENV === "production" && !siteUrl) {
     throw new Error(
-      "VITE_SITE_URL is not set for this Vercel production build. Set it under Vercel → Settings → Environment Variables (Production): " +
+      "VITE_SITE_URL is not set for this Vercel production build. Set it in .env.production: " +
         "https://taxiteilen.vercel.app while taxi-teilen.de still points to Lovable, https://taxi-teilen.de after the DNS move " +
         "(docs/go-live.md Phase 4.4 and 5).",
     );
   }
+  console.log(`prerender: site origin ${siteUrl || "https://taxi-teilen.de (default)"}`);
 }
 
 async function main() {
-  checkSiteUrl();
+  await checkSiteUrl();
   const templatePath = path.join(distDir, "index.html");
   const ssrEntry = path.join(ssrDir, "entry-server.js");
   if (!existsSync(templatePath)) throw new Error("dist/index.html missing: run `vite build` first");
