@@ -15,7 +15,9 @@ import {
   handleDisputeClosed,
   handleRefundEvent,
   ownRefundCents,
+  receiptCardFingerprint,
   receiptCheckoutFields,
+  storeCardFingerprint,
 } from "../_shared/stripe-settlement-webhook.ts";
 
 /**
@@ -107,6 +109,7 @@ serve(async (req) => {
         // Receipt rides only (metadata.settlement_model): card fingerprint
         // (G.4) and the Checkout AGB consent (H.3). Fixed rides: nothing.
         const receiptFields = await receiptCheckoutFields(stripe, session, chargeId);
+        const cardFingerprint = await receiptCardFingerprint(stripe, session, chargeId);
 
         const { data: payment, error: paidError } = await admin
           .from("payments")
@@ -124,6 +127,7 @@ serve(async (req) => {
         // A DB error must not look like "already settled" (the backstop below
         // would refund a legitimate payment) → 500, Stripe retries.
         if (paidError) throw new Error(`payments update failed: ${paidError.message}`);
+        if (payment && cardFingerprint) await storeCardFingerprint(admin, payment, cardFingerprint);
 
         // Retry race: the rider completed an older, already superseded session
         // while join-ride linked a fresh one → close the fresh one so it can't

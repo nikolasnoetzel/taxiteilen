@@ -612,22 +612,26 @@ export function canTransition(from: SettlementStatus, to: SettlementStatus): boo
 
 export const REFUND_STATUSES = [
   "none", "pending", "succeeded", "failed", "canceled", "manual_paid", "blocked_chargeback", "not_needed_chargeback",
+  "not_needed_refunded",
 ] as const;
 export type SettlementRefundStatus = (typeof REFUND_STATUSES)[number];
 /** C.3: never overwritten by a succeeded/pending event; stale events are ignored. */
 export const STICKY_REFUND_STATUSES: readonly SettlementRefundStatus[] = [
-  "failed", "canceled", "manual_paid", "not_needed_chargeback",
+  "failed", "canceled", "manual_paid", "not_needed_chargeback", "not_needed_refunded",
 ];
 
 export const REFUND_TRANSITIONS: Readonly<Record<SettlementRefundStatus, readonly SettlementRefundStatus[]>> = {
   none: [],
-  pending: ["succeeded", "failed", "canceled", "blocked_chargeback"],
+  // not_needed_refunded: the whole charge was refunded outside the settlement
+  // (dashboard) before our refund was created; nothing is left to refund.
+  pending: ["succeeded", "failed", "canceled", "blocked_chargeback", "not_needed_refunded"],
   succeeded: ["failed", "canceled"],
   failed: ["manual_paid"],
   canceled: ["manual_paid"],
   manual_paid: [],
   blocked_chargeback: ["pending", "not_needed_chargeback"],
   not_needed_chargeback: [],
+  not_needed_refunded: [],
 };
 
 export type RefundStatusOutcome = "applied" | "unchanged" | "ignored_stale" | "ignored_sticky" | "not_allowed";

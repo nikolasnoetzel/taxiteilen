@@ -27,9 +27,8 @@ export type ProfileRow = {
   stripe_connect_onboarding_complete: boolean
   blocked_at: string | null
   is_admin: boolean
-  // Beleg-Abrechnung (20261215100000_receipt_settlement): nur service_role schreibt
-  payout_bank_fingerprint: string | null
-  objections_suspended_until: string | null
+  // Beleg-Abrechnung: payout_bank_fingerprint und objections_suspended_until
+  // liegen in profile_settlement_private (nur service_role, nicht lesbar).
   created_at: string
   updated_at: string
 }
@@ -190,6 +189,7 @@ export type SettlementRefundStatus =
   | 'manual_paid'
   | 'blocked_chargeback'
   | 'not_needed_chargeback'
+  | 'not_needed_refunded'
 
 export type PaymentRow = {
   id: string
@@ -223,7 +223,7 @@ export type PaymentRow = {
   settlement_refunded_at: string | null
   last_refund_event_at: string | null
   out_of_band_paid_cents: number | null
-  card_fingerprint: string | null
+  // card_fingerprint liegt in payment_signals (nur service_role)
   tos_accepted_via_checkout: boolean | null
 }
 
@@ -880,7 +880,7 @@ export type Database = {
         }[]
       }
       initiator_signals: {
-        Args: { p_user: string }
+        Args: { p_user: string; p_exclude_ride?: string | null }
         Returns: Json
       }
       create_ride_with_settlement: {

@@ -1318,7 +1318,7 @@ export interface EnqueueOptions {
   /** per-message TTL in the queue (transactional default: 60 min) */
   ttlMinutes?: number;
   /** process-email-queue reports the send through mark_settlement_notice_sent */
-  notice?: { ride_group_id: string; kind: "receipt" | "amount"; shown_amount_cents: number | null };
+  notice?: { ride_group_id: string; kind: "receipt" | "amount"; shown_amount_cents: number | null; generation?: number | null };
 }
 
 export async function enqueueEmail(

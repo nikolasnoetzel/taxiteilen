@@ -15,26 +15,34 @@ import { dissolveRide } from "../_shared/money.ts";
 import { loadGroup, loadProfiles } from "../_shared/rides.ts";
 import { enqueueEmail, settlementTemplates, templates } from "../_shared/emails.ts";
 import { voidSettlementFirst } from "../_shared/settlement-io.ts";
+import { alertVoidOnLiveRide } from "../_shared/settlement-flow.ts";
 
 async function markEventOnce(admin: ReturnType<typeof adminClient>, groupId: string, event: string): Promise<boolean> {
   const { error } = await admin.from("ride_group_events").insert({ ride_group_id: groupId, event });
   return !error; // duplicate key → already handled
 }
 
-/** B.5: void a receipt ride's settlement first; false when that failed (skip the ride this run). */
+/**
+ * B.5: void a receipt ride's settlement first. The void is guarded on the
+ * ride status this run read (under the ride lock): a ride taken over in the
+ * meantime keeps its settlement. "skip" when the ride is left for the next
+ * run (void failed, or the ride moved on); "voided" when this call voided it.
+ */
 async function voidReceiptSettlement(
   admin: ReturnType<typeof adminClient>,
   g: { id: string; settlement_model?: string | null },
-): Promise<boolean> {
-  if (g.settlement_model !== "receipt") return true;
+  rideStatuses: string[],
+): Promise<"fixed" | "voided" | "go" | "skip"> {
+  if (g.settlement_model !== "receipt") return "fixed";
   try {
-    await voidSettlementFirst(admin, g.id, { kind: "cron" });
-    return true;
+    const outcome = await voidSettlementFirst(admin, g.id, { kind: "cron" }, { rideStatuses });
+    if (outcome === "ride_moved") return "skip";
+    return outcome === "voided" ? "voided" : "go";
   } catch (err) {
     console.error("cron-lock-rides: settlement not voided, ride left for the next run", {
       ride: g.id, error: (err as Error).message,
     });
-    return false;
+    return "skip";
   }
 }
 
@@ -54,11 +62,15 @@ serve(handler(async (req) => {
   for (const g of lapsed ?? []) {
     // Only a ride still waiting for a taker: one that was taken over in the
     // last moment is left alone (compare-and-swap inside dissolveRide).
-    if (!(await voidReceiptSettlement(admin, g))) continue;
+    const voided = await voidReceiptSettlement(admin, g, ["initiator_needed"]);
+    if (voided === "skip") continue;
     const r = await dissolveRide(admin, await stripeClient(), g.id, "takeover_expired", {
       fromStatuses: ["initiator_needed"],
     });
     if (r.cancelledNow) results.dissolved++;
+    // Receipt rides only: a takeover landed between the void and the dissolve.
+    // takeover-initiator gives such a ride back; if it did not, an admin decides.
+    if (voided === "voided" && r.blockedBy) await alertVoidOnLiveRide(admin, g.id, r.blockedBy);
   }
 
   // 2+3. Groups reaching T-24h
@@ -128,7 +140,7 @@ serve(handler(async (req) => {
       .eq("ride_group_id", g.id)
       .in("status", ["paid", "retained"]);
     if (!count) {
-      if (!(await voidReceiptSettlement(admin, g))) continue;
+      if ((await voidReceiptSettlement(admin, g, ["open"])) === "skip") continue;
       await admin.from("ride_groups")
         .update({ status: "cancelled", cancel_reason: "unfilled_auto" })
         .eq("id", g.id);

@@ -128,6 +128,7 @@ CREATE TABLE IF NOT EXISTS public.ride_settlements (
   -- Ausführung
   execution_started_at timestamptz, refunds_done_at timestamptz, transfers_done_at timestamptz, settled_at timestamptz,
   version integer NOT NULL DEFAULT 0,
+  notice_generation integer NOT NULL DEFAULT 0,          -- +1 bei jedem Zurücksetzen der Mitfahrer-Mitteilung (E.5)
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_settlements_status_due ON public.ride_settlements (status, settle_due_at);
@@ -275,14 +276,31 @@ ALTER TABLE public.payments
   ADD COLUMN IF NOT EXISTS prior_refunded_cents integer CHECK (prior_refunded_cents >= 0),
   ADD COLUMN IF NOT EXISTS platform_absorbed_cents integer CHECK (platform_absorbed_cents >= 0),
   ADD COLUMN IF NOT EXISTS resold_persons smallint CHECK (resold_persons >= 0),
-  ADD COLUMN IF NOT EXISTS settlement_refund_status text CHECK (settlement_refund_status IN
-    ('none','pending','succeeded','failed','canceled','manual_paid','blocked_chargeback','not_needed_chargeback')),
+  ADD COLUMN IF NOT EXISTS settlement_refund_status text,
   ADD COLUMN IF NOT EXISTS stripe_settlement_refund_id text,
   ADD COLUMN IF NOT EXISTS settlement_refunded_at timestamptz,
   ADD COLUMN IF NOT EXISTS last_refund_event_at timestamptz,
   ADD COLUMN IF NOT EXISTS out_of_band_paid_cents integer CHECK (out_of_band_paid_cents >= 0),
-  ADD COLUMN IF NOT EXISTS card_fingerprint text,
   ADD COLUMN IF NOT EXISTS tos_accepted_via_checkout boolean;
+-- not_needed_refunded: die ganze Zahlung wurde außerhalb der Abrechnung (von
+-- Hand im Dashboard) erstattet, bevor unsere Erstattung angelegt war.
+ALTER TABLE public.payments DROP CONSTRAINT IF EXISTS payments_settlement_refund_status_check;
+ALTER TABLE public.payments ADD CONSTRAINT payments_settlement_refund_status_check CHECK (settlement_refund_status IN
+  ('none','pending','succeeded','failed','canceled','manual_paid','blocked_chargeback','not_needed_chargeback',
+   'not_needed_refunded'));
+-- Der Karten-Fingerabdruck (G.4) liegt nicht in payments: über die bestehende
+-- Regel "Initiators view group payment status" könnten Initiator:innen ihn
+-- sonst für jede Mitfahrer:in lesen. Eigene Tabelle nur für service_role.
+DROP INDEX IF EXISTS public.idx_payments_card_fp;
+ALTER TABLE public.payments DROP COLUMN IF EXISTS card_fingerprint;
+CREATE TABLE IF NOT EXISTS public.payment_signals (
+  payment_id uuid PRIMARY KEY REFERENCES public.payments(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL,
+  card_fingerprint text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_payment_signals_card_fp ON public.payment_signals (card_fingerprint, user_id)
+  WHERE card_fingerprint IS NOT NULL;
 
 -- amount = share + fee + buffer. Bestandszeilen haben buffer 0 und (join-ride
 -- schreibt riderCharge) amount = share + fee. Gibt es Abweichler, bricht die
@@ -318,7 +336,6 @@ SELECT pg_temp.add_constraint('public.payments', 'payments_settlement_parts', $c
          = amount_cents + platform_absorbed_cents))$c$);
 CREATE INDEX IF NOT EXISTS idx_payments_settlement_refund ON public.payments (settlement_refund_status)
   WHERE settlement_refund_status IN ('pending','failed','canceled','blocked_chargeback');
-CREATE INDEX IF NOT EXISTS idx_payments_card_fp ON public.payments (card_fingerprint) WHERE card_fingerprint IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.settlement_corrections (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -342,6 +359,12 @@ CREATE TABLE IF NOT EXISTS public.initiator_receivables (   -- mit künftigen Au
   CHECK (recovered_cents <= amount_cents)
 );
 CREATE INDEX IF NOT EXISTS idx_receivables_user_open ON public.initiator_receivables (user_id) WHERE status = 'open';
+-- B.6: höchstens eine offene Korrektur je Zahlung (serialisiert parallele
+-- Anfragen; eine verlorene Stripe-Antwort bleibt 'pending' und wird mit
+-- demselben Schlüssel fortgesetzt) und höchstens eine Forderung je Korrektur.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_corrections_one_pending ON public.settlement_corrections (payment_id)
+  WHERE status = 'pending';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_receivables_correction ON public.initiator_receivables (correction_id);
 CREATE TABLE IF NOT EXISTS public.receivable_recoveries (
   receivable_id uuid NOT NULL REFERENCES public.initiator_receivables(id),
   payment_id uuid NOT NULL REFERENCES public.payments(id),
@@ -364,9 +387,20 @@ CREATE TABLE IF NOT EXISTS public.terms_acceptances (
 
 -- Nicht in die von Nutzern schreibbaren Spalten aus
 -- 20260826181000_profiles_column_grants.sql aufgenommen.
+-- Prüfwerte zu Personen (G.5, G.6) nicht in profiles: die bestehende Regel
+-- "Users can view profiles of ride group members" gibt Mitfahrenden jede
+-- Spalte. Eigene Tabelle, nur service_role (keine Policy für Nutzer).
 ALTER TABLE public.profiles
-  ADD COLUMN IF NOT EXISTS payout_bank_fingerprint text,     -- aus dem Connect-Auszahlungskonto; nur service_role schreibt
-  ADD COLUMN IF NOT EXISTS objections_suspended_until timestamptz;
+  DROP COLUMN IF EXISTS payout_bank_fingerprint,
+  DROP COLUMN IF EXISTS objections_suspended_until;
+CREATE TABLE IF NOT EXISTS public.profile_settlement_private (
+  user_id uuid PRIMARY KEY,
+  payout_bank_fingerprint text,              -- aus dem Connect-Auszahlungskonto
+  objections_suspended_until timestamptz,    -- G.5: keine Meldungen bis dahin
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_profile_private_bank_fp ON public.profile_settlement_private (payout_bank_fingerprint)
+  WHERE payout_bank_fingerprint IS NOT NULL;
 
 -- ============================================================================
 -- 4. D.4 Konfiguration
@@ -563,7 +597,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.settlement_refund_transition_allowed(p_from text, p_to text) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
   SELECT coalesce(p_to = ANY (CASE p_from
-    WHEN 'pending'            THEN ARRAY['succeeded','failed','canceled','blocked_chargeback']
+    WHEN 'pending'            THEN ARRAY['succeeded','failed','canceled','blocked_chargeback','not_needed_refunded']
     WHEN 'succeeded'          THEN ARRAY['failed','canceled']
     WHEN 'failed'             THEN ARRAY['manual_paid']
     WHEN 'canceled'           THEN ARRAY['manual_paid']
@@ -756,6 +790,11 @@ $$;
 -- ride_not_locked, not_departed, not_due, open_dispute, open_objection,
 -- initiator_blocked. Ungültiger Übergang oder Patch-Schlüssel = Programmierfehler
 -- -> Exception.
+-- p_ride_statuses (nur für 'void'): die Fahrt muss unter der Sperre noch in
+-- einem dieser Status sein, sonst 'ride_status_mismatch' (B.5: erst
+-- Abrechnung auflösen, dann Fahrt; eine Übernahme, die dazwischen die Fahrt
+-- wieder öffnet, lässt die Abrechnung lebendig).
+DROP FUNCTION IF EXISTS public.settlement_transition(uuid, text[], text, jsonb, text, uuid, integer);
 CREATE OR REPLACE FUNCTION public.settlement_transition(
   p_ride uuid,
   p_from text[],
@@ -763,7 +802,8 @@ CREATE OR REPLACE FUNCTION public.settlement_transition(
   p_patch jsonb DEFAULT '{}'::jsonb,
   p_actor_kind text DEFAULT 'system',
   p_actor_id uuid DEFAULT NULL,
-  p_expected_version integer DEFAULT NULL
+  p_expected_version integer DEFAULT NULL,
+  p_ride_statuses text[] DEFAULT NULL
 ) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -784,6 +824,8 @@ DECLARE
   v_reasons text[];
   v_reason text;
   v_version integer;
+  v_generation integer;
+  v_bump integer := 0;
 BEGIN
   IF p_to IS NULL OR p_from IS NULL OR cardinality(p_from) = 0 THEN
     RAISE EXCEPTION 'settlement_transition: p_from and p_to are required';
@@ -815,6 +857,10 @@ BEGIN
   END IF;
   IF p_expected_version IS NOT NULL AND p_expected_version <> s.version THEN
     RETURN jsonb_build_object('applied', false, 'reason', 'version_conflict', 'status', s.status, 'version', s.version);
+  END IF;
+  IF p_to = 'void' AND p_ride_statuses IS NOT NULL AND NOT (v_ride.status = ANY (p_ride_statuses)) THEN
+    RETURN jsonb_build_object('applied', false, 'reason', 'ride_status_mismatch', 'status', s.status, 'version', s.version,
+                              'ride_status', v_ride.status);
   END IF;
   IF NOT public.settlement_transition_allowed(s.status, p_to) THEN
     RAISE EXCEPTION 'settlement_transition: invalid transition % -> %', s.status, p_to;
@@ -891,19 +937,24 @@ BEGIN
     END LOOP;
   END IF;
 
+  -- E.5: notices queued before a reset belong to an older generation
+  IF v_patch ? 'rider_notified_at' AND v_patch->>'rider_notified_at' IS NULL THEN v_bump := 1; END IF;
+
   EXECUTE format(
-    'UPDATE public.ride_settlements t SET status = $1, version = t.version + 1, escalation_reasons = $2%s
+    'UPDATE public.ride_settlements t SET status = $1, version = t.version + 1, escalation_reasons = $2,
+            notice_generation = t.notice_generation + $5%s
      FROM jsonb_populate_record(NULL::public.ride_settlements, $3) r
      WHERE t.ride_group_id = $4
-     RETURNING t.version', v_set)
-  INTO v_version
-  USING p_to, v_reasons, v_patch, p_ride;
+     RETURNING t.version, t.notice_generation', v_set)
+  INTO v_version, v_generation
+  USING p_to, v_reasons, v_patch, p_ride, v_bump;
 
   INSERT INTO public.settlement_events (ride_group_id, kind, from_status, to_status, actor_kind, actor_id, payload)
   VALUES (p_ride, 'transition', s.status, p_to, p_actor_kind, p_actor_id,
           jsonb_build_object('version', v_version, 'patch', v_patch - 'decision_note'));
 
-  RETURN jsonb_build_object('applied', true, 'from', s.status, 'status', p_to, 'version', v_version);
+  RETURN jsonb_build_object('applied', true, 'from', s.status, 'status', p_to, 'version', v_version,
+                            'notice_generation', v_generation);
 END $$;
 
 -- C.3 Erstattungsstatus (Spiegel von nextRefundStatus). Ergebnis: applied,
@@ -916,7 +967,8 @@ DECLARE
   p public.payments%ROWTYPE;
   v_outcome text;
 BEGIN
-  IF p_to IS NULL OR p_to NOT IN ('none','pending','succeeded','failed','canceled','manual_paid','blocked_chargeback','not_needed_chargeback') THEN
+  IF p_to IS NULL OR p_to NOT IN ('none','pending','succeeded','failed','canceled','manual_paid','blocked_chargeback',
+                                  'not_needed_chargeback','not_needed_refunded') THEN
     RAISE EXCEPTION 'set_settlement_refund_status: invalid status %', p_to;
   END IF;
   SELECT * INTO p FROM public.payments WHERE id = p_payment FOR UPDATE;
@@ -928,7 +980,8 @@ BEGIN
     v_outcome := 'ignored_stale';
   ELSIF p.settlement_refund_status = p_to THEN
     v_outcome := 'unchanged';
-  ELSIF p.settlement_refund_status IN ('failed','canceled','manual_paid','not_needed_chargeback') AND p_to IN ('succeeded','pending') THEN
+  ELSIF p.settlement_refund_status IN ('failed','canceled','manual_paid','not_needed_chargeback','not_needed_refunded')
+        AND p_to IN ('succeeded','pending') THEN
     v_outcome := 'ignored_sticky';
   ELSIF public.settlement_refund_transition_allowed(p.settlement_refund_status, p_to) THEN
     v_outcome := 'applied';
@@ -998,7 +1051,11 @@ END $$;
 -- je erfolgreich versandter Nachricht). Mehrfachaufrufe derselben Mitteilung
 -- (eine Mail je Mitfahrer) ändern nichts; ein höherer Betrag startet die Frist
 -- neu, ein niedrigerer nie.
-CREATE OR REPLACE FUNCTION public.mark_settlement_notice_sent(p_ride uuid, p_kind text, p_shown_amount_cents integer DEFAULT NULL)
+-- p_generation: notice_generation beim Einreihen der Mail. Eine Mail aus
+-- einer älteren Generation (Beleg ersetzt, neu angefordert) startet nichts.
+DROP FUNCTION IF EXISTS public.mark_settlement_notice_sent(uuid, text, integer);
+CREATE OR REPLACE FUNCTION public.mark_settlement_notice_sent(p_ride uuid, p_kind text, p_shown_amount_cents integer DEFAULT NULL,
+                                                              p_generation integer DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -1015,6 +1072,9 @@ BEGIN
   IF s.status IN ('executing','settled','void') THEN
     RETURN jsonb_build_object('applied', false, 'reason', 'too_late', 'status', s.status);
   END IF;
+  IF p_generation IS NOT NULL AND p_generation <> s.notice_generation THEN
+    RETURN jsonb_build_object('applied', false, 'reason', 'stale_notice', 'status', s.status);
+  END IF;
 
   v_shown := s.shown_amount_cents;
   IF p_kind = 'receipt' THEN
@@ -1024,7 +1084,8 @@ BEGIN
     v_restart := s.amount_notified_at IS NULL OR v_shown IS NULL
                  OR (p_shown_amount_cents IS NOT NULL AND p_shown_amount_cents > v_shown);
   END IF;
-  IF p_shown_amount_cents IS NOT NULL THEN v_shown := p_shown_amount_cents; END IF;
+  -- Ein später zugestelltes älteres Schreiben senkt den gezeigten Betrag nie.
+  IF p_shown_amount_cents IS NOT NULL THEN v_shown := greatest(coalesce(s.shown_amount_cents, 0), p_shown_amount_cents); END IF;
 
   UPDATE public.ride_settlements SET
     rider_notified_at = CASE WHEN p_kind = 'receipt' AND v_restart THEN now() ELSE rider_notified_at END,
@@ -1076,7 +1137,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 
 -- G.2-Eingaben zur Initiator:in (Vorgeschichte, Drift, Häufigkeit)
-CREATE OR REPLACE FUNCTION public.initiator_signals(p_user uuid) RETURNS jsonb
+-- p_exclude_ride: the ride being decided. Its own earlier decision (reopen,
+-- refund_rider, objection) is not a previous case (A.9 "already had", N.3).
+DROP FUNCTION IF EXISTS public.initiator_signals(uuid);
+CREATE OR REPLACE FUNCTION public.initiator_signals(p_user uuid, p_exclude_ride uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT jsonb_build_object(
     'blocked', coalesce((SELECT pr.blocked_at IS NOT NULL FROM public.profiles pr WHERE pr.user_id = p_user), false),
@@ -1084,13 +1148,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
                      WHERE r.uploaded_by = p_user AND r.uploaded_at > now() - interval '30 days'),
     'no_receipt_180d', (SELECT count(*) FROM public.ride_settlements s JOIN public.ride_groups g ON g.id = s.ride_group_id
                         WHERE g.initiator_id = p_user AND s.decision = 'settle_no_receipt'
+                          AND s.ride_group_id IS DISTINCT FROM p_exclude_ride
                           AND s.decided_at > now() - interval '180 days'),
     'upheld_objections_180d', (SELECT count(*) FROM public.receipt_objections o JOIN public.ride_groups g ON g.id = o.ride_group_id
                                WHERE g.initiator_id = p_user AND o.status = 'upheld'
+                                 AND o.ride_group_id IS DISTINCT FROM p_exclude_ride
                                  AND o.resolved_at > now() - interval '180 days'),
     'fraud_labels_180d', (SELECT count(DISTINCT rv.ride_group_id) FROM public.receipt_reviews rv
                           JOIN public.ride_groups g ON g.id = rv.ride_group_id
                           WHERE g.initiator_id = p_user
+                            AND rv.ride_group_id IS DISTINCT FROM p_exclude_ride
                             AND rv.fraud_label IN ('inflated','reused','other_trip','edited_image')
                             AND rv.created_at > now() - interval '180 days'),
     'settled_receipt_rides', (SELECT count(*) FROM public.ride_settlements s JOIN public.ride_groups g ON g.id = s.ride_group_id
@@ -1107,6 +1174,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
                              ON st.route_id = g.route_id AND st.direction = g.direction
                             AND st.vehicle_class = g.vehicle_class AND st.tariff_period = 'day'
                            WHERE g.initiator_id = p_user
+                             AND s.ride_group_id IS DISTINCT FROM p_exclude_ride
                              AND s.decision IN ('approve','adjust','approve_capped')
                              AND s.approved_amount_cents IS NOT NULL
                            ORDER BY s.decided_at DESC
@@ -1373,7 +1441,7 @@ BEGIN
         AND s.rider_notified_at IS NOT NULL AND s.objection_deadline IS NOT NULL AND now() < s.objection_deadline
         AND NOT EXISTS (SELECT 1 FROM public.receipt_objections o
                         WHERE o.ride_group_id = p_group AND o.user_id = v_uid AND o.status = 'open')
-        AND NOT EXISTS (SELECT 1 FROM public.profiles pr
+        AND NOT EXISTS (SELECT 1 FROM public.profile_settlement_private pr
                         WHERE pr.user_id = v_uid AND pr.objections_suspended_until > now());
       v_my := jsonb_build_object(
         'amount_cents', v_p.amount_cents,
@@ -1660,6 +1728,11 @@ ALTER TABLE public.settlement_corrections ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.initiator_receivables ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.receivable_recoveries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.terms_acceptances     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payment_signals       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.profile_settlement_private ENABLE ROW LEVEL SECURITY;
+-- Nur service_role: keine Policy, kein Recht für anon/authenticated.
+REVOKE ALL ON public.payment_signals, public.profile_settlement_private FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.payment_signals, public.profile_settlement_private TO service_role;
 
 REVOKE ALL ON public.ride_settlements, public.receipts, public.receipt_reviews, public.rider_attestations,
   public.receipt_objections, public.settlement_events, public.settlement_config, public.route_fare_stats,
@@ -1717,13 +1790,13 @@ REVOKE ALL ON FUNCTION
   public.can_upload_witness_photo(uuid),
   public.can_view_receipt_image(uuid),
   public.compute_effective_departure(uuid),
-  public.settlement_transition(uuid, text[], text, jsonb, text, uuid, integer),
+  public.settlement_transition(uuid, text[], text, jsonb, text, uuid, integer, text[]),
   public.set_settlement_refund_status(uuid, text, timestamptz, integer),
   public.settlement_refresh_due(uuid),
-  public.mark_settlement_notice_sent(uuid, text, integer),
+  public.mark_settlement_notice_sent(uuid, text, integer, integer),
   public.find_similar_receipts(bigint, text, uuid, integer, timestamptz),
   public.tse_key_reputation(text),
-  public.initiator_signals(uuid),
+  public.initiator_signals(uuid, uuid),
   public.create_ride_with_settlement(uuid, text, timestamptz, text, integer, uuid, integer, timestamptz, integer),
   public.refresh_route_fare_stats(),
   public.get_ride_settlement(uuid),
@@ -1759,13 +1832,13 @@ GRANT EXECUTE ON FUNCTION
   public.settlement_refund_transition_allowed(text, text),
   public.ride_resale_allocation(uuid),
   public.compute_effective_departure(uuid),
-  public.settlement_transition(uuid, text[], text, jsonb, text, uuid, integer),
+  public.settlement_transition(uuid, text[], text, jsonb, text, uuid, integer, text[]),
   public.set_settlement_refund_status(uuid, text, timestamptz, integer),
   public.settlement_refresh_due(uuid),
-  public.mark_settlement_notice_sent(uuid, text, integer),
+  public.mark_settlement_notice_sent(uuid, text, integer, integer),
   public.find_similar_receipts(bigint, text, uuid, integer, timestamptz),
   public.tse_key_reputation(text),
-  public.initiator_signals(uuid),
+  public.initiator_signals(uuid, uuid),
   public.create_ride_with_settlement(uuid, text, timestamptz, text, integer, uuid, integer, timestamptz, integer),
   public.refresh_route_fare_stats()
 TO service_role;

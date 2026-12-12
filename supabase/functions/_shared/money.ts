@@ -587,7 +587,7 @@ export async function markChargebackLost(
 // ---------------------------------------------------------------------------
 
 /** Ride states a dissolve may cancel. 'completed' (paid out) never is. */
-const DISSOLVABLE = ["open", "locked", "initiator_needed"];
+export const DISSOLVABLE = ["open", "locked", "initiator_needed"];
 
 export interface DissolveOptions {
   /**

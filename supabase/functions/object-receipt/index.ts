@@ -45,7 +45,7 @@ serve(handler(async (req) => {
   const photo = body.meter_photo_path ?? null;
   const note = typeof body.note === "string" ? body.note.trim().slice(0, 1000) : null;
 
-  const { data: profile } = await admin.from("profiles").select("objections_suspended_until").eq("user_id", user.id).maybeSingle();
+  const { data: profile } = await admin.from("profile_settlement_private").select("objections_suspended_until").eq("user_id", user.id).maybeSingle();
   const suspendedUntil = (profile as { objections_suspended_until?: string | null } | null)?.objections_suspended_until;
   if (suspendedUntil && new Date(suspendedUntil).getTime() > Date.now()) {
     throw new ApiError("objections_suspended", 409,

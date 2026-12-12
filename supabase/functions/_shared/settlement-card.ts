@@ -205,7 +205,7 @@ export async function settlementCard(
     admin.from("rider_attestations").select("*").eq("ride_group_id", group.id),
     admin.from("receipt_objections").select("*").eq("ride_group_id", group.id).order("created_at"),
     admin.from("disputes").select("id, raised_by, reason, status, created_at").eq("ride_group_id", group.id),
-    initiatorSignals(admin, group.initiator_id).catch(() => null),
+    initiatorSignals(admin, group.initiator_id, group.id).catch(() => null),
     heldBookings(admin, group.id),
     initiatorPersons(admin, group.id, group.initiator_id),
   ]);

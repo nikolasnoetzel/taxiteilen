@@ -44,7 +44,7 @@ const DEFAULTS: Record<string, Record<string, unknown>> = {
   disputes: { status: "open", created_at: NOW, source: "user" },
   ride_group_events: { created_at: NOW },
   route_fare_stats: { computed_at: NOW },
-  ride_settlements: { status: "pending_ride", receipts_count: 0, escalation_reasons: [], approved_tip_cents: 0, approved_private_extra_cents: 0, version: 0, created_at: NOW, updated_at: NOW },
+  ride_settlements: { status: "pending_ride", receipts_count: 0, escalation_reasons: [], approved_tip_cents: 0, approved_private_extra_cents: 0, version: 0, notice_generation: 0, created_at: NOW, updated_at: NOW },
   receipts: { cab_index: 1, declared_tip_cents: 0, status: "active", uploaded_at: NOW },
   receipt_reviews: { blind: false, checks: [], created_at: NOW },
   rider_attestations: { linked_to_initiator: false, witness: false, answered_at: NOW },
@@ -68,6 +68,8 @@ const PK: Record<string, string[]> = {
   app_settings: ["key"],
   route_fare_stats: ["route_id", "direction", "tariff_period", "vehicle_class"],
   email_send_state: ["id"],
+  payment_signals: ["payment_id"],
+  profile_settlement_private: ["user_id"],
 };
 const NO_UUID = new Set(Object.keys(PK));
 
@@ -77,6 +79,8 @@ const UNIQUES: Record<string, UniqueSpec[]> = {
   payments: [{ name: "payments_membership_id_key", cols: ["membership_id"] }],
   memberships: [{ name: "idx_memberships_one_live_per_user", cols: ["ride_group_id", "user_id"], where: (r) => ["pending_payment", "active"].includes(r.status) }],
   transfers: [{ name: "transfers_payment_id_key", cols: ["payment_id"] }],
+  settlement_corrections: [{ name: "uq_corrections_one_pending", cols: ["payment_id"], where: (r) => r.status === "pending" }],
+  initiator_receivables: [{ name: "uq_receivables_correction", cols: ["correction_id"] }],
   receipts: [
     { name: "receipts_storage_path_key", cols: ["storage_path"] },
     { name: "uq_receipts_content_key", cols: ["content_key"], where: (r) => r.status === "active" },
@@ -617,7 +621,7 @@ export class MemDb {
       case "settlement_claim_slot": return this.claimSlot(a);
       case "create_ride_with_settlement": return this.createRide(a);
       case "reserve_membership": return this.reserveMembership(a);
-      case "initiator_signals": return this.initiatorSignals(a.p_user);
+      case "initiator_signals": return this.initiatorSignals(a.p_user, a.p_exclude_ride ?? null);
       case "find_similar_receipts": return this.findSimilar(a);
       case "tse_key_reputation": return this.tseReputation(a.p_key_hash);
       case "refresh_route_fare_stats": return 0;
@@ -647,6 +651,9 @@ export class MemDb {
     if (to === "void" && ["executing", "settled"].includes(s.status)) return out("settlement_executing");
     if (!a.p_from.includes(s.status)) return out("status_mismatch");
     if (a.p_expected_version != null && a.p_expected_version !== s.version) return out("version_conflict");
+    if (to === "void" && Array.isArray(a.p_ride_statuses) && !a.p_ride_statuses.includes(ride.status)) {
+      return { ...out("ride_status_mismatch"), ride_status: ride.status };
+    }
     if (!canTransition(from, to)) throw new PgError(`settlement_transition: invalid transition ${from} -> ${to}`);
     const now = Date.now();
     if (to === "awaiting_receipt" && from === "pending_ride") {
@@ -688,12 +695,15 @@ export class MemDb {
     let reasons: string[] = [...(s.escalation_reasons ?? [])];
     if ("escalation_reasons" in patch) reasons = [...(patch.escalation_reasons ?? [])];
     for (const r of patch.add_escalation_reasons ?? []) if (!reasons.includes(r)) reasons.push(r);
-    this.updateRow("ride_settlements", s, { ...set, status: to, version: s.version + 1, escalation_reasons: reasons });
+    const bump = "rider_notified_at" in patch && patch.rider_notified_at == null ? 1 : 0;
+    this.updateRow("ride_settlements", s, {
+      ...set, status: to, version: s.version + 1, escalation_reasons: reasons, notice_generation: (s.notice_generation ?? 0) + bump,
+    });
     const { decision_note: _n, ...logged } = patch;
     this.event(a.p_ride, "transition", { version: s.version, patch: logged }, {
       from_status: from, to_status: to, actor_kind: a.p_actor_kind ?? "system", actor_id: a.p_actor_id ?? null,
     });
-    return { applied: true, from, status: to, version: s.version };
+    return { applied: true, from, status: to, version: s.version, notice_generation: s.notice_generation };
   }
 
   /** Mirror of public.set_settlement_refund_status. */
@@ -770,12 +780,13 @@ export class MemDb {
     const s = this.find("ride_settlements", (r) => r.ride_group_id === a.p_ride);
     if (!s) return { applied: false, reason: "not_found" };
     if (["executing", "settled", "void"].includes(s.status)) return { applied: false, reason: "too_late", status: s.status };
+    if (a.p_generation != null && a.p_generation !== (s.notice_generation ?? 0)) return { applied: false, reason: "stale_notice", status: s.status };
     const shownBefore = s.shown_amount_cents ?? null;
     const p = a.p_shown_amount_cents ?? null;
     const restart = a.p_kind === "receipt"
       ? s.rider_notified_at == null || (p != null && (shownBefore == null || p > shownBefore))
       : s.amount_notified_at == null || shownBefore == null || (p != null && p > shownBefore);
-    const shown = p ?? shownBefore;
+    const shown = p != null ? Math.max(shownBefore ?? 0, p) : shownBefore;
     this.updateRow("ride_settlements", s, {
       rider_notified_at: a.p_kind === "receipt" && restart ? nowIso() : s.rider_notified_at ?? null,
       amount_notified_at: a.p_kind === "amount" && restart ? nowIso() : s.amount_notified_at ?? null,
@@ -973,20 +984,22 @@ export class MemDb {
   }
 
   /** Mirror of public.initiator_signals. */
-  private initiatorSignals(userId: string): Row {
+  private initiatorSignals(userId: string, excludeRide: string | null): Row {
     const now = Date.now();
     const within = (at: string | null | undefined, days: number) => !!at && Date.parse(at) > now - days * 86_400_000;
-    const rides = new Set(this.all("ride_groups", (g) => g.initiator_id === userId).map((g) => g.id));
-    const mine = this.all("ride_settlements", (s) => rides.has(s.ride_group_id));
+    const allRides = new Set(this.all("ride_groups", (g) => g.initiator_id === userId).map((g) => g.id));
+    const rides = new Set([...allRides].filter((id) => id !== excludeRide));
+    const mine = this.all("ride_settlements", (s) => allRides.has(s.ride_group_id));
+    const history = mine.filter((s) => s.ride_group_id !== excludeRide);
     return {
       blocked: !!this.find("profiles", (p) => p.user_id === userId)?.blocked_at,
       receipts_30d: this.all("receipts", (r) => r.uploaded_by === userId && within(r.uploaded_at, 30)).length,
-      no_receipt_180d: mine.filter((s) => s.decision === "settle_no_receipt" && within(s.decided_at, 180)).length,
+      no_receipt_180d: history.filter((s) => s.decision === "settle_no_receipt" && within(s.decided_at, 180)).length,
       upheld_objections_180d: this.all("receipt_objections", (o) => rides.has(o.ride_group_id) && o.status === "upheld" && within(o.resolved_at, 180)).length,
       fraud_labels_180d: new Set(this.all("receipt_reviews", (r) => rides.has(r.ride_group_id) &&
         ["inflated", "reused", "other_trip", "edited_image"].includes(r.fraud_label) && within(r.created_at, 180)).map((r) => r.ride_group_id)).size,
       settled_receipt_rides: mine.filter((s) => s.status === "settled").length,
-      recent_fares: mine.filter((s) => ["approve", "adjust", "approve_capped"].includes(s.decision) && s.approved_amount_cents != null)
+      recent_fares: history.filter((s) => ["approve", "adjust", "approve_capped"].includes(s.decision) && s.approved_amount_cents != null)
         .sort((x, y) => cmp(y.decided_at, x.decided_at)).slice(0, 10)
         .map((s) => ({ amount_cents: s.approved_amount_cents, median_cents: s.richtpreis_cents })),
     };

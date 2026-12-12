@@ -84,6 +84,7 @@ export interface SettlementRow {
   rider_notified_at: string | null;
   amount_notified_at: string | null;
   shown_amount_cents: number | null;
+  notice_generation?: number;
   objection_deadline: string | null;
   settle_due_at: string | null;
   hold_started_at: string | null;
@@ -156,6 +157,10 @@ export interface TransitionResult {
   from?: SettlementStatus;
   status?: SettlementStatus;
   version?: number;
+  /** E.5: generation of the rider notices after this transition */
+  notice_generation?: number;
+  /** with reason 'ride_status_mismatch' */
+  ride_status?: string;
 }
 
 export type ActorKind = "initiator" | "rider" | "admin" | "rules" | "ai" | "cron" | "system" | "backstop";
@@ -168,6 +173,8 @@ export async function transition(
   patch: Record<string, unknown> = {},
   actor: { kind: ActorKind; id?: string | null } = { kind: "system" },
   expectedVersion: number | null = null,
+  /** 'void' only: the ride must still be in one of these statuses (checked under the ride lock) */
+  rideStatuses: readonly string[] | null = null,
 ): Promise<TransitionResult> {
   const { data, error } = await admin.rpc("settlement_transition", {
     p_ride: rideId,
@@ -177,6 +184,7 @@ export async function transition(
     p_actor_kind: actor.kind,
     p_actor_id: actor.id ?? null,
     p_expected_version: expectedVersion,
+    ...(rideStatuses ? { p_ride_statuses: rideStatuses } : {}),
   });
   if (error) throw new Error(`settlement_transition ${from.join("|")} -> ${to} failed: ${error.message}`);
   return data as TransitionResult;
@@ -199,15 +207,32 @@ export async function openIfDeparted(admin: SupabaseClient, settlement: Settleme
  * can never race an execution. Fixed rides and rides without a settlement row
  * pass through. Throws settlement_locked once money moves.
  */
+export interface VoidOptions {
+  /**
+   * The ride statuses the caller is about to dissolve from. A ride that left
+   * them (a takeover landed in between) keeps its settlement: 'ride_moved'.
+   * 'cancelled' is always accepted (a retry finishing a dissolve).
+   */
+  rideStatuses?: readonly string[];
+  /** Admin actions (B.5): the loser of two concurrent decisions gets version_conflict. */
+  expectedVersion?: number | null;
+}
+
 export async function voidSettlementFirst(
   admin: SupabaseClient,
   rideId: string,
   actor: { kind: ActorKind; id?: string | null },
-): Promise<"voided" | "already_void" | "no_settlement"> {
-  const result = await transition(admin, rideId, VOIDABLE_STATUSES, "void", {}, actor);
+  opts: VoidOptions = {},
+): Promise<"voided" | "already_void" | "no_settlement" | "ride_moved"> {
+  const rideStatuses = opts.rideStatuses ? [...new Set([...opts.rideStatuses, "cancelled"])] : null;
+  const result = await transition(admin, rideId, VOIDABLE_STATUSES, "void", {}, actor, opts.expectedVersion ?? null, rideStatuses);
   if (result.applied) return "voided";
   if (result.reason === "not_found") return "no_settlement";
   if (result.reason === "unchanged") return "already_void";
+  if (result.reason === "ride_status_mismatch") return "ride_moved";
+  if (result.reason === "version_conflict") {
+    throw new ApiError("version_conflict", 409, "Jemand hat den Fall gerade bearbeitet. Wir haben ihn neu geladen.");
+  }
   // settlement_executing, or status_mismatch from executing/settled
   throw new ApiError("settlement_locked", 409, "Die Abrechnung läuft schon und kann nicht mehr geändert werden.");
 }
@@ -367,7 +392,7 @@ export async function witnessFlags(
 
   const { data: payment } = await admin
     .from("payments")
-    .select("status, card_fingerprint")
+    .select("id, status")
     .eq("membership_id", current.id)
     .maybeSingle();
   const hasHeldPayment = HELD_PAYMENT_STATUSES.includes(payment?.status ?? "");
@@ -375,11 +400,15 @@ export async function witnessFlags(
   const witness = current.status === "active" && new Date(current.joined_at).getTime() <= new Date(group.departure_at).getTime();
 
   let linked = false;
-  const fp = (payment as { card_fingerprint?: string | null } | null)?.card_fingerprint ?? null;
+  // The card fingerprint lives in payment_signals (service role only).
+  const { data: signal } = payment?.id
+    ? await admin.from("payment_signals").select("card_fingerprint").eq("payment_id", payment.id).maybeSingle()
+    : { data: null };
+  const fp = (signal as { card_fingerprint?: string | null } | null)?.card_fingerprint ?? null;
   if (fp) {
     const { count } = await admin
-      .from("payments")
-      .select("id", { count: "exact", head: true })
+      .from("payment_signals")
+      .select("payment_id", { count: "exact", head: true })
       .eq("user_id", group.initiator_id)
       .eq("card_fingerprint", fp);
     linked = (count ?? 0) > 0;
@@ -463,6 +492,8 @@ export async function notifyRidersFigures(
     basis?: "receipt" | "no_receipt";
     /** false: an information mail without notice metadata (amount lowered, B.2) */
     asNotice?: boolean;
+    /** ride_settlements.notice_generation the figures belong to */
+    generation?: number | null;
   },
 ): Promise<number> {
   const held = input.bookings.filter((b) => HELD_PAYMENT_STATUSES.includes(b.payment_status));
@@ -486,7 +517,7 @@ export async function notifyRidersFigures(
     });
     await enqueueEmail(admin, to, mail, "receipt_submitted_rider", input.asNotice === false ? {} : {
       ttlMinutes: SETTLEMENT_NOTICE_TTL_MINUTES,
-      notice: { ride_group_id: rideId, kind: input.kind, shown_amount_cents: plan.countedFareCents },
+      notice: { ride_group_id: rideId, kind: input.kind, shown_amount_cents: plan.countedFareCents, generation: input.generation ?? null },
     });
     sent++;
   }
@@ -500,6 +531,7 @@ export async function notifyRidersPresent(
   rideId: string,
   initiatorName: string,
   bookings: HeldBookingRow[],
+  generation: number | null = null,
 ): Promise<number> {
   const held = bookings.filter((b) => HELD_PAYMENT_STATUSES.includes(b.payment_status));
   const people = await emailsOf(admin, held.map((b) => b.user_id));
@@ -510,7 +542,7 @@ export async function notifyRidersPresent(
     await enqueueEmail(admin, to, settlementTemplates.receipt_present_rider(ctx, rideId, initiatorName, b.kind === "active"),
       "receipt_present_rider", {
         ttlMinutes: SETTLEMENT_NOTICE_TTL_MINUTES,
-        notice: { ride_group_id: rideId, kind: "receipt", shown_amount_cents: null },
+        notice: { ride_group_id: rideId, kind: "receipt", shown_amount_cents: null, generation },
       });
     sent++;
   }

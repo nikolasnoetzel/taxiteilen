@@ -499,8 +499,8 @@ describe("J.2 #5 objections", () => {
   it("a suspended objector is sent to the P8 path", async () => {
     const r = await receiptRide(w);
     await uploadAndSubmit(w, r, { total: 15000 });
-    w.db.updateRows("profiles", w.db.all("profiles", (p) => p.user_id === r.riders[0]),
-      { objections_suspended_until: new Date(Date.now() + 30 * 24 * HOUR).toISOString() });
+    w.db.insertRow("profile_settlement_private",
+      { user_id: r.riders[0], objections_suspended_until: new Date(Date.now() + 30 * 24 * HOUR).toISOString() });
     const res = await w.call("object-receipt", r.riders[0], { ride_group_id: r.ride, reason_code: "amount_wrong" });
     expect([res.status, res.body.error]).toEqual([409, "objections_suspended"]);
     expect(w.settlement(r.ride).status).toBe("in_review");

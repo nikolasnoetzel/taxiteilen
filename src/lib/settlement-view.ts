@@ -455,7 +455,8 @@ export type ReceiptPaymentFields = Pick<
 export function isSettledPayment(p: ReceiptPaymentFields | null | undefined): boolean {
   if (!p || p.final_share_cents == null) return false;
   const st = p.settlement_refund_status;
-  return st === "succeeded" || st === "manual_paid" || st === "not_needed_chargeback" || (p.settlement_refund_cents ?? 0) === 0;
+  return st === "succeeded" || st === "manual_paid" || st === "not_needed_chargeback" || st === "not_needed_refunded" ||
+    (p.settlement_refund_cents ?? 0) === 0;
 }
 
 /** "47,44 € gezahlt, 12,94 € zurück" */
