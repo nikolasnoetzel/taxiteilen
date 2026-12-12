@@ -4,7 +4,8 @@
 // for its charge, its transfer row and the netted receivables, it returns the
 // identities that do not hold. reconcileRecentSettlements is the nightly check
 // (cron-settlement calls it, batch 25 payments of rides settled in the last 7
-// days); it compares the SUM OF STRIPE REFUNDS BY metadata.kind AND STATUS with
+// days, plus rides with a correction made in the last 7 days, which can be up
+// to 30 days after settlement); it compares the SUM OF STRIPE REFUNDS BY metadata.kind AND STATUS with
 // the DB, not charge.amount_refunded alone, and alerts the admin on drift.
 //
 // Imported by the Vitest suite: only TYPES from ./stripe.ts.
@@ -112,6 +113,10 @@ export function reconcilePayment(input: ReconcileInput): ReconcileIssue[] {
     case "pending":
       // Not terminal: Stripe completes or fails it (webhook). Checked again later.
       break;
+    case "not_needed_refunded":
+      // Fully refunded by hand after the transfer went out: the platform carries the share.
+      issues.push({ code: "refunded_by_hand", detail: `Zahlung von Hand voll erstattet, Transfer ${standingTransfer?.amount_cents ?? 0} steht` });
+      break;
     default:
       issues.push({ code: "refund_status", detail: `Status ${status ?? "leer"} bei ausgezahlter Zahlung` });
   }
@@ -161,23 +166,41 @@ export interface ReconcileReport {
 export async function reconcileRecentSettlements(
   admin: Admin,
   stripe: Stripe,
-  opts: { days?: number; batch?: number; now?: Date; alert?: boolean } = {},
+  opts: { days?: number; correctionDays?: number; batch?: number; now?: Date; alert?: boolean } = {},
 ): Promise<ReconcileReport> {
   const days = opts.days ?? 7;
+  // Corrections are allowed up to 30 days after settled_at (B.6): rides with a
+  // recent correction are checked again, whatever their settled_at.
+  const correctionDays = opts.correctionDays ?? 7;
   const batch = opts.batch ?? 25;
-  const since = new Date((opts.now ?? new Date()).getTime() - days * 86_400_000).toISOString();
+  const nowMs = (opts.now ?? new Date()).getTime();
+  const since = new Date(nowMs - days * 86_400_000).toISOString();
+  const correctionsSince = new Date(nowMs - correctionDays * 86_400_000).toISOString();
   const report: ReconcileReport = { checked: 0, mismatches: [] };
 
-  const { data: rides, error } = await admin
-    .from("ride_settlements")
-    .select("ride_group_id, settled_at")
-    .eq("status", "settled")
-    .gte("settled_at", since)
-    .order("settled_at", { ascending: false })
-    .limit(batch);
+  const [{ data: rides, error }, { data: corrected, error: correctedError }] = await Promise.all([
+    admin
+      .from("ride_settlements")
+      .select("ride_group_id, settled_at")
+      .eq("status", "settled")
+      .gte("settled_at", since)
+      .order("settled_at", { ascending: false })
+      .limit(batch),
+    admin
+      .from("settlement_corrections")
+      .select("ride_group_id, created_at")
+      .gte("created_at", correctionsSince)
+      .order("created_at", { ascending: false })
+      .limit(batch),
+  ]);
   if (error) throw new Error(`settled rides lookup failed: ${error.message}`);
+  if (correctedError) throw new Error(`corrected rides lookup failed: ${correctedError.message}`);
+  const rideIds: string[] = [];
+  for (const r of [...((corrected ?? []) as Array<{ ride_group_id: string }>), ...((rides ?? []) as Array<{ ride_group_id: string }>)]) {
+    if (!rideIds.includes(r.ride_group_id)) rideIds.push(r.ride_group_id);
+  }
 
-  for (const { ride_group_id: rideId } of (rides ?? []) as Array<{ ride_group_id: string }>) {
+  for (const rideId of rideIds) {
     if (report.checked >= batch) break;
     try {
       const { data: payments, error: payError } = await admin

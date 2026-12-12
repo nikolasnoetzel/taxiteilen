@@ -54,8 +54,12 @@ serve(handler(async (req) => {
   // P6 — no money anywhere: cancel outright (in-flight checkouts get expired by dissolve too,
   // but without refunds there is nothing to dissolve — do it inline).
   const receipt = isReceiptRide(group as { settlement_model?: string | null });
+  // Guarded on the ride statuses dissolveRide accepts below (B.5): a ride
+  // that moved on (double click across the P4 boundary) keeps its settlement.
   const voidFirst = async () => {
-    if (receipt) await voidSettlementFirst(admin, ride_group_id, { kind: "initiator", id: user.id });
+    if (!receipt) return;
+    const voided = await voidSettlementFirst(admin, ride_group_id, { kind: "initiator", id: user.id }, { rideStatuses: ["open", "locked"] });
+    if (voided === "ride_moved") throw new ApiError("group_not_cancellable", 409);
   };
 
   if (!hasMoney) {

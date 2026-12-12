@@ -87,7 +87,7 @@ serve(handler(async (req) => {
 
   let fnr = settlement.fare_low_cents ?? settlement.richtpreis_cents;
   try {
-    const signals = await initiatorSignals(admin, user.id).catch(() => null);
+    const signals = await initiatorSignals(admin, user.id, rideId).catch(() => null);
     fnr = noReceiptCents(settlement, signals, config);
     const initiator = (await emailsOf(admin, [user.id])).get(user.id);
     if (initiator?.email) {

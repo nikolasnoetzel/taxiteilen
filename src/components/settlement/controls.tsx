@@ -62,6 +62,7 @@ export function EuroInput({
   onChange,
   hint,
   invalid,
+  error,
   large = true,
   enterKeyHint = "next",
 }: {
@@ -71,10 +72,15 @@ export function EuroInput({
   onChange: (value: string) => void;
   hint?: ReactNode;
   invalid?: boolean;
+  /** shown under the field and announced with it; marks the field invalid */
+  error?: string | null;
   large?: boolean;
   enterKeyHint?: "next" | "done";
 }) {
   const hintId = hint ? `${id}-hint` : undefined;
+  const errorId = error ? `${id}-error` : undefined;
+  const describedBy = [errorId, hintId].filter(Boolean).join(" ") || undefined;
+  const isInvalid = Boolean(invalid || error);
   return (
     <div className="space-y-1.5">
       <label htmlFor={id} className="block text-sm font-semibold">
@@ -88,19 +94,24 @@ export function EuroInput({
           autoComplete="off"
           enterKeyHint={enterKeyHint}
           value={value}
-          aria-invalid={invalid || undefined}
-          aria-describedby={hintId}
+          aria-invalid={isInvalid || undefined}
+          aria-describedby={describedBy}
           onChange={(e) => onChange(e.target.value)}
           className={cn(
             "h-12 w-full rounded-xl border border-input bg-background pl-3 pr-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             large ? "text-[20px] font-semibold" : "text-base",
-            invalid && "border-destructive",
+            isInvalid && "border-destructive",
           )}
         />
         <span aria-hidden className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
           €
         </span>
       </div>
+      {error && (
+        <p id={errorId} className="text-xs font-semibold leading-relaxed text-destructive">
+          {error}
+        </p>
+      )}
       {hint && (
         <p id={hintId} className="text-xs leading-relaxed text-muted-foreground">
           {hint}

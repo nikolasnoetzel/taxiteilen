@@ -4,7 +4,7 @@
 // inputs (G.2). Only for rides with settlement_model = 'receipt'.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import type { Stripe } from "./stripe.ts";
-import { dissolveRide, type DissolveOptions, type DissolveResult } from "./money.ts";
+import { DISSOLVABLE, dissolveRide, type DissolveOptions, type DissolveResult } from "./money.ts";
 import { enqueueEmail, settlementTemplates } from "./emails.ts";
 import type { GroupContext } from "./rides.ts";
 import { ApiError } from "./http.ts";
@@ -29,6 +29,7 @@ import {
   heldBookings,
   initiatorPersons,
   loadSettlement,
+  markOnce,
   notifyRidersFigures,
   previewPlan,
   type ReceiptGroup,
@@ -53,8 +54,12 @@ export interface InitiatorSignals {
   recent_fares: Array<{ amount_cents: number; median_cents: number }>;
 }
 
-export async function initiatorSignals(admin: SupabaseClient, userId: string): Promise<InitiatorSignals> {
-  const { data, error } = await admin.rpc("initiator_signals", { p_user: userId });
+/**
+ * The initiator's history. `excludeRideId` is the ride being looked at: its own
+ * earlier decision (reopen, refund_rider, objection) is never a previous case.
+ */
+export async function initiatorSignals(admin: SupabaseClient, userId: string, excludeRideId: string | null): Promise<InitiatorSignals> {
+  const { data, error } = await admin.rpc("initiator_signals", { p_user: userId, p_exclude_ride: excludeRideId });
   if (error) throw new Error(`initiator_signals failed: ${error.message}`);
   return data as InitiatorSignals;
 }
@@ -155,6 +160,7 @@ export async function applyApproval(admin: SupabaseClient, p: ApprovalInput): Pr
           objectionDeadline: raise ? null : p.settlement.objection_deadline,
           basis: p.decision === "settle_no_receipt" ? "no_receipt" : "receipt",
           asNotice: raise,
+          generation: result.notice_generation ?? p.settlement.notice_generation ?? null,
         });
       }
     }
@@ -184,9 +190,30 @@ export async function dissolveReceiptRide(
   cancelReason: string,
   actor: { kind: ActorKind; id?: string | null },
   opts: DissolveOptions = {},
+  /** admin dissolve: the settlement version the admin decided on (B.5 version_conflict) */
+  expectedVersion: number | null = null,
 ): Promise<DissolveResult> {
-  await voidSettlementFirst(admin, rideId, actor);
-  return await dissolveRide(admin, stripe, rideId, cancelReason, opts);
+  // The void is guarded on the ride statuses dissolveRide accepts: a ride that
+  // left them in between keeps its settlement (nothing is changed).
+  const rideStatuses = opts.fromStatuses ?? (cancelReason === "takeover_expired" ? ["initiator_needed"] : DISSOLVABLE);
+  const voided = await voidSettlementFirst(admin, rideId, actor, { rideStatuses, expectedVersion });
+  if (voided === "ride_moved") {
+    const { data: ride } = await admin.from("ride_groups").select("status").eq("id", rideId).maybeSingle();
+    return { cancelledNow: false, blockedBy: (ride as { status?: string } | null)?.status ?? "unknown", refunded: [], alreadyTransferred: [], failed: [] };
+  }
+  const result = await dissolveRide(admin, stripe, rideId, cancelReason, opts);
+  if (voided === "voided" && result.blockedBy) await alertVoidOnLiveRide(admin, rideId, result.blockedBy);
+  return result;
+}
+
+/** B.5 safety net: the settlement was voided but the ride stayed alive. Money is held until an admin acts. */
+export async function alertVoidOnLiveRide(admin: SupabaseClient, rideId: string, rideStatus: string): Promise<boolean> {
+  if (!(await markOnce(admin, rideId, "settlement_void_live_ride"))) return false;
+  await adminAlert(admin, "other", [
+    `Die Abrechnung der Fahrt ${rideId.slice(0, 8)} ist aufgelöst, die Fahrt selbst aber nicht (Status ${rideStatus}).`,
+    "Das Geld der Mitfahrer bleibt gehalten. Fahrt auflösen (alle erstatten) oder den Fall von Hand klären.",
+  ], rideId);
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -225,7 +252,7 @@ export async function startHold(
   if (!result.applied) return false;
   const fresh = (await loadSettlement(admin, settlement.ride_group_id)) ?? settlement;
   try {
-    const signals = await initiatorSignals(admin, ctx.group.initiator_id).catch(() => null);
+    const signals = await initiatorSignals(admin, ctx.group.initiator_id, ctx.group.id).catch(() => null);
     const fnr = noReceiptCents(fresh, signals, config);
     const initiator = (await emailsOf(admin, [ctx.group.initiator_id])).get(ctx.group.initiator_id);
     if (initiator?.email) {
@@ -261,7 +288,7 @@ export async function runBackstop(
     .select("witness, ride_happened")
     .eq("ride_group_id", group.id);
   if (error) throw new Error(`rider_attestations read failed: ${error.message}`);
-  const signals = await initiatorSignals(admin, group.initiator_id);
+  const signals = await initiatorSignals(admin, group.initiator_id, group.id);
   const decision = noReceiptDecision({
     richtpreisCents: settlement.richtpreis_cents,
     fareLowCents: settlement.fare_low_cents,
@@ -271,17 +298,32 @@ export async function runBackstop(
       ({ witness: r.witness, rideHappened: r.ride_happened })),
   });
   const from: SettlementStatus[] = ["no_receipt_hold", "escalated"];
-  await admin.from("receipt_reviews").insert({
-    ride_group_id: group.id,
-    kind: "backstop",
-    decision: decision.decision,
-    recommendation: decision.decision,
-    recommended_amount_cents: decision.decision === "settle_no_receipt" ? decision.amountCents : null,
-    reason_code: decision.decision === "settle_no_receipt" ? "no_receipt" : "ride_not_happened",
-    decided_by: "backstop",
-    rule_set_version: config.rule_set_version,
-    input_snapshot: { attestations: rows ?? [], no_receipt_180d: signals.no_receipt_180d },
-  });
+  // The review row records a decision that took effect: written after it
+  // applied, so a refused backstop (open objection, concurrent admin action)
+  // does not add a row on every 10-minute tick.
+  const recordReview = async () => {
+    const { error: reviewError } = await admin.from("receipt_reviews").insert({
+      ride_group_id: group.id,
+      kind: "backstop",
+      decision: decision.decision,
+      recommendation: decision.decision,
+      recommended_amount_cents: decision.decision === "settle_no_receipt" ? decision.amountCents : null,
+      reason_code: decision.decision === "settle_no_receipt" ? "no_receipt" : "ride_not_happened",
+      decided_by: "backstop",
+      rule_set_version: config.rule_set_version,
+      input_snapshot: { attestations: rows ?? [], no_receipt_180d: signals.no_receipt_180d },
+    });
+    if (reviewError) console.error("backstop: review row not written", { ride: group.id, error: reviewError.message });
+  };
+  const alertRefused = async (reason: string) => {
+    if (!(await markOnce(admin, group.id, `settlement_backstop_refused:${settlement.version}:${reason}`))) return;
+    await adminAlert(admin, "other", [
+      `Die Regel nach 5 Tagen ohne Beleg konnte ${decision.decision === "settle_no_receipt" ? "nicht abrechnen" : "die Fahrt nicht auflösen"} (Grund: ${reason}).`,
+      reason === "open_objection"
+        ? "Eine Meldung eines Mitfahrers ist offen. Bitte die Meldung zusammen mit einer Entscheidung erledigen."
+        : "Bitte den Fall in der Prüfliste entscheiden.",
+    ], group.id);
+  };
   if (decision.decision === "settle_no_receipt") {
     const approval = await applyApproval(admin, {
       ctx, group, settlement, from,
@@ -294,10 +336,20 @@ export async function runBackstop(
       expectedVersion: settlement.version,
       actor: { kind: "backstop" },
     });
-    return approval.result.applied ? "settled_no_receipt" : "skipped";
+    if (!approval.result.applied) {
+      await alertRefused(approval.result.reason ?? "unknown");
+      return "skipped";
+    }
+    await recordReview();
+    return "settled_no_receipt";
   }
-  const result = await dissolveReceiptRide(admin, stripe, group.id, "no_receipt", { kind: "backstop" });
-  return result.blockedBy ? "skipped" : "dissolved";
+  const result = await dissolveReceiptRide(admin, stripe, group.id, "no_receipt", { kind: "backstop" }, {}, settlement.version);
+  if (result.blockedBy) {
+    await alertRefused(`ride_${result.blockedBy}`);
+    return "skipped";
+  }
+  await recordReview();
+  return "dissolved";
 }
 
 // ---------------------------------------------------------------------------
@@ -339,7 +391,7 @@ export async function rideCheckContext(
       .eq("ride_group_id", group.id),
     admin.from("receipt_objections").select("id", { count: "exact", head: true })
       .eq("ride_group_id", group.id).eq("status", "open"),
-    initiatorSignals(admin, group.initiator_id),
+    initiatorSignals(admin, group.initiator_id, group.id),
     heldBookings(admin, group.id),
   ]);
   const stats = statsRes.data
@@ -378,9 +430,10 @@ export async function rideCheckContext(
 /**
  * Only while receipt_model_enabled: reads the fingerprint of the Connect
  * account's bank account (a Stripe read, no write), stores it in
- * profiles.payout_bank_fingerprint and refuses with payout_account_blocked
- * when a blocked profile uses the same bank account. With the flag off this
- * does nothing, so the Connect flows behave exactly as before.
+ * profile_settlement_private (service role only, never readable by other
+ * users) and refuses with payout_account_blocked when a blocked profile uses
+ * the same bank account. With the flag off this does nothing, so the Connect
+ * flows behave exactly as before.
  */
 export async function checkPayoutAccount(
   admin: SupabaseClient,
@@ -400,17 +453,30 @@ export async function checkPayoutAccount(
     return;
   }
   if (!fingerprint) return;
-  const { error: updateError } = await admin.from("profiles")
-    .update({ payout_bank_fingerprint: fingerprint }).eq("user_id", userId);
+  const { error: updateError } = await admin.from("profile_settlement_private")
+    .upsert({ user_id: userId, payout_bank_fingerprint: fingerprint, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
   if (updateError) console.error("payout_bank_fingerprint update failed", { user: userId, error: updateError.message });
-  const { count, error } = await admin.from("profiles")
-    .select("user_id", { count: "exact", head: true })
+  const { data: same, error } = await admin.from("profile_settlement_private")
+    .select("user_id")
     .eq("payout_bank_fingerprint", fingerprint)
-    .not("blocked_at", "is", null)
-    .neq("user_id", userId);
+    .neq("user_id", userId)
+    .limit(100);
   if (error) {
     console.error("blocked fingerprint lookup failed", { user: userId, error: error.message });
     return;
+  }
+  const others = ((same ?? []) as Array<{ user_id: string }>).map((r) => r.user_id);
+  let count = 0;
+  if (others.length > 0) {
+    const { count: blocked, error: blockedError } = await admin.from("profiles")
+      .select("user_id", { count: "exact", head: true })
+      .in("user_id", others)
+      .not("blocked_at", "is", null);
+    if (blockedError) {
+      console.error("blocked fingerprint lookup failed", { user: userId, error: blockedError.message });
+      return;
+    }
+    count = blocked ?? 0;
   }
   if (count) {
     throw new ApiError("payout_account_blocked", 403,

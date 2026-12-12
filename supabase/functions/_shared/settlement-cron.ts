@@ -3,6 +3,7 @@
 // once-only mails are guarded by ride_group_events markers. Shared with vitest.
 import {
   effectiveDepartureAt,
+  isNoReceiptHold,
   type RideDirection,
   type SettlementConfig,
   type SettlementStatus,
@@ -54,12 +55,17 @@ export type TickAction =
   | { kind: "backstop" }
   | { kind: "urgent"; deadline: string }
   | { kind: "notice_missing" }
+  | { kind: "settle_due_missing" }
   | { kind: "stuck_executing" };
+
+/** Flight polling (cron-flight-status) runs until departure_at + 2 h; T0' follows it until then. */
+export const FLIGHT_POLL_AFTER_DEPARTURE_HOURS = 2;
 
 /** Hold rules apply: no_receipt_hold, or "kein Beleg" declared and still no receipt (4b). */
 export function inNoReceiptHold(row: Pick<TickRow, "status" | "escalationReasons" | "receiptsCount">): boolean {
-  if (row.status === "no_receipt_hold") return true;
-  return row.status === "escalated" && row.receiptsCount === 0 && row.escalationReasons.includes("no_receipt_declared");
+  return isNoReceiptHold({
+    status: row.status, receiptsCount: row.receiptsCount, noReceiptDeclared: row.escalationReasons.includes("no_receipt_declared"),
+  });
 }
 
 /** What is due for one settlement at `now`. Several actions can be due at once. */
@@ -70,11 +76,15 @@ export function planTick(row: TickRow, now: Date, config: SettlementConfig): Tic
   let effective = new Date(row.effectiveDepartureAt);
   let receiptDue = new Date(row.receiptDueAt);
 
-  // B.2: T0' follows the latest flight estimate until the ride has (effectively) departed.
+  // B.2: T0' follows the latest flight estimate while flights are polled
+  // (until departure_at + 2 h) and no receipt is in. Before T0' it may move
+  // either way; once T0' has passed it only moves later (a delay reported
+  // after the scheduled time still counts, an anchor in the past never comes back).
   if (row.direction === "from_hub" && (status === "pending_ride" || status === "awaiting_receipt") &&
-      row.receiptsCount === 0 && t < effective.getTime()) {
+      row.receiptsCount === 0 && t < new Date(row.departureAt).getTime() + FLIGHT_POLL_AFTER_DEPARTURE_HOURS * HOUR) {
     const next = effectiveDepartureAt(row.direction, row.departureAt, row.flightEstimates ?? []);
-    if (next.getTime() !== effective.getTime()) {
+    const passed = t >= effective.getTime();
+    if (next.getTime() !== effective.getTime() && (!passed || next.getTime() > effective.getTime())) {
       effective = next;
       receiptDue = new Date(next.getTime() + config.receipt_deadline_hours * HOUR);
       actions.push({ kind: "update_departure", effectiveDepartureAt: next.toISOString(), receiptDueAt: receiptDue.toISOString() });
@@ -135,10 +145,18 @@ export function planTick(row: TickRow, now: Date, config: SettlementConfig): Tic
     if (soon.length && !actions.some((a) => a.kind === "backstop")) actions.push({ kind: "urgent", deadline: soon[0] });
   }
 
-  // E.5: a receipt is in, riders hold money, but no notice went out within 6 h.
+  // E.5: a receipt is in (or a no-receipt decision was made), riders hold
+  // money, but no notice went out within 6 h.
+  const noticeBase = row.submittedAt ?? (status === "approved" ? row.decidedAt : null);
   if (["in_review", "escalated", "approved", "extracting"].includes(status) && row.heldRiders > 0 &&
-      row.submittedAt && !row.riderNotifiedAt && t >= new Date(row.submittedAt).getTime() + NOTICE_ALERT_HOURS * HOUR) {
+      noticeBase && !row.riderNotifiedAt && t >= new Date(noticeBase).getTime() + NOTICE_ALERT_HOURS * HOUR) {
     actions.push({ kind: "notice_missing" });
+  }
+  // Approved and notified, but settle_due_at never got a date (a raised
+  // amount whose notice never went out): money would stay held silently.
+  if (status === "approved" && row.heldRiders > 0 && row.riderNotifiedAt && !row.settleDueAt && row.decidedAt &&
+      t >= new Date(row.decidedAt).getTime() + NOTICE_ALERT_HOURS * HOUR) {
+    actions.push({ kind: "settle_due_missing" });
   }
 
   if (status === "executing" && row.executionStartedAt &&

@@ -1,7 +1,7 @@
 // Trip page: join & pay, participants, chat, taxi companies, cancellation,
 // no-show marking and dispute reporting — the heart of the product.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
@@ -32,10 +32,11 @@ import { useProfile } from "@/hooks/use-profile";
 import { useRideDetail } from "@/hooks/use-rides";
 import { useRoutes, useRouteTaxiCompanies } from "@/hooks/use-routes";
 import { api, ApiRequestError } from "@/lib/api";
+import { requestTermsConsent } from "@/lib/terms-request";
 import { moneyOutcome } from "@/lib/money";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ReceiptPriceBreakdown } from "@/components/settlement/ReceiptPriceBreakdown";
-import { SettlementCard } from "@/components/settlement/SettlementCard";
+import { type RideAnswer, SettlementCard } from "@/components/settlement/SettlementCard";
 import { useRideSettlement, useRideSettlementExtra } from "@/hooks/use-settlement";
 import {
   RECEIPT_DUTY_LABEL,
@@ -66,6 +67,9 @@ const PAYOUT_GRACE_MS = 60 * 60_000;
 const SEAT_CONFIRM_MIN_MS = 2500;
 /** Phones: the sticky bar steps aside this long after "Du bist dabei" (the booking card keeps it). */
 const SEAT_CONFIRMED_BAR_MS = 6000;
+
+/** Mail links "Hat die Fahrt stattgefunden?" (settlementUrl in emails.ts) preselect the answer. */
+const RIDE_ANSWER_PARAM: Record<string, RideAnswer> = { ja: "yes", nein: "no", "nicht-dabei": "not_there" };
 
 const RideDetail = () => {
   const { id } = useParams<{ id: string }>();
@@ -210,7 +214,10 @@ const RideDetail = () => {
   const { data: settlementView } = useRideSettlement(id, receiptRide);
   const { data: settlementExtra } = useRideSettlementExtra(id, receiptRide);
   const [takeoverDuty, setTakeoverDuty] = useState(false);
-  const wantsReceipt = params.get("beleg") === "1";
+  const location = useLocation();
+  // Mail links (?beleg=1, ?fahrt=ja|nein|nicht-dabei) and Dashboard to-dos (#abrechnung) open the card.
+  const wantsReceipt = params.get("beleg") === "1" || params.has("fahrt") || location.hash === "#abrechnung";
+  const presetRideAnswer = RIDE_ANSWER_PARAM[params.get("fahrt") ?? ""] ?? null;
   const receiptScrolled = useRef(false);
   useEffect(() => {
     if (!wantsReceipt || receiptScrolled.current || !settlementView || settlementView.model !== "receipt") return;
@@ -378,6 +385,7 @@ const RideDetail = () => {
       // New terms in force (H.3, receipt rides only): TermsGate asks again
       if (err instanceof ApiRequestError && err.code === "terms_update_required") {
         queryClient.invalidateQueries({ queryKey: ["terms-accepted"] });
+        requestTermsConsent();
       }
       toast.error((err as Error).message);
     } finally {
@@ -520,6 +528,7 @@ const RideDetail = () => {
                     otherPersons={Math.max(seatsTaken - ownPersons, 0)}
                     fareLowCents={(group.direction === "to_hub" ? route.fare_low_to_hub_cents : route.fare_low_from_hub_cents) ?? null}
                     connectReady={profile ? profile.stripe_connect_onboarding_complete : undefined}
+                    presetRideAnswer={presetRideAnswer}
                     onChanged={() => {
                       queryClient.invalidateQueries({ queryKey: ["ride-settlement", group.id] });
                       queryClient.invalidateQueries({ queryKey: ["ride-settlement-extra", group.id] });
@@ -899,6 +908,7 @@ const RideDetail = () => {
                   durationMin={route.duration_min}
                   otherPersons={Math.max(seatsTaken - ownPersons, 0)}
                   fareLowCents={(group.direction === "to_hub" ? route.fare_low_to_hub_cents : route.fare_low_from_hub_cents) ?? null}
+                  presetRideAnswer={presetRideAnswer}
                   onChanged={() => {
                     queryClient.invalidateQueries({ queryKey: ["ride-settlement", group.id] });
                     queryClient.invalidateQueries({ queryKey: ["ride-detail", id] });

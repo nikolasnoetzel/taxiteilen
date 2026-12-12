@@ -98,7 +98,9 @@ Do 17.12. 06:30, die Regel ohne Beleg entscheidet Di 22.12. 06:30 (P11).
 
 Neue Cron-Jobs (kommen mit der Migration `20261215110000`):
 `taxiteilen-settlement` alle 10 min (`3-59/10 * * * *`) und
-`taxiteilen-receipt-retention` täglich 03:17. Solange der Schalter aus ist,
+`taxiteilen-receipt-retention` alle 15 min (`2-59/15 * * * *`, damit
+Quarantäne-Originale spätestens nach einer Stunde weg sind; die Bereinigung
+einer Fahrt läuft nur einmal). Solange der Schalter aus ist,
 gibt es keine Beleg-Fahrten und jeder Lauf ist leer. `verify_jwt` ist für
 `cron-settlement`, `extract-receipt` und `cron-receipt-retention` aus
 (`supabase/config.toml`, Cron-Secret wie bei den anderen Crons).
@@ -138,6 +140,25 @@ ist. Schritte 4 bis 7 laufen dunkel (Schalter aus) und ändern für Nutzer
 nichts; sie dürfen deshalb parallel zu Schritt 1 vorbereitet werden, aber
 nicht vor dem Branch-Review.
 
+**Tor vor Schritt 4: erst auf den Live-Stand bringen.** Der Branch
+`settlement-build` ist von `ee98f7b` abgezweigt und liegt hinter dem
+Live-Branch `claude/taxi-talen-rebuild-rfp67x` („Mein Konto" und weitere
+Commits). Wer Functions oder Frontend direkt von diesem Branch ausrollt,
+nimmt Live-Funktionen zurück: gespeicherte Karten und Steuer-IDs im Checkout
+(`join-ride`), die Abmeldung von optionalen Mails (`enqueueEmail` in
+`_shared/emails.ts`, betrifft `cron-reminders` und `cron-lock-rides`), die
+Maskierung in `email_send_log` (`process-email-queue`, `log_recipient`) und
+die ganze Seite „Mein Konto". Deshalb zuerst `settlement-build` auf den
+Live-Branch mergen oder rebasen. Dabei gilt: die Live-Fassung von
+`join-ride` (Checkout-Parameter, `createStripeCustomer`), `enqueueEmail`
+(Opt-out, `logAs`) und `process-email-queue` bleibt erhalten, die Optionen
+werden zu `{ userId, logAs, ttlMinutes, notice }` zusammengeführt, alle
+Abrechnungs-Mails bekommen feste Labels in `TRANSACTIONAL_MAIL_LABELS`, und
+die Belegpflicht-Erinnerung läuft als `reminder_initiator_receipt`
+(transaktional, nicht abbestellbar). Danach `npx tsc --noEmit`, `npm test`
+(mit `account.test.ts`), `npm run build` und den SQL-Test auf dem
+zusammengeführten Stand. Erst dieser SHA wird in Schritt 4 bis 7 ausgerollt.
+
 | # | Schritt | Stand 12.12.2026 |
 |---|---|---|
 | 1 | **Anwalt und Steuerberater.** Anwalt gibt frei: Preisanzeige („Heute zahlst du 50,60 €" als größte Zahl, „Voraussichtlich 46,00 €" direkt darunter, Beispieltabelle), Fahrtkarte, Checkout-Texte, AGB § 2, 4, 5, 5a, 6, 6a, 7, 8, 9 und Übergangsregel, Datenschutz. Steuerberater entscheidet: Umsatzsteuer auf die Servicegebühr und Aufbewahrung der Belegfotos. Inhaber bestätigt die Abweichungen (Abschnitt 10) | **offen.** Entwürfe: `docs/drafts/agb-beleg-abrechnung.md`, `docs/drafts/datenschutz-belege.md`. P9 bis P14 stehen in `docs/policies.md` (markiert als „gilt erst ab Einschalten") |
@@ -145,7 +166,7 @@ nicht vor dem Branch-Review.
 | 3 | **Stripe** (Sandbox und live): Plattform-Auszahlungen **manuell**, Kundenmails für Erstattungen aus, AGB-Link für Checkout gesetzt, `node scripts/stripe-bootstrap.mjs` ergänzt die Events `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.closed`, `charge.dispute.funds_reinstated` am bestehenden Endpoint, danach `--verify` grün | **offen.** Script fertig und getestet, nie gegen Stripe gelaufen. Schritte in `docs/stripe-setup.md`, „Beleg-Abrechnung" |
 | 4 | **Migrationen** anwenden, in Dateinamen-Reihenfolge: `20261215100000_receipt_settlement.sql`, `20261215110000_settlement_lifecycle.sql`, dann die der Frontend-Stufe. Alle wiederholbar; Start mit `receipt_model_enabled = false`, `review_mode = 'manual'`, `legal_gate_version = 0` | **offen** (nur in PGlite geprüft). Bricht die erste mit einer Liste von Zahlungen ab, deren Betrag nicht Anteil + Gebühr + Puffer ist: Liste klären, nicht die Prüfung entfernen. Hinweise `NOTICE` zu Strecken ohne Richtpreis lesen |
 | 5 | **`stripe-webhook`** deployen. Muss live sein, bevor es die erste Abrechnungs-Erstattung geben kann (er erkennt unsere Erstattungen und öffnet sonst Fälle) | **offen** |
-| 6 | **Geänderte Functions** (`cron-payout`, `join-ride`, `create-ride`, `resolve-dispute`, `open-dispute`, `mark-no-show`, `takeover-initiator`, `cancel-membership`, `cancel-ride`, `cron-lock-rides`, `cron-reminders`, `process-email-queue`, `admin-list-disputes`, `stripe-connect-status`, `stripe-connect-onboarding`), dann die 16 neuen. Alle am selben SHA (Einzeiler-Import, `docs/ROADMAP.md`, Betriebs-Wissen). Vault: `ADMIN_ALERT_EMAIL` und `SUPPORT_EMAIL` | **offen.** Ohne `ADMIN_ALERT_EMAIL` gehen Admin-Hinweise nur ins Log. Bis die Functions deployt sind, ruft der neue Cron `taxiteilen-settlement` ins Leere (404 in `net._http_response`, harmlos) |
+| 6 | **Geänderte Functions** (`cron-payout`, `join-ride`, `create-ride`, `resolve-dispute`, `open-dispute`, `mark-no-show`, `takeover-initiator`, `cancel-membership`, `cancel-ride`, `cron-lock-rides`, `cron-reminders`, `process-email-queue`, `admin-list-disputes`, `stripe-connect-status`, `stripe-connect-onboarding`), dann die 16 neuen. Alle am selben SHA, und zwar dem **zusammengeführten** aus dem Tor oben, nie direkt von `settlement-build` (Einzeiler-Import, `docs/ROADMAP.md`, Betriebs-Wissen). Vault: `ADMIN_ALERT_EMAIL` und `SUPPORT_EMAIL` | **offen.** Ohne `ADMIN_ALERT_EMAIL` gehen Admin-Hinweise nur ins Log. Bis die Functions deployt sind, ruft der neue Cron `taxiteilen-settlement` ins Leere (404 in `net._http_response`, harmlos) |
 | 7 | **Frontend**: beide Modelle, Preisanzeige, Upload-, Mitfahrer- und Admin-Ansicht (Reiter „Belege" in `/admin`), AGB-Abfrage über `accept-terms`, „Zu erledigen" | eigene Stufe, beim Schreiben dieses Handbuchs in Arbeit. Mit Schalter aus sieht die App aus wie heute |
 | 8 | **AGB-Mitteilung** an alle Nutzer, mindestens **30 Tage vor Schritt 10** | **offen.** Text: `docs/drafts/agb-beleg-abrechnung.md`, Abschnitt 6. Es gibt dafür noch keine Mail-Vorlage und keinen Versandweg an alle Nutzer (Abschnitt 5) |
 | 9 | **Probelauf in der Sandbox** (Protokoll unten) | **offen** |
@@ -332,6 +353,18 @@ prüfen. Eine Fahrt lässt sich nicht nachträglich auf Festpreis umstellen.
   ```
 
   Antwort `applied` heißt erledigt. Eine Function dafür gibt es nicht.
+- **Zahlung im Dashboard voll erstattet**, während die Abrechnungs-Erstattung
+  noch `pending` ohne Erstattungs-ID stand: `cron-payout` sieht bei Stripe
+  nach und setzt den Status auf `not_needed_refunded` (keine Abrechnungs-
+  Erstattung mehr nötig). Von Hand geht das mit
+
+  ```sql
+  select public.set_settlement_refund_status('<payment id>', 'not_needed_refunded');
+  ```
+
+  War der Anteil schon an den Initiator überwiesen, trägt die Plattform ihn;
+  die nächtliche Prüfung meldet `refunded_by_hand`. Nicht `canceled`
+  verwenden: das löst den Hinweis „von Hand auszahlen" aus.
 - **Rückbuchung blockiert** (`blocked_chargeback`): nichts tun; gewonnen geht
   es automatisch weiter, verloren ist die Zahlung erledigt.
 - **Abrechnung hängt** (`executing` seit 24 h): meist fehlt das
@@ -345,7 +378,14 @@ prüfen. Eine Fahrt lässt sich nicht nachträglich auf Festpreis umstellen.
 später Meldung, Duplikat oder Fälschung über `settlement-correction`
 erstatten. Die Plattform zahlt vor und verrechnet mit künftigen Transfers des
 Initiators. Eine Teilerstattung von Hand im Stripe-Dashboard ist nicht der
-Korrekturweg.
+Korrekturweg. Je Zahlung läuft höchstens eine Korrektur gleichzeitig. Antwortet
+die Function mit 502 `correction_pending` (Antwort von Stripe fehlt), genau
+dieselbe Korrektur noch einmal schicken: sie sieht zuerst bei Stripe nach und
+erstattet nie doppelt. Eine zweite Korrektur über denselben Betrag am selben
+Tag braucht `"repeat": true`. Die Forderung gegen den Initiator entsteht
+auch über den Webhook, wenn die Antwort verloren ging. Wer selbst Initiator
+oder Mitfahrer der Fahrt ist, darf weder Belege dieser Fahrt prüfen noch
+Korrekturen buchen (403 `conflict_of_interest`); das macht ein zweiter Admin.
 
 **Ziel (SLA):** Jeder Beleg ist vor `settle_due_at` entschieden; Blind-Lesung
 bei 100 %. Fällig wird frühestens 48 h nach Abfahrt, eine Entscheidung am Tag

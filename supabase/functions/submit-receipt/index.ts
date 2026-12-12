@@ -55,6 +55,7 @@ import {
   openIfDeparted,
   previewPlan,
   receiptGroup,
+  storageObjectOwner,
   termsOf,
 } from "../_shared/settlement-io.ts";
 import { rideCheckContext } from "../_shared/settlement-flow.ts";
@@ -92,7 +93,8 @@ async function statObject(admin: SupabaseClient, bucket: string, path: string, u
   if (error) throw new Error(`storage list failed: ${error.message}`);
   const object = (data ?? []).find((o) => o.name === name);
   if (!object) return null;
-  if ((object as { owner?: string | null }).owner && (object as { owner?: string | null }).owner !== userId) {
+  // list() never carries the owner; read it from storage.objects.
+  if ((await storageObjectOwner(admin, bucket, path)) !== userId) {
     throw new ApiError("receipt_file_invalid", 400, "Das Foto konnten wir nicht lesen. Bitte mach ein neues Foto.");
   }
   return object;
@@ -422,7 +424,8 @@ serve(handler(async (req) => {
     }
     throw new Error(`settlement_submit_receipts failed: ${submitError.message}`);
   }
-  const outcome = submitted as { applied: boolean; reason?: string; receipt_ids?: string[]; status?: string };
+  const outcome = submitted as { applied: boolean; reason?: string; receipt_ids?: string[]; status?: string; notice_generation?: number };
+  const generation = outcome.notice_generation ?? null;
   if (!outcome.applied) {
     if (outcome.reason === "duplicate") {
       return json({ receipt_ids: outcome.receipt_ids ?? [], settlement_status: outcome.status, repeated: true });
@@ -442,7 +445,7 @@ serve(handler(async (req) => {
         await enqueueEmail(admin, initiator.email, settlementTemplates.receipt_in_check_initiator(ctx.emailCtx, rideId), "receipt_in_check_initiator");
       }
       if (target === "escalated") {
-        await notifyRidersPresent(admin, ctx.emailCtx, rideId, initiator?.name?.split(" ")[0] ?? "", bookings);
+        await notifyRidersPresent(admin, ctx.emailCtx, rideId, initiator?.name?.split(" ")[0] ?? "", bookings, generation);
       }
     } else {
       // Approved: settles at payout_due_at, or after the riders' window (48 h after their notice).
@@ -461,7 +464,7 @@ serve(handler(async (req) => {
       }
       await notifyRidersFigures(admin, ctx.emailCtx, rideId, plan, {
         kind: "receipt", totalCents, sharedCents: sharedFareCents, rCapCents: terms.rCapCents, bookings,
-        objectionDeadline: null,
+        objectionDeadline: null, generation,
       });
     }
     if (exactSha) {

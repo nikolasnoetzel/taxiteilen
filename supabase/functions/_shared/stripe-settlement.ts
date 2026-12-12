@@ -53,7 +53,7 @@ export const RESOLVED_FOR_MERCHANT_STATUSES = ["won", "warning_closed", "prevent
 
 /** Refund states in which a payment's refund half is done for now (C.2 step 8). */
 export const REFUND_DONE_STATUSES: readonly string[] = [
-  "none", "succeeded", "failed", "canceled", "manual_paid", "not_needed_chargeback",
+  "none", "succeeded", "failed", "canceled", "manual_paid", "not_needed_chargeback", "not_needed_refunded",
 ];
 
 export interface SettlementPaymentRow extends PaymentRow {
@@ -345,13 +345,74 @@ export async function findSettlementRefunds(stripe: Stripe, chargeId: string, pa
 }
 
 // ---------------------------------------------------------------------------
+// Corrections after settlement (B.6, G.6)
+// ---------------------------------------------------------------------------
+
+/**
+ * The correction refund of `correctionId` at Stripe (metadata.correction_id),
+ * newest first; [] when there is none. Every refund of the payment's charge
+ * is listed (a lost create response must never lead to a second refund).
+ */
+export async function findCorrectionRefunds(
+  stripe: Stripe,
+  ref: { chargeId?: string | null; paymentIntentId?: string | null },
+  correctionId: string,
+): Promise<Stripe.Refund[]> {
+  if (!ref.chargeId && !ref.paymentIntentId) throw new Error(`correction ${correctionId}: no charge to look up`);
+  const found: Stripe.Refund[] = [];
+  let startingAfter: string | undefined;
+  for (let page = 0; ; page++) {
+    if (page >= 10) throw new Error(`correction lookup: too many refunds (${correctionId})`);
+    const params: Stripe.RefundListParams = ref.chargeId
+      ? { charge: ref.chargeId, limit: 100 }
+      : { payment_intent: ref.paymentIntentId!, limit: 100 };
+    if (startingAfter) params.starting_after = startingAfter;
+    const list: Stripe.ApiList<Stripe.Refund> = await stripe.refunds.list(params);
+    found.push(...list.data.filter((r: Stripe.Refund) => r.metadata?.kind === "correction" && r.metadata?.correction_id === correctionId));
+    if (!list.has_more || list.data.length === 0) break;
+    startingAfter = list.data[list.data.length - 1].id;
+  }
+  return found.sort((a, b) => b.created - a.created);
+}
+
+/**
+ * G.6: the receivable of a correction against the ride's initiator, at most
+ * once (unique on correction_id). Called by settlement-correction and by the
+ * refund webhook, so a lost response still books it.
+ */
+export async function bookCorrectionReceivable(
+  admin: Admin,
+  correction: { id: string; ride_group_id: string; amount_cents: number },
+  initiatorId?: string | null,
+): Promise<"booked" | "exists"> {
+  const { data: existing, error: readError } = await admin
+    .from("initiator_receivables").select("id").eq("correction_id", correction.id).maybeSingle();
+  if (readError) throw new Error(`initiator_receivables read failed (${correction.id}): ${readError.message}`);
+  if (existing) return "exists";
+  let userId = initiatorId ?? null;
+  if (!userId) {
+    const { data: ride, error } = await admin.from("ride_groups").select("initiator_id").eq("id", correction.ride_group_id).maybeSingle();
+    if (error || !ride) throw new Error(`ride_groups read failed (${correction.ride_group_id}): ${error?.message ?? "not found"}`);
+    userId = (ride as { initiator_id: string }).initiator_id;
+  }
+  const { error } = await admin.from("initiator_receivables").insert({
+    user_id: userId, source_ride_group_id: correction.ride_group_id, correction_id: correction.id, amount_cents: correction.amount_cents,
+  });
+  if (!error) return "booked";
+  if (error.code === "23505") return "exists";
+  throw new Error(`initiator_receivables insert failed (${correction.id}): ${error.message}`);
+}
+
+// ---------------------------------------------------------------------------
 // Marking payments
 // ---------------------------------------------------------------------------
 
 /**
  * The charge is fully refunded at Stripe (by hand, or a retry after the key
  * expired): the payment is 'refunded' and never transferred. Guarded on the
- * held statuses.
+ * held statuses. A settlement refund still waiting to be created (pending,
+ * no Refund id) is not needed any more: not_needed_refunded, so it neither
+ * holds up refunds_done_at nor counts in the balance guard (C.6).
  */
 async function markRefundedByHand(admin: Admin, payment: SettlementPaymentRow, rideId: string): Promise<void> {
   const { error } = await admin
@@ -360,11 +421,51 @@ async function markRefundedByHand(admin: Admin, payment: SettlementPaymentRow, r
     .eq("id", payment.id)
     .in("status", HELD_STATUSES);
   if (error) throw new Error(`payments update to refunded failed (${payment.id}): ${error.message}`);
+  await resolveUnneededRefund(admin, payment.id);
   await sendMoneyAlert(admin, "payment_refunded_by_hand", {
     rideId,
     paymentId: payment.id,
     detail: "Die Zahlung ist bei Stripe schon voll erstattet. Sie wird nicht ausgezahlt und nicht abgerechnet.",
   }, { marker: `alert:refunded_by_hand:${payment.id}` });
+}
+
+/**
+ * pending -> not_needed_refunded, only while no Refund of ours was recorded
+ * (the caller has looked up Stripe or knows the charge is fully refunded).
+ */
+async function resolveUnneededRefund(admin: Admin, paymentId: string): Promise<void> {
+  const fresh = await readPaymentRow(admin, paymentId);
+  if (!fresh || fresh.settlement_refund_status !== "pending" || fresh.stripe_settlement_refund_id) return;
+  await setRefundStatus(admin, paymentId, "not_needed_refunded");
+}
+
+/**
+ * A payment refunded in full outside the settlement (dashboard, webhook set
+ * 'refunded') while its settlement refund was still pending without a Refund
+ * id: record our refund if Stripe has one, else mark it not needed.
+ */
+async function settlePendingOnRefunded(admin: Admin, stripe: Stripe, rideId: string, payment: SettlementPaymentRow): Promise<void> {
+  const chargeId = payment.stripe_charge_id ?? await chargeIdOf(stripe, payment);
+  if (!chargeId) return;
+  const found = await findSettlementRefunds(stripe, chargeId, payment.id);
+  const refund = found.find((r) => r.status !== "failed" && r.status !== "canceled") ?? found[0] ?? null;
+  if (!refund) {
+    await resolveUnneededRefund(admin, payment.id);
+    return;
+  }
+  const { data: recorded, error } = await admin
+    .from("payments")
+    .update({ stripe_settlement_refund_id: refund.id, settlement_refunded_at: new Date().toISOString() })
+    .eq("id", payment.id)
+    .eq("settlement_refund_status", "pending")
+    .is("stripe_settlement_refund_id", null)
+    .select("id");
+  if (error) throw new Error(`recording settlement refund ${refund.id} failed (payment ${payment.id}): ${error.message}`);
+  if (recorded && recorded.length > 0) {
+    const to = refundStatusFromStripe(refund.status);
+    if (to !== "pending") await setRefundStatus(admin, payment.id, to);
+  }
+  console.info("Settlement refund recorded on a fully refunded payment", { ride: rideId, payment: payment.id, refund: refund.id });
 }
 
 /** Chargeback lost (C.4): refund status not_needed_chargeback, payment refunded (never transferred). */
@@ -395,15 +496,27 @@ export async function availableEurCents(stripe: Stripe): Promise<number> {
 
 /**
  * C.6 money the platform balance must still cover for executing settlements:
- * pending settlement refunds without a Refund yet, and transfers that cannot
- * use source_transaction (platform_absorbed > 0) not made yet.
+ * pending settlement refunds without a Refund yet (on executing rides, of
+ * payments whose money is still with us or already transferred), and
+ * transfers that cannot use source_transaction (platform_absorbed > 0) not
+ * made yet.
  */
 export async function committedSettlementCents(admin: Admin): Promise<number> {
-  const { data: refunds, error } = await admin
-    .from("payments")
-    .select("settlement_refund_cents")
-    .eq("settlement_refund_status", "pending")
-    .is("stripe_settlement_refund_id", null);
+  const { data: executing, error: executingError } = await admin
+    .from("ride_settlements")
+    .select("ride_group_id")
+    .eq("status", "executing");
+  if (executingError) throw new Error(`executing settlements lookup failed: ${executingError.message}`);
+  const executingIds = ((executing ?? []) as Array<{ ride_group_id: string }>).map((r) => r.ride_group_id);
+  const { data: refunds, error } = executingIds.length === 0
+    ? { data: [], error: null }
+    : await admin
+      .from("payments")
+      .select("settlement_refund_cents")
+      .in("ride_group_id", executingIds)
+      .in("status", [...HELD_STATUSES, "transferred"])
+      .eq("settlement_refund_status", "pending")
+      .is("stripe_settlement_refund_id", null);
   if (error) throw new Error(`pending settlement refunds lookup failed: ${error.message}`);
   const { data: absorbed, error: absorbedError } = await admin
     .from("payments")
@@ -958,6 +1071,18 @@ async function executeSettlement(
   }
 
   // ---- 2. Refund half ----------------------------------------------------
+  // A payment refunded in full by hand while its settlement refund was still
+  // pending without an id: record ours if Stripe has it, else not needed.
+  for (const p of payments) {
+    if (p.status !== "refunded" || p.final_share_cents == null) continue;
+    if (p.settlement_refund_status !== "pending" || p.stripe_settlement_refund_id) continue;
+    try {
+      await settlePendingOnRefunded(admin, stripe, rideId, p);
+    } catch (err) {
+      results.settlement_refund_errors++;
+      console.error("Pending refund on a refunded payment not resolved: retried next run", { ride: rideId, payment: p.id, error: (err as Error).message });
+    }
+  }
   for (const entry of settle) {
     const p = entry.payment;
     if (p.status === "refunded" || p.final_share_cents == null) continue;

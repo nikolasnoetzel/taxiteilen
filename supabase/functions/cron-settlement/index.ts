@@ -26,7 +26,7 @@ import {
   transition,
   unmark,
 } from "../_shared/settlement-io.ts";
-import { initiatorSignals, noReceiptCents, runBackstop, startHold } from "../_shared/settlement-flow.ts";
+import { alertVoidOnLiveRide, initiatorSignals, noReceiptCents, runBackstop, startHold } from "../_shared/settlement-flow.ts";
 import { digestSlot, nightlySlot, planTick, type TickAction } from "../_shared/settlement-cron.ts";
 
 const BATCH = 2000;
@@ -74,6 +74,7 @@ serve(handler(async (req) => {
   }
 
   await refundAlerts(admin, counters).catch((err) => console.error("cron-settlement: refund alerts failed", err));
+  await voidOnLiveRides(admin, now, counters).catch((err) => console.error("cron-settlement: void sweep failed", err));
   await digest(admin, now, config).catch((err) => console.error("cron-settlement: digest failed", err));
   await nightly(admin, now, counters).catch((err) => console.error("cron-settlement: nightly failed", err));
   if (config.ai_extraction_enabled && config.ai_provider) {
@@ -169,7 +170,7 @@ async function act(
       return;
     }
     case "reminder": {
-      const signals = await initiatorSignals(admin, initiatorId).catch(() => null);
+      const signals = await initiatorSignals(admin, initiatorId, rideId).catch(() => null);
       const fnr = noReceiptCents(settlement, signals, config);
       const sent = await sendOnce(admin, rideId, `receipt_reminder_${action.n}`, [initiatorId],
         () => settlementTemplates.receipt_reminder(ctx.emailCtx, rideId, action.n, fnr, deadlineLabel(settlement.receipt_due_at) ?? ""),
@@ -203,8 +204,18 @@ async function act(
       }
       return;
     }
+    case "settle_due_missing": {
+      if (await markOnce(admin, rideId, `settlement_due_missing:${settlement.decided_at}`)) {
+        await adminAlert(admin, "notice_not_sent", [
+          `Fahrt ${ctx.routeName}, ${ctx.emailCtx.departureLabel}: freigegeben, aber ohne Abrechnungstermin.`,
+          "Die Mitfahrer haben den freigegebenen Betrag nicht bestätigt bekommen. Mail-Warteschlange prüfen oder sie anders informieren und „anders informiert“ setzen.",
+        ], rideId);
+        counters.alerts++;
+      }
+      return;
+    }
     case "notice_missing": {
-      if (await markOnce(admin, rideId, `settlement_notice_missing:${settlement.submitted_at}`)) {
+      if (await markOnce(admin, rideId, `settlement_notice_missing:${settlement.submitted_at ?? settlement.decided_at}`)) {
         await adminAlert(admin, "notice_not_sent", [
           `Fahrt ${ctx.routeName}, ${ctx.emailCtx.departureLabel}: die Mail an die Mitfahrer ist seit 6 Stunden nicht verschickt.`,
           "Ohne Mitteilung startet keine Frist und es wird nicht abgerechnet. Mail-Warteschlange prüfen oder die Mitfahrer anders informieren.",
@@ -271,6 +282,28 @@ async function refundAlerts(admin: SupabaseClient, counters: Counters): Promise<
       `Zahlung ${p.id}.`,
     ], p.ride_group_id);
     counters.alerts++;
+  }
+}
+
+/**
+ * B.5 safety net: a settlement voided more than an hour ago whose ride is
+ * neither cancelled nor completed holds the riders' money with no process to
+ * release it (a dissolve refused after the void). One alert per ride.
+ */
+async function voidOnLiveRides(admin: SupabaseClient, now: Date, counters: Counters): Promise<void> {
+  const { data, error } = await admin.from("ride_settlements").select("ride_group_id, updated_at")
+    .eq("status", "void")
+    .gte("updated_at", new Date(now.getTime() - 14 * 86_400_000).toISOString())
+    .lte("updated_at", new Date(now.getTime() - 3_600_000).toISOString())
+    .limit(500);
+  if (error) throw new Error(`void settlements read failed: ${error.message}`);
+  const ids = ((data ?? []) as Array<{ ride_group_id: string }>).map((r) => r.ride_group_id);
+  if (ids.length === 0) return;
+  const { data: rides, error: ridesError } = await admin.from("ride_groups").select("id, status")
+    .in("id", ids).not("status", "in", "(cancelled,completed)");
+  if (ridesError) throw new Error(`ride_groups read failed: ${ridesError.message}`);
+  for (const r of (rides ?? []) as Array<{ id: string; status: string }>) {
+    if (await alertVoidOnLiveRide(admin, r.id, r.status)) counters.alerts++;
   }
 }
 

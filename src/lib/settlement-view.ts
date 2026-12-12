@@ -86,6 +86,11 @@ export function wholeEuro(cents: number): string {
   return `${divRound(cents, 100)} €`;
 }
 
+/** Label amount: whole euros when exact ("120 €"), else cents ("190,30 €"), never rounded (PAngV). */
+export function exactEuroLabel(cents: number): string {
+  return cents % 100 === 0 ? `${cents / 100} €` : formatEuro(cents);
+}
+
 export interface ExampleRow {
   label: string;
   text: string;
@@ -98,10 +103,10 @@ export function exampleRows(terms: SettlementTerms, persons: number): ExampleRow
   const cap = outcomeAt(terms, persons, terms.rCapCents);
   const back = (cents: number) => (cents > 0 ? `${formatEuro(cents)} kommen zurück` : "nichts kommt zurück");
   return [
-    { label: `Taxi kostet ${wholeEuro(low.fareCents)}`, text: `du zahlst ${formatEuro(low.payCents)}, ${back(low.refundCents)}` },
-    { label: `Taxi kostet ${wholeEuro(mid.fareCents)}`, text: `du zahlst ${formatEuro(mid.payCents)}, ${back(mid.refundCents)}` },
+    { label: `Taxi kostet ${exactEuroLabel(low.fareCents)}`, text: `du zahlst ${formatEuro(low.payCents)}, ${back(low.refundCents)}` },
+    { label: `Taxi kostet ${exactEuroLabel(mid.fareCents)}`, text: `du zahlst ${formatEuro(mid.payCents)}, ${back(mid.refundCents)}` },
     {
-      label: `Taxi kostet ab ${wholeEuro(cap.fareCents)}`,
+      label: `Taxi kostet ab ${exactEuroLabel(cap.fareCents)}`,
       text: `du zahlst ${formatEuro(cap.payCents)}, ${back(cap.refundCents)}. Mehr zahlst du nie.`,
     },
   ];
@@ -220,22 +225,60 @@ export function uploadPreview(input: {
   otherPersons: number;
   /** persons of one typical rider booking for "bekommen je" (usually 1) */
   riderPersons?: number;
-}): { sharedCents: number; seatShareCents: number; payoutCents: number; riderRefundCents: number } | null {
+}): UploadPreview | null {
   const { terms, totalCents, tipCents, privateExtraCents } = input;
   if (totalCents <= 0 || tipCents < 0 || tipCents >= totalCents) return null;
   if (privateExtraCents < 0 || privateExtraCents >= totalCents - tipCents) return null;
   const shared = totalCents - tipCents - privateExtraCents;
-  const f = finalSeatShare(countedFare(shared, terms), terms.seats);
+  const counted = countedFare(shared, terms);
+  const f = finalSeatShare(counted, terms.seats);
   const persons = input.riderPersons ?? 1;
   const rider = outcomeAt(terms, persons, shared);
-  return { sharedCents: shared, seatShareCents: f, payoutCents: f * Math.max(input.otherPersons, 0), riderRefundCents: rider.refundCents };
+  return {
+    sharedCents: shared,
+    countedCents: counted,
+    seatShareCents: f,
+    payoutCents: f * Math.max(input.otherPersons, 0),
+    riderRefundCents: rider.refundCents,
+  };
 }
 
-export function uploadPreviewText(p: { sharedCents: number; seatShareCents: number; payoutCents: number; riderRefundCents: number }): string {
+export interface UploadPreview {
+  /** fare after tip and private extra (F) */
+  sharedCents: number;
+  /** what is actually distributed: min(F, R_cap) */
+  countedCents: number;
+  seatShareCents: number;
+  payoutCents: number;
+  riderRefundCents: number;
+}
+
+export function uploadPreviewText(p: UploadPreview): string {
+  const distributed = p.countedCents < p.sharedCents
+    ? `Verteilt werden ${formatEuro(p.countedCents)} (Beleg ${formatEuro(p.sharedCents)}, den Rest trägst du). `
+    : `Verteilt werden ${formatEuro(p.sharedCents)}. `;
   return (
-    `Verteilt werden ${formatEuro(p.sharedCents)}. Pro Platz ${formatEuro(p.seatShareCents)}. ` +
+    distributed +
+    `Pro Platz ${formatEuro(p.seatShareCents)}. ` +
     `Du bekommst voraussichtlich ${formatEuro(p.payoutCents)}. Deine Mitfahrer bekommen je ${formatEuro(p.riderRefundCents)} zurück.`
   );
+}
+
+/** Per-field problems of the amount inputs (F.4 step 4), so the submit button never stays disabled silently. */
+export function receiptAmountProblems(input: {
+  totalCents: number | null;
+  tipCents: number | null;
+  privateExtraCents: number | null;
+}): { tip: string | null; privateExtra: string | null } {
+  const { totalCents, tipCents, privateExtraCents } = input;
+  const tip = tipCents != null && totalCents != null && tipCents >= totalCents
+    ? "Das Trinkgeld kann nicht höher sein als der Betrag."
+    : null;
+  const shared = totalCents != null && tipCents != null && tip === null ? totalCents - tipCents : null;
+  const privateExtra = privateExtraCents != null && privateExtraCents > 0 && shared != null && privateExtraCents >= shared
+    ? "Dein privater Teil kann nicht höher sein als der Fahrpreis."
+    : null;
+  return { tip, privateExtra };
 }
 
 /** Soft warnings under the amount field (F.4 step 4). */
@@ -299,6 +342,8 @@ export interface SettlementExtra {
   no_receipt_declared: boolean;
   settled_at: string | null;
   receipt_total_cents: number | null;
+  /** min(F, R_cap) once approved (what is distributed) */
+  counted_amount_cents?: number | null;
   open_objections: { id: string; reason_code: ObjectionReasonCode; created_at: string; respond_until: string; responded: boolean }[];
 }
 
@@ -325,9 +370,14 @@ export function riderStatusText(input: {
   amountFinal: boolean;
   backstopAt?: string | null;
   refundedCents?: number | null;
+  /** payments.settlement_refund_status of the rider's booking */
+  refundStatus?: string | null;
+  /** escalated after "kein Beleg": the no-receipt rules apply (isNoReceiptHold) */
+  noReceiptHold?: boolean;
 }): string | null {
   const name = input.initiatorName;
-  switch (input.status) {
+  const status = input.noReceiptHold ? "no_receipt_hold" : input.status;
+  switch (status) {
     case "awaiting_receipt":
       return `Warten auf den Taxibeleg. ${name} lädt ihn nach der Fahrt hoch.`;
     case "extracting":
@@ -345,10 +395,18 @@ export function riderStatusText(input: {
       );
     case "executing":
       return "Wird gerade abgerechnet.";
-    case "settled":
-      return input.refundedCents && input.refundedCents > 0
-        ? `Abgerechnet. ${formatEuro(input.refundedCents)} sind zurück auf deiner Karte (5 bis 10 Werktage).`
-        : "Abgerechnet. Vom Puffer wurde alles gebraucht, es kommt nichts zurück.";
+    case "settled": {
+      const cents = input.refundedCents ?? 0;
+      if (cents <= 0) return "Abgerechnet. Vom Puffer wurde alles gebraucht, es kommt nichts zurück.";
+      // Only a refund Stripe confirmed (or one we paid by hand) is "zurück".
+      if (input.refundStatus === "succeeded" || input.refundStatus === "manual_paid") {
+        return `Abgerechnet. ${formatEuro(cents)} sind zurück auf deiner Karte (5 bis 10 Werktage).`;
+      }
+      if (input.refundStatus === "failed" || input.refundStatus === "canceled" || input.refundStatus === "blocked_chargeback") {
+        return `Abgerechnet. Deine Erstattung über ${formatEuro(cents)} verzögert sich. Wir kümmern uns darum und melden uns bei dir.`;
+      }
+      return `Abgerechnet. ${formatEuro(cents)} sind auf dem Weg zurück auf deine Karte (5 bis 10 Werktage).`;
+    }
     default:
       return null;
   }
@@ -365,9 +423,15 @@ export function initiatorStatusText(input: {
   backstopAt?: string | null;
   noReceiptCapCents?: number | null;
   connectReady?: boolean;
+  /** min(F, R_cap): what is distributed (less than sharedCents above the cap) */
+  countedCents?: number | null;
+  /** escalated after "kein Beleg": the no-receipt rules apply (isNoReceiptHold) */
+  noReceiptHold?: boolean;
 }): string | null {
   const euro = (c: number | null | undefined) => (c == null ? "" : formatEuro(c));
-  switch (input.status) {
+  const capped = input.countedCents != null && input.sharedCents != null && input.countedCents < input.sharedCents;
+  const status = input.noReceiptHold ? "no_receipt_hold" : input.status;
+  switch (status) {
     case "pending_ride":
       return (
         "Nach der Fahrt lädst du hier den Beleg hoch. " +
@@ -378,7 +442,9 @@ export function initiatorStatusText(input: {
       if (input.sharedCents == null) return "Beleg eingereicht. Wir prüfen ihn.";
       const total = input.receiptTotalCents ?? input.sharedCents;
       return (
-        `Beleg eingereicht: ${euro(total)}, verteilt ${euro(input.sharedCents)}. Wir prüfen ihn.` +
+        `Beleg eingereicht: ${euro(total)}, verteilt ${euro(capped ? input.countedCents : input.sharedCents)}.` +
+        (capped ? " Über der Obergrenze trägst du den Rest." : "") +
+        " Wir prüfen ihn." +
         (input.expectedPayoutCents != null ? ` Voraussichtliche Auszahlung: ${euro(input.expectedPayoutCents)}` : "") +
         // formatDay already ends with a dot ("Mi, 16.12.")
         (input.expectedPayoutCents != null && input.settleDueAt ? `, frühestens am ${formatDay(input.settleDueAt)}` : input.expectedPayoutCents != null ? "." : "")
@@ -396,7 +462,9 @@ export function initiatorStatusText(input: {
       );
     case "approved":
       return (
-        `Freigegeben: ${euro(input.sharedCents)}.` +
+        (capped
+          ? `Freigegeben: ${euro(input.countedCents)} (Beleg ${euro(input.sharedCents)}, über der Obergrenze trägst du den Rest).`
+          : `Freigegeben: ${euro(input.sharedCents)}.`) +
         (input.settleDueAt ? ` Auszahlung voraussichtlich ${formatDay(input.settleDueAt)}` : "")
       );
     case "executing":
@@ -455,7 +523,8 @@ export type ReceiptPaymentFields = Pick<
 export function isSettledPayment(p: ReceiptPaymentFields | null | undefined): boolean {
   if (!p || p.final_share_cents == null) return false;
   const st = p.settlement_refund_status;
-  return st === "succeeded" || st === "manual_paid" || st === "not_needed_chargeback" || (p.settlement_refund_cents ?? 0) === 0;
+  return st === "succeeded" || st === "manual_paid" || st === "not_needed_chargeback" || st === "not_needed_refunded" ||
+    (p.settlement_refund_cents ?? 0) === 0;
 }
 
 /** "47,44 € gezahlt, 12,94 € zurück" */
@@ -524,6 +593,8 @@ export function chipOf(row: Pick<SettlementActionRow, "chip" | "due_at" | "amoun
         label: amount != null ? `Beleg da: ${formatEuro(amount)} zurück erwartet` : "Beleg da",
         tone: "neutral",
       };
+    case "refund_delayed":
+      return { label: amount != null ? `Erstattung verzögert (${formatEuro(amount)})` : "Erstattung verzögert", tone: "amber" };
     case "refunded":
       return { label: amount != null ? `Erstattet ${formatEuro(amount)}` : "Erstattet", tone: "success" };
     default:

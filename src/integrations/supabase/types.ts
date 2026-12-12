@@ -27,9 +27,8 @@ export type ProfileRow = {
   stripe_connect_onboarding_complete: boolean
   blocked_at: string | null
   is_admin: boolean
-  // Beleg-Abrechnung (20261215100000_receipt_settlement): nur service_role schreibt
-  payout_bank_fingerprint: string | null
-  objections_suspended_until: string | null
+  // Beleg-Abrechnung: payout_bank_fingerprint und objections_suspended_until
+  // liegen in profile_settlement_private (nur service_role, nicht lesbar).
   created_at: string
   updated_at: string
 }
@@ -190,6 +189,7 @@ export type SettlementRefundStatus =
   | 'manual_paid'
   | 'blocked_chargeback'
   | 'not_needed_chargeback'
+  | 'not_needed_refunded'
 
 export type PaymentRow = {
   id: string
@@ -223,7 +223,7 @@ export type PaymentRow = {
   settlement_refunded_at: string | null
   last_refund_event_at: string | null
   out_of_band_paid_cents: number | null
-  card_fingerprint: string | null
+  // card_fingerprint liegt in payment_signals (nur service_role)
   tos_accepted_via_checkout: boolean | null
 }
 
@@ -357,7 +357,7 @@ export type ReceiptRow = {
   height: number | null
   sha256: string
   /** bigint (64-bit dHash): PostgREST liefert ihn als Zahl, Präzision nicht garantiert. */
-  phash: number
+  phash: number | null
   original_sha256: string | null
   original_mime: string | null
   exif_datetime: string | null
@@ -599,6 +599,8 @@ export type RideSettlementMine = {
 export type RideSettlementInitiator = {
   expected_payout_cents: number | null
   expected_label: 'voraussichtlich' | 'ausgezahlt'
+  /** mit offenen Forderungen verrechnet (G.6); Auszahlung = expected_payout_cents - netted_cents */
+  netted_cents?: number
   objections_open: number
   can_upload: boolean
   next_action: 'upload_receipt' | 'respond_objection' | null
@@ -617,6 +619,8 @@ export type RideSettlementView =
       shared_amount_cents?: number | null
       final_seat_share_cents?: number | null
       objection_deadline?: string | null
+      /** Regeln ohne Beleg gelten (Sperre, oder "kein Beleg" erklärt und noch kein Beleg) */
+      no_receipt_hold?: boolean
       settle_due_at?: string | null
       receipt_due_at?: string
       effective_departure_at?: string
@@ -639,6 +643,7 @@ export type SettlementActionRow = {
     | 'waiting_for_receipt'
     | 'in_review'
     | 'refund_expected'
+    | 'refund_delayed'
     | 'refunded'
     | null
   status: SettlementStatus
@@ -880,7 +885,7 @@ export type Database = {
         }[]
       }
       initiator_signals: {
-        Args: { p_user: string }
+        Args: { p_user: string; p_exclude_ride?: string | null }
         Returns: Json
       }
       create_ride_with_settlement: {

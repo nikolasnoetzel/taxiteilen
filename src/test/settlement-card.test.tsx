@@ -95,6 +95,9 @@ describe("SettlementCard", () => {
     expect(screen.getByRole("button", { name: "Stimmt etwas nicht?" })).toBeInTheDocument();
     const question = screen.getByRole("group", { name: "Passt der Beleg zu eurer Fahrt?" });
     fireEvent.click(within(question).getByLabelText("Ja"));
+    // review fix (WCAG 3.2.2): selecting only selects, the button sends
+    expect(attestRide).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Antwort senden" }));
     await waitFor(() => expect(attestRide).toHaveBeenCalledWith({ ride_group_id: "g1", receipt_answer: "confirm" }));
   });
 
@@ -116,5 +119,115 @@ describe("SettlementCard", () => {
     expect(screen.queryByRole("group", { name: "Passt der Beleg zu eurer Fahrt?" })).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Der Beleg ist da, den Betrag prüfen wir noch.");
     expect(getReceiptImage).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Review fixes (settlement: review fixes)
+// ---------------------------------------------------------------------------
+const riderMine = (over: Record<string, unknown> = {}) => ({
+  amount_cents: 4744, buffer_cents: 431, expected_share_cents: null, expected_fee_cents: null, expected_refund_cents: null,
+  refund_status: null, refunded_cents: null, witness: true, attestation: null, can_object: false, objection: null, ...over,
+});
+const noExtra = { hold_backstop_at: null, resubmit_due_at: null, resubmit_reason: null, no_receipt_declared: false, settled_at: null, receipt_total_cents: null, open_objections: [] };
+
+describe("SettlementCard review fixes", () => {
+  beforeEach(() => {
+    attestRide.mockReset().mockResolvedValue({ recorded: true, settlement_status: "escalated", witness: true });
+    getReceiptImage.mockReset();
+  });
+
+  it("U1: after 'kein Beleg' (escalated, no receipt) riders are asked whether the ride happened", async () => {
+    renderCard({
+      view: { model: "receipt", status: "escalated", is_initiator: false, receipts: [], my: riderMine() as never },
+      extra: { ...noExtra, no_receipt_declared: true, hold_backstop_at: "2026-12-21T06:00:00Z" },
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Der Beleg fehlt noch.");
+    expect(screen.queryByText("Der Beleg ist da, den Betrag prüfen wir noch.")).not.toBeInTheDocument();
+    const question = screen.getByRole("group", { name: "Hat die Fahrt mit dir stattgefunden?" });
+    fireEvent.click(within(question).getByLabelText("Ja"));
+    fireEvent.click(screen.getByRole("button", { name: "Antwort senden" }));
+    await waitFor(() => expect(attestRide).toHaveBeenCalledWith({ ride_group_id: "g1", ride_happened: "yes" }));
+  });
+
+  it("U1: the mail link preselects the answer but still needs an explicit send", async () => {
+    renderCard({
+      view: { model: "receipt", status: "no_receipt_hold", is_initiator: false, receipts: [], my: riderMine() as never },
+      extra: noExtra,
+      presetRideAnswer: "yes",
+    });
+    expect(screen.getByLabelText("Ja")).toBeChecked();
+    expect(attestRide).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Antwort senden" }));
+    await waitFor(() => expect(attestRide).toHaveBeenCalledWith({ ride_group_id: "g1", ride_happened: "yes" }));
+  });
+
+  it("U2: arrow keys move the selection without sending, 'Nein' needs a confirmation", async () => {
+    renderCard({
+      view: { model: "receipt", status: "no_receipt_hold", is_initiator: false, receipts: [], my: riderMine() as never },
+      extra: noExtra,
+    });
+    const question = screen.getByRole("group", { name: "Hat die Fahrt mit dir stattgefunden?" });
+    const yes = within(question).getByLabelText("Ja");
+    yes.focus();
+    fireEvent.keyDown(yes, { key: "ArrowRight" });
+    fireEvent.click(within(question).getByLabelText("Nein")); // what the browser does on ArrowRight
+    expect(attestRide).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Antwort senden" }));
+    expect(attestRide).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Du antwortest „Nein“");
+    fireEvent.click(screen.getByRole("button", { name: "Ja, so senden" }));
+    await waitFor(() => expect(attestRide).toHaveBeenCalledWith({ ride_group_id: "g1", ride_happened: "no" }));
+  });
+
+  it("U3: a failed settlement refund is never shown as 'zurück auf deiner Karte'", () => {
+    renderCard({
+      view: { model: "receipt", status: "settled", is_initiator: false, receipts: [], my: riderMine({ expected_refund_cents: 1610, refund_status: "failed", witness: false }) as never },
+      extra: noExtra,
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(nb("Deine Erstattung über 16,10 € verzögert sich"));
+    expect(screen.queryByText(/zurück auf deiner Karte/)).not.toBeInTheDocument();
+  });
+
+  it("U4: a capped approval shows the distributed amount and the cap sentence", () => {
+    renderCard({
+      view: {
+        model: "receipt", status: "approved", is_initiator: false, amount_final: true, shared_amount_cents: 19000,
+        receipts: [{ id: "r1", cab_index: 1, image_available: false, uploaded_at: "2026-12-14T09:00:00Z" }],
+        my: riderMine({ witness: false, expected_share_cents: 4125, expected_fee_cents: 619, expected_refund_cents: 0 }) as never,
+      },
+      extra: { ...noExtra, receipt_total_cents: 19000, counted_amount_cents: 16500 },
+    });
+    expect(screen.getByText(nb("Taxipreis laut Beleg: 190,00 €, verteilt: 165,00 €"))).toBeInTheDocument();
+    expect(screen.getByText(nb("Verteilt werden höchstens 165,00 € (Richtpreis plus 10 %). Den Rest trägt Lena."))).toBeInTheDocument();
+  });
+
+  it("U4/U12: initiator sees the capped approval and the payout net of receivables", () => {
+    const init = { expected_payout_cents: 12375, expected_label: "voraussichtlich" as const, objections_open: 0, can_upload: false, next_action: null };
+    const { unmount } = renderCard({
+      view: { model: "receipt", status: "approved", is_initiator: true, amount_final: true, shared_amount_cents: 19000, receipts: [], initiator: init },
+      extra: { ...noExtra, counted_amount_cents: 16500 },
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(nb("Freigegeben: 165,00 € (Beleg 190,00 €, über der Obergrenze trägst du den Rest)."));
+    unmount();
+    renderCard({
+      view: { model: "receipt", status: "settled", is_initiator: true, receipts: [], initiator: { ...init, expected_payout_cents: 3750, expected_label: "ausgezahlt", netted_cents: 500 } },
+      extra: noExtra,
+    });
+    expect(screen.getByText(nb("Ausgezahlt: 32,50 € (5,00 € mit einer offenen Forderung verrechnet)"))).toBeInTheDocument();
+  });
+
+  it("U15: after 'kein Beleg' the initiator gets 'Beleg doch hochladen', not 'Beleg ersetzen'", () => {
+    renderCard({
+      view: {
+        model: "receipt", status: "escalated", is_initiator: true, receipts: [],
+        initiator: { expected_payout_cents: null, expected_label: "voraussichtlich", objections_open: 0, can_upload: true, next_action: "upload_receipt" },
+      },
+      extra: { ...noExtra, no_receipt_declared: true, hold_backstop_at: "2026-12-21T06:00:00Z" },
+      departureAt: new Date(Date.now() - 48 * 3_600_000).toISOString(),
+    });
+    expect(screen.queryByRole("button", { name: "Beleg ersetzen" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Beleg doch hochladen" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Dein Beleg fehlt.");
   });
 });

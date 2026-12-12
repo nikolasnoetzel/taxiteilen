@@ -100,7 +100,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   receipt_duty_required: "Bitte bestätige, dass du eine Quittung vom Taxameter verlangst.",
   objection_window_closed: `Die Frist ist abgelaufen. Schreib uns an ${SUPPORT_EMAIL}, wir schauen es uns trotzdem an.`,
   objection_already_open: "Du hast dich schon gemeldet. Wir melden uns.",
-  objections_suspended: `Bitte nutze „Fahrt fand nicht statt“ oder schreib uns an ${SUPPORT_EMAIL}.`,
+  objections_suspended: `Bitte nutze „Die Fahrt hat nicht stattgefunden“ oder schreib uns an ${SUPPORT_EMAIL}.`,
   objection_not_found: "Diese Meldung gibt es nicht mehr.",
   objection_response_closed: "Auf diese Meldung kannst du nicht mehr antworten.",
   no_receipt_yet: "Es gibt noch keinen Beleg.",
@@ -118,7 +118,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   objections_unresolved: "Bitte entscheide zuerst jede offene Meldung.",
   label_required: "Bei Betrug bitte einen Strike setzen oder begründen, warum nicht.",
   correction_window_closed: "Eine Korrektur geht nur bis 30 Tage nach der Abrechnung.",
-  correction_failed: "Die Erstattung hat bei Stripe nicht geklappt. Bitte prüfe sie im Stripe-Dashboard.",
+  correction_failed: "Stripe hat die Erstattung abgelehnt. Bitte prüfe Betrag und Zahlung im Stripe-Dashboard.",
+  correction_pending: "Für diese Zahlung ist noch eine Korrektur offen. Schick dieselbe Korrektur noch einmal, dann prüfen wir bei Stripe nach.",
+  conflict_of_interest: "Diese Fahrt betrifft dich selbst. Die Prüfung macht ein anderer Admin.",
   config_invalid: "Dieser Wert passt nicht zu dieser Einstellung.",
   legal_gate_missing: "Für diesen Prüfmodus fehlt noch die rechtliche Freigabe.",
   internal: GENERIC_ERROR,
@@ -145,6 +147,7 @@ const SERVER_TEXT_FIRST = new Set([
   "chargeback_payment_not_found",
   "group_not_dissolvable", // names the ride's status
   "amount_invalid", // settlement-correction names the refundable rest
+  "correction_pending", // names the open correction's amount
 ]);
 
 function errorText(code: string, serverMessage: string | undefined): string {

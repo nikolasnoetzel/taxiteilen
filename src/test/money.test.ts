@@ -84,7 +84,6 @@ describe("moneyOutcome", () => {
       settlement_refunded_at: null,
       last_refund_event_at: null,
       out_of_band_paid_cents: null,
-      card_fingerprint: null,
       tos_accepted_via_checkout: null,
     };
     expect(moneyOutcome("active", full)).toBe("paid");

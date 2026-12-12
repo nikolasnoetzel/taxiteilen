@@ -33,18 +33,41 @@ DECLARE
   g public.ride_groups%ROWTYPE;
   s public.ride_settlements%ROWTYPE;
   v_is_initiator boolean;
+  v_is_admin boolean;
   v_objections jsonb := '[]'::jsonb;
+  v_known boolean := false;
+  v_hard boolean;
 BEGIN
   IF v_uid IS NULL OR p_group IS NULL THEN RETURN NULL; END IF;
   SELECT * INTO g FROM public.ride_groups WHERE id = p_group;
   IF NOT FOUND OR g.settlement_model <> 'receipt' THEN RETURN NULL; END IF;
   v_is_initiator := g.initiator_id = v_uid;
-  IF NOT v_is_initiator AND NOT public.is_admin(v_uid)
-     AND NOT EXISTS (SELECT 1 FROM public.memberships m WHERE m.ride_group_id = p_group AND m.user_id = v_uid) THEN
+  v_is_admin := public.current_user_is_admin();
+  -- Zugriff wie get_ride_settlement: Mitfahrer:innen nur mit einer bezahlten
+  -- Buchung, die an der Fahrt hängt (nicht abgelaufen, nicht kostenlos storniert).
+  IF NOT v_is_initiator AND NOT v_is_admin
+     AND NOT EXISTS (SELECT 1 FROM public.memberships m JOIN public.payments p ON p.membership_id = m.id
+                     WHERE m.ride_group_id = p_group AND m.user_id = v_uid
+                       AND m.status IN ('active','no_show','cancelled_late')
+                       AND p.status IN ('paid','retained','transfer_failed','transferred','refunded')) THEN
     RETURN NULL;
   END IF;
   SELECT * INTO s FROM public.ride_settlements WHERE ride_group_id = p_group;
   IF NOT FOUND THEN RETURN NULL; END IF;
+
+  -- Derselbe Freigabe-Grundsatz wie get_ride_settlement (D.7): Mitfahrer:innen
+  -- sehen den Betrag auf dem Beleg erst, wenn auch der verteilte Betrag
+  -- feststeht oder die letzte Regelprüfung keinen harten Befund hat.
+  IF s.approved_amount_cents IS NOT NULL AND s.status IN ('approved','executing','settled') THEN
+    v_known := true;
+  ELSIF s.status IN ('in_review','escalated') AND s.declared_total_cents IS NOT NULL THEN
+    SELECT coalesce(bool_or(x.checks @> '[{"severity":"hard","result":"fail"}]'::jsonb), true) INTO v_hard
+    FROM (SELECT rr.checks FROM public.receipt_reviews rr
+          WHERE rr.ride_group_id = p_group AND rr.kind = 'rules'
+          ORDER BY rr.created_at DESC LIMIT 1) x;
+    v_known := NOT v_hard AND s.declared_total_cents - coalesce(s.declared_tip_cents, 0)
+                                - coalesce(s.declared_private_extra_cents, 0) > 0;
+  END IF;
 
   IF v_is_initiator THEN
     -- 24 Stunden wie in respond-objection (RESPONSE_HOURS)
@@ -69,8 +92,14 @@ BEGIN
     -- Betrag auf dem Beleg inkl. Trinkgeld ("Taxipreis laut Beleg", F.5); das
     -- Frontend zeigt ihn nur zusammen mit dem verteilten Betrag aus
     -- get_ride_settlement, also nie vor dessen Freigaberegel.
-    'receipt_total_cents', CASE WHEN s.status IN ('in_review','escalated','approved','executing','settled')
+    'receipt_total_cents', CASE
+      WHEN s.status IN ('in_review','escalated','approved','executing','settled')
+           AND (v_known OR v_is_initiator OR v_is_admin)
       THEN coalesce(s.approved_total_cents, s.declared_total_cents) END,
+    -- Verteilter Betrag nach Obergrenze (min(F, R_cap)), nur wenn freigegeben
+    'counted_amount_cents', CASE
+      WHEN s.status IN ('approved','executing','settled') AND s.approved_amount_cents IS NOT NULL
+      THEN coalesce(s.counted_amount_cents, least(s.approved_amount_cents, s.r_cap_cents)) END,
     'open_objections', v_objections);
 END $$;
 

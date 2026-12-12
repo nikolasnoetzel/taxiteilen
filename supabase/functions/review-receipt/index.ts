@@ -39,6 +39,7 @@ import {
   type ReceiptGroup,
   receiptGroup,
   requireAdmin,
+  requireNoConflictOfInterest,
   type SettlementRow,
   termsOf,
   transition,
@@ -114,6 +115,8 @@ serve(handler(async (req) => {
   if (!isReceiptRide(group)) throw new ApiError("group_not_found", 404);
   const settlement = await loadSettlement(admin, rideId);
   if (!settlement) throw new ApiError("group_not_found", 404);
+  await requireNoConflictOfInterest(admin, user.id, rideId, group.initiator_id,
+    typeof body.phase === "string" ? body.phase.slice(0, 40) : "unknown");
   const config = await loadSettlementConfig(admin);
 
   if (body.phase === "blind_read") {
@@ -389,7 +392,7 @@ async function approveDecision(
     if (!(atts ?? []).some((a: { witness: boolean; ride_happened: string | null }) => a.witness && a.ride_happened === "yes")) {
       throw new ApiError("attestation_required", 409, "Ohne Bestätigung eines Mitfahrers geht das nicht.");
     }
-    const signals = await initiatorSignals(admin, group.initiator_id).catch(() => null);
+    const signals = await initiatorSignals(admin, group.initiator_id, group.id).catch(() => null);
     shared = noReceiptCents(settlement, signals, config);
   } else {
     if (known.receipts.length === 0) throw amountRequired();
@@ -538,8 +541,10 @@ async function dissolveDecision(
   reasonCode: string | null,
 ): Promise<DecideResult> {
   const stripe = await stripeClient();
+  // B.5: a concurrent approval (or any other admin decision) wins over a
+  // dissolve started on the older version: version_conflict, nothing voided.
   const result = await dissolveReceiptRide(admin, stripe, group.id, "platform_dissolved", { kind: "admin", id: adminId },
-    { checkTransfers: true });
+    { checkTransfers: true }, settlement.version);
   if (result.blockedBy === "completed") throw new ApiError("payout_already_done", 409);
   if (result.blockedBy) {
     throw new ApiError("group_not_dissolvable", 409, `Die Fahrt kann im Status „${result.blockedBy}“ nicht aufgelöst werden.`);
@@ -647,9 +652,12 @@ async function suspendRepeatObjectors(admin: SupabaseClient, userIds: string[], 
     const { count } = await admin.from("receipt_objections").select("id", { count: "exact", head: true })
       .eq("user_id", userId).eq("status", "rejected").gte("resolved_at", since);
     if ((count ?? 0) >= config.objection_rejected_limit) {
-      await admin.from("profiles")
-        .update({ objections_suspended_until: new Date(Date.now() + OBJECTION_SUSPEND_DAYS * 86_400_000).toISOString() })
-        .eq("user_id", userId);
+      const { error } = await admin.from("profile_settlement_private").upsert({
+        user_id: userId,
+        objections_suspended_until: new Date(Date.now() + OBJECTION_SUSPEND_DAYS * 86_400_000).toISOString(),
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "user_id" });
+      if (error) console.error("review-receipt: objection suspension failed", { user: userId, error: error.message });
     }
   }
 }

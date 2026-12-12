@@ -22,8 +22,8 @@ Belegfotos veröffentlicht.
 - Das Originalfoto landet in einem privaten Quarantäne-Speicher. Der Server
   liest daraus nur Aufnahmezeit, ob die Aufnahme am Ziel der Fahrt war (Ja/Nein)
   und ob ein Herkunftsnachweis vorhanden ist, speichert nur diese abgeleiteten
-  Werte und löscht das Original in derselben Anfrage (spätestens nach 1 Stunde
-  durch einen täglichen Aufräum-Lauf). Gespeichert wird eine neu kodierte Kopie
+  Werte und löscht das Original in derselben Anfrage (spätestens nach einer
+  Stunde durch einen Aufräum-Lauf alle 15 Minuten). Gespeichert wird eine neu kodierte Kopie
   ohne Metadaten (längste Kante höchstens 2048 Pixel).
 - Speicherort: Supabase Storage, Frankfurt am Main, private Buckets ohne
   öffentlichen Zugriff. Bilder werden nur über Links ausgeliefert, die
@@ -149,8 +149,9 @@ Belegfotos veröffentlicht.
 > - **Beträge, Daten, Prüfergebnisse und Prüfsummen:** [STEUERLICHE FRIST]
 >   (steuerliche Aufbewahrungspflicht, § 147 AO).
 > - **Bild-Fingerabdruck:** wird nur für den Abgleich der letzten 365 Tage
->   genutzt. [Technisch bleibt der Wert heute bis zum Ende der steuerlichen
->   Frist gespeichert, siehe Hinweis unten.]
+>   genutzt und danach gelöscht.
+> - **Taxinummer, die der Initiator eingibt:** löschen wir zusammen mit dem
+>   Foto.
 > - **Kontolöschung:** Fotos, deren Frist noch läuft, bewahren wir bis zum Ende
 >   der Frist auf, weil wir sie zur Abwehr oder Durchsetzung von Ansprüchen
 >   brauchen können [bzw. weil eine gesetzliche Aufbewahrungspflicht besteht,
@@ -181,11 +182,9 @@ Belegfotos veröffentlicht.
 - **Auftragsverarbeitung:** Supabase (Speicher, Frankfurt) und Resend (Mails mit
   Beträgen und Links, keine Belegfotos) sind vorhanden. Ein KI-Anbieter braucht
   einen neuen Vertrag.
-- **Technische Abweichung, zur Entscheidung:** Der Bild-Fingerabdruck
-  (`receipts.phash`) ist eine Pflichtspalte und wird heute nicht nach 365 Tagen
-  gelöscht; die Duplikatsuche schaut nur 365 Tage zurück. Wenn der Anwalt eine
-  echte Löschung nach 365 Tagen verlangt, braucht es eine kleine Migration
-  (Spalte nullable, Löschung im täglichen Aufräum-Lauf).
+- **Bild-Fingerabdruck:** `receipts.phash` wird nach `phash_lookback_days`
+  (365 Tage) im Aufräum-Lauf geleert; die Duplikatsuche schaut ohnehin nur so
+  weit zurück. `receipts.declared_taxi_number` wird mit dem Foto gelöscht.
 - **Bestehende Erklärung:** Abschnitt 5 spricht heute in der Sie-Form
   („Ihre Rechte"), der Rest in der du-Form. Bei der Gelegenheit einheitlich auf
   du umstellen?

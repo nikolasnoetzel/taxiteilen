@@ -25,7 +25,9 @@ import {
   handleDisputeClosed,
   handleRefundEvent,
   ownRefundCents,
+  receiptCardFingerprint,
   receiptCheckoutFields,
+  storeCardFingerprint,
 } from "../../supabase/functions/_shared/stripe-settlement-webhook";
 import { reconcilePayment, reconcileRecentSettlements } from "../../supabase/functions/_shared/reconcile-settlement";
 import {
@@ -81,8 +83,10 @@ const UNIQUE: Record<string, string[][]> = {
   ride_group_events: [["ride_group_id", "event"]],
   receivable_recoveries: [["receivable_id", "payment_id"]],
   transfers: [["payment_id"]],
+  payment_signals: [["payment_id"]],
+  initiator_receivables: [["correction_id"]],
 };
-const NO_ID = new Set(["ride_group_events", "receivable_recoveries", "ride_settlements", "settlement_config"]);
+const NO_ID = new Set(["ride_group_events", "receivable_recoveries", "ride_settlements", "settlement_config", "payment_signals"]);
 const HELD_ALLOC = ["paid", "retained", "transfer_failed", "transferred"];
 const LATE_ALLOC = ["retained", "transfer_failed", "transferred"];
 
@@ -1203,10 +1207,17 @@ describe("charge.refunded on frozen payments", () => {
 describe("correction refunds", () => {
   it("moves settlement_corrections by the Refund object with a compare-and-swap", async () => {
     withAdminAlerts();
+    seedReceiptRide();
     db.table("settlement_corrections").push({ id: "corr-1", payment_id: "pay-x", ride_group_id: RIDE, amount_cents: 500, status: "pending", stripe_refund_id: null, last_refund_event_at: null });
     const refund = { id: "re_corr", amount: 500, status: "succeeded", metadata: { kind: "correction", correction_id: "corr-1", payment_id: "pay-x" } };
     expect(await handleRefundEvent(admin(), sk(), refund as any, 1_900_000_000)).toBe("applied");
     expect(db.one("settlement_corrections", (c) => c.id === "corr-1")).toMatchObject({ status: "succeeded", stripe_refund_id: "re_corr" });
+    // review fix: the refund exists at Stripe, so the receivable exists too (once)
+    expect(db.table("initiator_receivables").filter((r) => r.correction_id === "corr-1")).toEqual([
+      expect.objectContaining({ user_id: INITIATOR, source_ride_group_id: RIDE, amount_cents: 500 }),
+    ]);
+    expect(await handleRefundEvent(admin(), sk(), refund as any, 1_900_000_050)).toBe("unchanged");
+    expect(db.table("initiator_receivables").filter((r) => r.correction_id === "corr-1")).toHaveLength(1);
     expect(await handleRefundEvent(admin(), sk(), { ...refund, status: "failed" } as any, 1_900_000_100)).toBe("applied");
     expect(db.mails.filter((m) => m.label === "admin_settlement_correction_refund_failed")).toHaveLength(1);
     expect(await handleRefundEvent(admin(), sk(), refund as any, 1_900_000_200)).toBe("ignored_sticky");
@@ -1253,10 +1264,25 @@ describe("checkout.session.completed extras", () => {
   it("receipt rides: fingerprint and AGB consent", async () => {
     stripe.addCharge("ch_9", 4744, "pi_9");
     expect(await receiptCheckoutFields(sk(), { metadata: { settlement_model: "receipt" }, consent: { terms_of_service: "accepted" } } as any, "ch_9"))
-      .toEqual({ tos_accepted_via_checkout: true, card_fingerprint: "fp_ch_9" });
+      .toEqual({ tos_accepted_via_checkout: true });
+    expect(await receiptCardFingerprint(sk(), { metadata: { settlement_model: "receipt" } } as any, "ch_9")).toBe("fp_ch_9");
     // a failed charge read never fails the payment
     expect(await receiptCheckoutFields(sk(), { metadata: { settlement_model: "receipt" }, consent: null } as any, "ch_missing"))
       .toEqual({ tos_accepted_via_checkout: false });
+    expect(await receiptCardFingerprint(sk(), { metadata: { settlement_model: "receipt" } } as any, "ch_missing")).toBeNull();
+    // fixed rides: no charge read
+    const calls = stripe.calls.length;
+    expect(await receiptCardFingerprint(sk(), { metadata: { payment_id: "p" } } as any, "ch_9")).toBeNull();
+    expect(stripe.calls).toHaveLength(calls);
+  });
+
+  it("the fingerprint is stored outside payments (service role only, security fix)", async () => {
+    await storeCardFingerprint(admin(), { id: "pay-x", user_id: "user-x" }, "fp_x");
+    expect(db.table("payment_signals")).toEqual([expect.objectContaining({ payment_id: "pay-x", user_id: "user-x", card_fingerprint: "fp_x" })]);
+    await storeCardFingerprint(admin(), { id: "pay-x", user_id: "user-x" }, "fp_x");
+    expect(db.table("payment_signals")).toHaveLength(1);
+    await storeCardFingerprint(admin(), { id: "pay-y", user_id: "user-y" }, null);
+    expect(db.table("payment_signals")).toHaveLength(1);
   });
 });
 

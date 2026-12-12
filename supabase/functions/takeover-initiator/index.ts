@@ -22,7 +22,7 @@ import { stripeClient, syncConnectStatus } from "../_shared/stripe.ts";
 import { CANCEL_CUTOFF_HOURS, hoursToDeparture } from "../_shared/policy.ts";
 import { refundPayment, type PaymentRow } from "../_shared/money.ts";
 import { loadGroup, loadProfile } from "../_shared/rides.ts";
-import { isReceiptRide, loadSettlementConfig, requireReceiptTerms } from "../_shared/settlement-io.ts";
+import { isReceiptRide, loadSettlement, loadSettlementConfig, requireReceiptTerms } from "../_shared/settlement-io.ts";
 
 /** Where the taker's own payment stands after the takeover. */
 type OwnRefund = "refunded" | "pending" | "none";
@@ -46,6 +46,10 @@ serve(handler(async (req) => {
   // Resume: this user already holds the ride from an earlier takeover request
   // (double tap, or a retry after the role switch / refund failed).
   if (group.status !== "initiator_needed") {
+    if (group.initiator_id === user.id && ["open", "locked"].includes(group.status) &&
+        isReceiptRide(group as { settlement_model?: string | null })) {
+      await giveBackIfVoid(admin, group, user.id, group.status);
+    }
     const resumed = await resumeTakeover(admin, group.id, group.initiator_id, group.status, user.id);
     if (resumed) return json(resumed);
     throw new ApiError("no_takeover_open", 409);
@@ -56,8 +60,12 @@ serve(handler(async (req) => {
 
   const profile = await loadProfile(admin, user.id);
   if (profile.blocked_at) throw new ApiError("account_blocked", 403);
-  if (isReceiptRide(group as { settlement_model?: string | null })) {
+  const receipt = isReceiptRide(group as { settlement_model?: string | null });
+  if (receipt) {
     await requireReceiptTerms(admin, user.id, await loadSettlementConfig(admin), body, "takeover");
+    // B.5: cron-lock-rides voids the settlement of a lapsed window before it
+    // dissolves the ride; such a ride can no longer be taken over.
+    if ((await loadSettlement(admin, ride_group_id))?.status === "void") throw new ApiError("takeover_expired", 409);
   }
   // Ask Stripe, not the cached flag: the new initiator becomes the payee.
   const { ready } = await syncConnectStatus(
@@ -107,10 +115,51 @@ serve(handler(async (req) => {
     throw new ApiError("no_takeover_open", 409);
   }
 
+  if (receipt) await giveBackIfVoid(admin, group, user.id, backToLocked ? "locked" : "open");
+
   // The ride is theirs from here on.
   const ownRefund = await finishTakeover(admin, membership as MembershipRow);
   return json({ status: backToLocked ? "locked" : "open", initiator_id: user.id, own_refund: ownRefund });
 }));
+
+/**
+ * Receipt rides (B.5): cron-lock-rides voids the settlement of a lapsed window
+ * before it dissolves the ride. A claim that landed after that void gives the
+ * ride back (status initiator_needed, deadline passed) so the next run
+ * dissolves it, instead of running a ride without a settlement. Throws
+ * takeover_expired then; returns when the settlement is alive.
+ */
+async function giveBackIfVoid(
+  admin: SupabaseClient,
+  group: { id: string; initiator_id: string; takeover_deadline?: string | null; locked_at?: string | null },
+  userId: string,
+  claimedStatus: string,
+): Promise<void> {
+  if ((await loadSettlement(admin, group.id))?.status !== "void") return;
+  const previousInitiator = group.initiator_id === userId
+    ? (await previousInitiatorOf(admin, group.id, userId)) ?? userId
+    : group.initiator_id;
+  const { error } = await admin.from("ride_groups")
+    .update({
+      initiator_id: previousInitiator,
+      status: "initiator_needed",
+      // a lapsed deadline: the next cron-lock-rides run dissolves the ride
+      takeover_deadline: group.takeover_deadline ?? new Date(Date.now() - 1000).toISOString(),
+      ...(claimedStatus === "locked" ? { locked_at: group.locked_at ?? null } : {}),
+    })
+    .eq("id", group.id)
+    .eq("initiator_id", userId)
+    .eq("status", claimedStatus);
+  if (error) console.error("takeover: claim on a void settlement not given back", { ride: group.id, error: error.message });
+  throw new ApiError("takeover_expired", 409);
+}
+
+/** The initiator before a takeover: the cancelled initiator membership of the ride. */
+async function previousInitiatorOf(admin: SupabaseClient, groupId: string, takerId: string): Promise<string | null> {
+  const { data } = await admin.from("memberships").select("user_id, role, status")
+    .eq("ride_group_id", groupId).eq("role", "initiator").neq("user_id", takerId).limit(1);
+  return ((data ?? []) as Array<{ user_id: string }>)[0]?.user_id ?? null;
+}
 
 /**
  * When `userId` already holds the ride through a takeover (their paying

@@ -34,6 +34,7 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { type Stripe, stripeClient } from "../_shared/stripe.ts";
 import {
+  DISSOLVABLE,
   dissolveRide,
   HELD_STATUSES,
   isChargeDisputedError,
@@ -271,7 +272,11 @@ serve(handler(async (req) => {
       ...(mail.tellReporter ? [dispute.raised_by] : []),
     ];
     if (isReceiptRide(group)) {
-      await voidSettlementFirst(admin, dispute.ride_group_id, { kind: "admin", id: user.id });
+      const voided = await voidSettlementFirst(admin, dispute.ride_group_id, { kind: "admin", id: user.id },
+        { rideStatuses: DISSOLVABLE });
+      if (voided === "ride_moved") {
+        throw new ApiError("group_not_dissolvable", 409, "Die Fahrt kann in ihrem jetzigen Status nicht aufgelöst werden.");
+      }
     }
     const result = await dissolveRide(admin, stripe, dispute.ride_group_id, "platform_dissolved", {
       skipMailTo,

@@ -1,7 +1,8 @@
 // stripe-webhook additions for the receipt settlement (spec C.3 to C.5).
 //
-// - checkout.session.completed: receipt rides also store the card
-//   fingerprint (G.4 linked accounts) and the Checkout AGB consent (H.3).
+// - checkout.session.completed: receipt rides also store the Checkout AGB
+//   consent (H.3) on the payment and the card fingerprint (G.4 linked
+//   accounts) in payment_signals, a table only the service role can read.
 // - charge.refunded: on a frozen payment (final amounts set, receipt rides
 //   only) our own settlement/correction refunds are not "manual partial
 //   refunds"; only a dashboard refund ON TOP opens the existing case.
@@ -20,7 +21,13 @@ import type { Stripe } from "./stripe.ts";
 import { markChargebackLost, type PaymentRow } from "./money.ts";
 import { nextRefundStatus, type SettlementRefundStatus } from "./settlement.ts";
 import { type Admin, sendMoneyAlert } from "./stripe-settlement-notify.ts";
-import { alertRefundFailed, RESOLVED_FOR_MERCHANT_STATUSES, refundStatusFromStripe, setRefundStatus } from "./stripe-settlement.ts";
+import {
+  alertRefundFailed,
+  bookCorrectionReceivable,
+  RESOLVED_FOR_MERCHANT_STATUSES,
+  refundStatusFromStripe,
+  setRefundStatus,
+} from "./stripe-settlement.ts";
 
 /** Refund kinds the platform creates itself (metadata.kind). */
 export const OWN_REFUND_KINDS = ["settlement", "correction"];
@@ -31,28 +38,49 @@ export const OWN_REFUND_KINDS = ["settlement", "correction"];
 
 /**
  * Extra payment columns for a completed Checkout of a receipt ride (empty for
- * fixed rides). The fingerprint is best effort: a failed charge read must not
- * fail the payment.
+ * fixed rides): the Checkout AGB consent.
  */
 export async function receiptCheckoutFields(
-  stripe: Stripe,
+  _stripe: Stripe,
   session: Pick<Stripe.Checkout.Session, "metadata" | "consent">,
-  chargeId: string | null,
+  _chargeId: string | null,
 ): Promise<Record<string, unknown>> {
   if (session.metadata?.settlement_model !== "receipt") return {};
-  const fields: Record<string, unknown> = {
-    tos_accepted_via_checkout: session.consent?.terms_of_service === "accepted",
-  };
-  if (chargeId) {
-    try {
-      const charge = await stripe.charges.retrieve(chargeId);
-      const fingerprint = charge.payment_method_details?.card?.fingerprint;
-      if (fingerprint) fields.card_fingerprint = fingerprint;
-    } catch (err) {
-      console.warn("Card fingerprint not stored (charge read failed)", { charge: chargeId, error: (err as Error).message });
-    }
+  return { tos_accepted_via_checkout: session.consent?.terms_of_service === "accepted" };
+}
+
+/**
+ * The card fingerprint of a receipt ride's charge (null for fixed rides). Best
+ * effort: a failed charge read must not fail the payment.
+ */
+export async function receiptCardFingerprint(
+  stripe: Stripe,
+  session: Pick<Stripe.Checkout.Session, "metadata">,
+  chargeId: string | null,
+): Promise<string | null> {
+  if (session.metadata?.settlement_model !== "receipt" || !chargeId) return null;
+  try {
+    const charge = await stripe.charges.retrieve(chargeId);
+    return charge.payment_method_details?.card?.fingerprint ?? null;
+  } catch (err) {
+    console.warn("Card fingerprint not stored (charge read failed)", { charge: chargeId, error: (err as Error).message });
+    return null;
   }
-  return fields;
+}
+
+/**
+ * G.4: stores the fingerprint in payment_signals (service role only; payments
+ * rows are readable by the ride's initiator). Never fails the payment.
+ */
+export async function storeCardFingerprint(
+  admin: Admin,
+  payment: { id: string; user_id: string },
+  fingerprint: string | null,
+): Promise<void> {
+  if (!fingerprint) return;
+  const { error } = await admin.from("payment_signals")
+    .upsert({ payment_id: payment.id, user_id: payment.user_id, card_fingerprint: fingerprint }, { onConflict: "payment_id" });
+  if (error) console.warn("Card fingerprint not stored", { payment: payment.id, error: error.message });
 }
 
 // ---------------------------------------------------------------------------
@@ -193,6 +221,7 @@ interface CorrectionRow {
   id: string;
   payment_id: string;
   ride_group_id: string;
+  amount_cents: number;
   status: SettlementRefundStatus;
   stripe_refund_id: string | null;
   last_refund_event_at: string | null;
@@ -209,7 +238,7 @@ async function applyCorrectionRefund(
   eventCreated: string,
 ): Promise<RefundEventOutcome> {
   const correctionId = refund.metadata?.correction_id;
-  let query = admin.from("settlement_corrections").select("id, payment_id, ride_group_id, status, stripe_refund_id, last_refund_event_at");
+  let query = admin.from("settlement_corrections").select("id, payment_id, ride_group_id, amount_cents, status, stripe_refund_id, last_refund_event_at");
   query = correctionId ? query.eq("id", correctionId) : query.eq("stripe_refund_id", refund.id);
   const { data, error } = await query.maybeSingle();
   if (error) throw new Error(`settlement_corrections read failed: ${error.message}`);
@@ -236,6 +265,11 @@ async function applyCorrectionRefund(
   if (updateError) throw new Error(`settlement_corrections update failed: ${updateError.message}`);
   // Lost the race against a parallel delivery: Stripe redelivers, decided again then.
   if (!updated || updated.length === 0) throw new Error(`settlement_corrections ${correction.id} changed concurrently`);
+  if (to === "pending" || to === "succeeded") {
+    // The refund exists at Stripe: the receivable against the initiator must
+    // exist too, even when the endpoint's response or write was lost (idempotent).
+    await bookCorrectionReceivable(admin, correction);
+  }
   if (outcome === "applied" && (to === "failed" || to === "canceled")) {
     await sendMoneyAlert(admin, "correction_refund_failed", {
       rideId: correction.ride_group_id,

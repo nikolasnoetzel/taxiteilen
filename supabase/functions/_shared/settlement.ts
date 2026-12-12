@@ -605,6 +605,21 @@ export const SETTLEMENT_TRANSITIONS: Readonly<Record<SettlementStatus, readonly 
 };
 
 /** True if from -> to is a B.3 transition, or a same-state patch of a non-terminal state. */
+/**
+ * The no-receipt rules apply (B.4 4b): no_receipt_hold, or the initiator
+ * declared "kein Beleg" (escalated with no_receipt_declared) and there is still
+ * no receipt. One predicate for the cron (backstop, hold), the rider question
+ * "Hat die Fahrt stattgefunden?" and the status texts.
+ */
+export function isNoReceiptHold(input: {
+  status: SettlementStatus | null | undefined;
+  receiptsCount: number;
+  noReceiptDeclared: boolean;
+}): boolean {
+  if (input.status === "no_receipt_hold") return true;
+  return input.status === "escalated" && input.receiptsCount === 0 && input.noReceiptDeclared;
+}
+
 export function canTransition(from: SettlementStatus, to: SettlementStatus): boolean {
   if (from === to) return !TERMINAL_SETTLEMENT_STATUSES.includes(from);
   return SETTLEMENT_TRANSITIONS[from]?.includes(to) ?? false;
@@ -612,22 +627,26 @@ export function canTransition(from: SettlementStatus, to: SettlementStatus): boo
 
 export const REFUND_STATUSES = [
   "none", "pending", "succeeded", "failed", "canceled", "manual_paid", "blocked_chargeback", "not_needed_chargeback",
+  "not_needed_refunded",
 ] as const;
 export type SettlementRefundStatus = (typeof REFUND_STATUSES)[number];
 /** C.3: never overwritten by a succeeded/pending event; stale events are ignored. */
 export const STICKY_REFUND_STATUSES: readonly SettlementRefundStatus[] = [
-  "failed", "canceled", "manual_paid", "not_needed_chargeback",
+  "failed", "canceled", "manual_paid", "not_needed_chargeback", "not_needed_refunded",
 ];
 
 export const REFUND_TRANSITIONS: Readonly<Record<SettlementRefundStatus, readonly SettlementRefundStatus[]>> = {
   none: [],
-  pending: ["succeeded", "failed", "canceled", "blocked_chargeback"],
+  // not_needed_refunded: the whole charge was refunded outside the settlement
+  // (dashboard) before our refund was created; nothing is left to refund.
+  pending: ["succeeded", "failed", "canceled", "blocked_chargeback", "not_needed_refunded"],
   succeeded: ["failed", "canceled"],
   failed: ["manual_paid"],
   canceled: ["manual_paid"],
   manual_paid: [],
   blocked_chargeback: ["pending", "not_needed_chargeback"],
   not_needed_chargeback: [],
+  not_needed_refunded: [],
 };
 
 export type RefundStatusOutcome = "applied" | "unchanged" | "ignored_stale" | "ignored_sticky" | "not_allowed";

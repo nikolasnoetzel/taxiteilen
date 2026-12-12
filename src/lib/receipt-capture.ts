@@ -121,6 +121,39 @@ export function newWitnessPath(rideId: string): string {
   return `${rideId}/witness/${crypto.randomUUID()}.jpg`;
 }
 
+/** Content type of the receipt-originals copy from its extension (the bucket allows exactly these). */
+const ORIGINAL_CONTENT_TYPE: Record<string, string> = {
+  jpg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  heic: "image/heic",
+  heif: "image/heif",
+};
+
+export function originalContentType(path: string): string {
+  const ext = /\.([a-z0-9]+)$/i.exec(path)?.[1].toLowerCase() ?? "";
+  return ORIGINAL_CONTENT_TYPE[ext] ?? "image/jpeg";
+}
+
+export const UPLOAD_OFFLINE = "Keine Verbindung. Versuch es gleich nochmal.";
+export const UPLOAD_TOO_LARGE = "Das Foto ist zu groß. Bitte mach ein neues Foto.";
+export const UPLOAD_FORMAT = "Dieses Bildformat können wir nicht annehmen. Bitte mach ein Foto mit der Kamera.";
+export const UPLOAD_NOT_ALLOWED = "Gerade kannst du hier kein Foto hochladen. Lade die Seite neu und versuch es nochmal.";
+export const UPLOAD_FAILED = "Das Foto ist nicht angekommen. Bitte versuch es nochmal.";
+
+/** German text for a storage error; raw (English) storage messages never reach the user. */
+export function storageErrorText(error: { message?: string; statusCode?: string | number; status?: number; name?: string } | null | undefined): string {
+  const status = String(error?.statusCode ?? error?.status ?? "");
+  const message = error?.message ?? "";
+  if (/failed to fetch|networkerror|load failed|network request failed|fetch failed/i.test(message) || error?.name === "TypeError") {
+    return UPLOAD_OFFLINE;
+  }
+  if (status === "413" || /maximum allowed size|too large|payload/i.test(message)) return UPLOAD_TOO_LARGE;
+  if (status === "415" || /mime type|not supported|invalid_mime/i.test(message)) return UPLOAD_FORMAT;
+  if (status === "401" || status === "403" || /row-level security|unauthorized|not allowed/i.test(message)) return UPLOAD_NOT_ALLOWED;
+  return UPLOAD_FAILED;
+}
+
 /** An object that is already there from an earlier attempt counts as uploaded. */
 function alreadyThere(error: { message?: string; statusCode?: string | number } | null): boolean {
   if (!error) return false;
@@ -128,17 +161,32 @@ function alreadyThere(error: { message?: string; statusCode?: string | number } 
 }
 
 async function put(bucket: string, path: string, body: Blob, contentType: string): Promise<void> {
-  const { error } = await supabase.storage.from(bucket).upload(path, body, { contentType, upsert: false });
-  if (error && !alreadyThere(error as { message?: string; statusCode?: string })) throw new Error(error.message);
+  let error: { message?: string; statusCode?: string } | null;
+  try {
+    ({ error } = await supabase.storage.from(bucket).upload(path, body, { contentType, upsert: false }));
+  } catch (err) {
+    throw new Error(storageErrorText(err as Error));
+  }
+  if (error && !alreadyThere(error)) throw new Error(storageErrorText(error));
 }
 
-/** Both copies in parallel (F.4 step 2). */
-export async function uploadReceipt(prepared: PreparedReceipt, paths: ReceiptPaths): Promise<void> {
-  const tasks = [put("receipts", paths.storagePath, prepared.jpeg, "image/jpeg")];
-  if (paths.originalPath) {
-    tasks.push(put("receipt-originals", paths.originalPath, prepared.original, prepared.original.type || "application/octet-stream"));
-  }
-  await Promise.all(tasks);
+/**
+ * Both copies in parallel (F.4 step 2). The review copy is required; the
+ * untouched original only adds provenance (EXIF), so when it cannot be stored
+ * the receipt goes in without it (`originalUploaded: false`, submit with
+ * original_path null).
+ */
+export async function uploadReceipt(prepared: PreparedReceipt, paths: ReceiptPaths): Promise<{ originalUploaded: boolean }> {
+  const [, original] = await Promise.all([
+    put("receipts", paths.storagePath, prepared.jpeg, "image/jpeg"),
+    paths.originalPath
+      ? put("receipt-originals", paths.originalPath, prepared.original, originalContentType(paths.originalPath)).then(
+          () => true,
+          () => false,
+        )
+      : Promise.resolve(false),
+  ]);
+  return { originalUploaded: original };
 }
 
 export async function uploadWitnessPhoto(prepared: PreparedReceipt, path: string): Promise<void> {

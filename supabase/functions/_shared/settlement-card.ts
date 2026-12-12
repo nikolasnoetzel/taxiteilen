@@ -29,7 +29,7 @@ export interface ReceiptRow {
   status: string;
   uploaded_at: string;
   sha256: string;
-  phash: string | number;
+  phash: string | number | null;
   storage_path: string | null;
   declared_kind: string;
   declared_total_cents: number;
@@ -205,13 +205,14 @@ export async function settlementCard(
     admin.from("rider_attestations").select("*").eq("ride_group_id", group.id),
     admin.from("receipt_objections").select("*").eq("ride_group_id", group.id).order("created_at"),
     admin.from("disputes").select("id, raised_by, reason, status, created_at").eq("ride_group_id", group.id),
-    initiatorSignals(admin, group.initiator_id).catch(() => null),
+    initiatorSignals(admin, group.initiator_id, group.id).catch(() => null),
     heldBookings(admin, group.id),
     initiatorPersons(admin, group.id, group.initiator_id),
   ]);
   const similar: unknown[] = [];
   const tseReputation: unknown[] = [];
   for (const r of receipts) {
+    if (r.phash == null) continue; // cleared after phash_lookback_days (H.4)
     const { data } = await admin.rpc("find_similar_receipts", {
       p_phash: String(r.phash), p_sha: r.sha256, p_exclude_ride: group.id,
       p_max_distance: config.phash_max_distance,
