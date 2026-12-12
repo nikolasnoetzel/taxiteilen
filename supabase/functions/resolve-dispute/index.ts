@@ -24,6 +24,11 @@
 //                            (stored as dispute status resolved_refund)
 // Afterwards the reporter and the initiator learn the decision by e-mail
 // (queued; a mail problem never fails or undoes the resolution).
+// Receipt rides (spec E.2, B.5): resolved_dissolve voids the settlement
+// first; refund amounts in mails are what is still refundable (amount minus
+// earlier refunds); the withheld share is the final share once settled, else
+// the upfront share; a lost chargeback marks the settlement refund
+// not_needed_chargeback. Fixed rides: the same numbers as before.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
@@ -39,6 +44,7 @@ import {
   stripeErrorCode,
   type PaymentRow,
 } from "../_shared/money.ts";
+import { isReceiptRide, voidSettlementFirst } from "../_shared/settlement-io.ts";
 import { loadGroup, loadProfile, loadProfiles } from "../_shared/rides.ts";
 import { enqueueEmail, templates, type DisputePayoutState, type DisputeResolution } from "../_shared/emails.ts";
 
@@ -167,7 +173,7 @@ serve(handler(async (req) => {
 
   const { data: group, error: groupError } = await admin
     .from("ride_groups")
-    .select("id, status, initiator_id, departure_at, payout_due_at, takeover_deadline, cancel_reason")
+    .select("id, status, initiator_id, departure_at, payout_due_at, takeover_deadline, cancel_reason, settlement_model")
     .eq("id", dispute.ride_group_id)
     .maybeSingle();
   if (groupError) throw new Error(`ride group lookup failed: ${groupError.message}`);
@@ -234,8 +240,8 @@ serve(handler(async (req) => {
       }
       if (result.outcome === "refunded") {
         refunds++;
-        outcome.reporterRefundCents += payment.amount_cents;
-        outcome.withheldCents += payment.share_cents;
+        outcome.reporterRefundCents += remainingCents(payment);
+        outcome.withheldCents += withheldShareCents(payment);
       } else if (result.outcome === "already_transferred") {
         throw transferFound(1); // refundPayment recorded and logged it
       }
@@ -264,6 +270,9 @@ serve(handler(async (req) => {
       ...(mail.tellInitiator ? [group.initiator_id] : []),
       ...(mail.tellReporter ? [dispute.raised_by] : []),
     ];
+    if (isReceiptRide(group)) {
+      await voidSettlementFirst(admin, dispute.ride_group_id, { kind: "admin", id: user.id });
+    }
     const result = await dissolveRide(admin, stripe, dispute.ride_group_id, "platform_dissolved", {
       skipMailTo,
       checkTransfers: true,
@@ -293,11 +302,22 @@ serve(handler(async (req) => {
     refunds = result.refunded.length;
     outcome.reporterRefundCents = [...result.refunded, ...pending]
       .filter((p) => p.user_id === dispute.raised_by)
-      .reduce((sum, p) => sum + p.amount_cents, 0);
+      .reduce((sum, p) => sum + remainingCents(p), 0);
   }
 
   if (decision === "resolved_chargeback_lost") {
-    outcome.withheldCents = await settleLostChargeback(admin, await stripeClient(), group.id, chargebackId!);
+    const lost = await settleLostChargeback(admin, await stripeClient(), group.id, chargebackId!);
+    outcome.withheldCents = lost.withheldCents;
+    if (isReceiptRide(group)) {
+      const { data: marked, error: markError } = await admin.rpc("set_settlement_refund_status", {
+        p_payment: lost.paymentId, p_to: "not_needed_chargeback",
+      });
+      if (markError || !["applied", "unchanged"].includes(String(marked))) {
+        console.info("resolve-dispute: settlement refund status not changed after the lost chargeback", {
+          payment: lost.paymentId, outcome: marked ?? null, error: markError?.message ?? null,
+        });
+      }
+    }
   }
 
   const { data: closed, error: updateError } = await admin
@@ -397,14 +417,14 @@ async function countPaidOut(admin: SupabaseClient, stripe: Stripe, payments: Pay
 /**
  * resolved_chargeback_lost: the Stripe dispute must be lost (or accepted);
  * then the charged-back payment is marked so it is never paid out. Returns
- * the share that is withheld from the initiator.
+ * the share that is withheld from the initiator and the payment id.
  */
 async function settleLostChargeback(
   admin: SupabaseClient,
   stripe: Stripe,
   groupId: string,
   stripeDisputeId: string,
-): Promise<number> {
+): Promise<{ withheldCents: number; paymentId: string }> {
   let stripeDispute: Stripe.Dispute;
   try {
     stripeDispute = await stripe.disputes.retrieve(stripeDisputeId);
@@ -446,7 +466,30 @@ async function settleLostChargeback(
   console.info("resolve-dispute: chargeback lost — payment marked refunded, never paid out", {
     payment: payment.id, stripe_dispute: stripeDisputeId, result: marked,
   });
-  return (payment as PaymentRow).share_cents;
+  return { withheldCents: withheldShareCents(payment as SettlementPaymentFields), paymentId: payment.id };
+}
+
+/** Receipt columns of payments (NULL / 0 on fixed rides). */
+type SettlementPaymentFields = PaymentRow & {
+  prior_refunded_cents?: number | null;
+  final_share_cents?: number | null;
+  settlement_refund_cents?: number | null;
+  settlement_refund_status?: string | null;
+};
+
+/** What a full refund gives back now: the amount minus earlier refunds (resale, settlement). */
+function remainingCents(payment: PaymentRow): number {
+  const p = payment as SettlementPaymentFields;
+  const settled = ["pending", "succeeded", "manual_paid"].includes(p.settlement_refund_status ?? "")
+    ? (p.settlement_refund_cents ?? 0)
+    : 0;
+  return Math.max(0, p.amount_cents - (p.prior_refunded_cents ?? 0) - settled);
+}
+
+/** The share no longer paid out: the final share once settled, else the upfront share. */
+function withheldShareCents(payment: PaymentRow): number {
+  const p = payment as SettlementPaymentFields;
+  return p.final_share_cents ?? p.share_cents;
 }
 
 /**

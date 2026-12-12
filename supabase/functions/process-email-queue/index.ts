@@ -3,12 +3,29 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.57.2'
 import { cfg, loadConfig } from '../_shared/config.ts'
 import { EmailSendError, sendEmail } from '../_shared/mailer.ts'
+import { messageTtlMinutes, settlementNotice } from '../_shared/email-queue.ts'
 
 const MAX_RETRIES = 5
 const DEFAULT_BATCH_SIZE = 10
 const DEFAULT_SEND_DELAY_MS = 200
 const DEFAULT_AUTH_TTL_MINUTES = 15
 const DEFAULT_TRANSACTIONAL_TTL_MINUTES = 60
+
+// E.5: a sent settlement notice starts the riders' objection window. Failures
+// are logged, never thrown: the mail is out, and cron-settlement alerts when a
+// settlement has no recorded notice after 6 h.
+// deno-lint-ignore no-explicit-any
+async function reportNotice(supabase: any, queue: string, payload: Record<string, unknown>) {
+  if (queue !== 'transactional_emails') return
+  const notice = settlementNotice(payload)
+  if (!notice) return
+  const { error } = await supabase.rpc('mark_settlement_notice_sent', {
+    p_ride: notice.ride_group_id,
+    p_kind: notice.kind,
+    p_shown_amount_cents: notice.shown_amount_cents,
+  })
+  if (error) console.error('mark_settlement_notice_sent failed', { ride: notice.ride_group_id, error })
+}
 
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -85,23 +102,25 @@ Deno.serve(async (req) => {
       const msg = messages[i]
       const payload = msg.message
 
-      // Drop expired messages (TTL exceeded)
+      // Drop expired messages (TTL exceeded). Settlement notices carry their
+      // own ttl_minutes (1440, E.5); everything else keeps the queue TTL.
       if (payload.queued_at) {
         const ageMs = Date.now() - new Date(payload.queued_at).getTime()
-        const maxAgeMs = ttlMinutes[queue] * 60 * 1000
+        const ttl = messageTtlMinutes(queue, payload, ttlMinutes)
+        const maxAgeMs = ttl * 60 * 1000
         if (ageMs > maxAgeMs) {
           console.warn('Email expired (TTL exceeded)', {
             queue,
             msg_id: msg.msg_id,
             queued_at: payload.queued_at,
-            ttl_minutes: ttlMinutes[queue],
+            ttl_minutes: ttl,
           })
           await supabase.from('email_send_log').insert({
             message_id: payload.message_id,
             template_name: payload.label || queue,
             recipient_email: payload.to,
             status: 'dlq',
-            error_message: `TTL exceeded (${ttlMinutes[queue]} minutes)`,
+            error_message: `TTL exceeded (${ttl} minutes)`,
           })
           const { error: ttlDlqError } = await supabase.rpc('move_to_dlq', {
             source_queue: queue,
@@ -152,6 +171,9 @@ Deno.serve(async (req) => {
             msg_id: msg.msg_id,
             message_id: payload.message_id,
           })
+          // The first run may have died between the send and the report
+          // (mark_settlement_notice_sent is idempotent).
+          await reportNotice(supabase, queue, payload)
           const { error: dupDelError } = await supabase.rpc('delete_email', {
             queue_name: queue,
             message_id: msg.msg_id,
@@ -180,6 +202,7 @@ Deno.serve(async (req) => {
           recipient_email: payload.to,
           status: 'sent',
         })
+        await reportNotice(supabase, queue, payload)
 
         // Delete from queue
         const { error: delError } = await supabase.rpc('delete_email', {

@@ -17,6 +17,9 @@ export const CONFIG_KEYS = [
   "ALLOWED_ORIGINS",
   "FLIGHT_API_KEY",
   "FLIGHT_API_PROVIDER",
+  // Beleg-Abrechnung (E.4): Empfänger der Admin-Hinweise, Adresse für "Schreib uns"
+  "ADMIN_ALERT_EMAIL",
+  "SUPPORT_EMAIL",
 ] as const;
 export type ConfigKey = typeof CONFIG_KEYS[number];
 
@@ -24,6 +27,7 @@ const DEFAULTS: Partial<Record<ConfigKey, string>> = {
   SITE_URL: "https://taxi-teilen.de",
   EMAIL_FROM: "TaxiTeilen <noreply@taxi-teilen.de>",
   FLIGHT_API_PROVIDER: "aerodatabox",
+  SUPPORT_EMAIL: "info@taxi-teilen.de",
 };
 
 const TTL_MS = 5 * 60_000;
@@ -101,6 +105,11 @@ export function requireCfg(key: ConfigKey): string {
   const value = cfg(key);
   if (!value) throw new Error(`${key} is not configured`);
   return value;
+}
+
+/** Address of every "Schreib uns" in settlement mails and error texts (E.4). */
+export function supportEmail(): string {
+  return cfg("SUPPORT_EMAIL") ?? DEFAULTS.SUPPORT_EMAIL!;
 }
 
 export function siteUrl(): string {

@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { safeInternalPath } from "@/lib/redirect";
 
 const GENERIC_ERROR = "Etwas ist schiefgelaufen. Bitte versuche es erneut.";
+const SUPPORT_EMAIL = "info@taxi-teilen.de";
 
 const ERROR_MESSAGES: Record<string, string> = {
   not_authenticated: "Bitte melde dich zuerst an.",
@@ -75,6 +76,41 @@ const ERROR_MESSAGES: Record<string, string> = {
   email_rate_limited:
     "An diese Adresse haben wir gerade erst eine E-Mail geschickt. Bitte warte ein wenig und versuch es dann noch einmal.",
   email_failed: "Wir konnten dir gerade keine E-Mail schicken. Bitte versuch es in ein paar Minuten noch einmal.",
+  // Abrechnung nach Taxibeleg (Spec F.4)
+  settlement_not_open: "Gerade kannst du keinen Beleg hochladen.",
+  receipt_upload_closed: "Für diese Fahrt ist die Abrechnung schon abgeschlossen.",
+  receipt_replace_limit: `Du hast den Beleg schon ersetzt. Schreib uns an ${SUPPORT_EMAIL}, wenn noch etwas nicht stimmt.`,
+  receipt_file_missing: "Das Foto ist nicht angekommen. Bitte lade es noch einmal hoch.",
+  receipt_file_invalid: "Das Foto konnten wir nicht lesen. Bitte mach ein neues Foto.",
+  receipt_amount_invalid: "Bitte gib den Betrag so ein, wie er auf dem Beleg steht.",
+  receipt_tip_invalid: "Das Trinkgeld kann nicht höher sein als der Betrag.",
+  receipt_date_invalid: "Das Datum passt nicht zu eurer Fahrt. Bitte prüf das Datum auf dem Beleg.",
+  receipt_parts_invalid: "Bei zwei Taxis brauchen wir zwei Belege.",
+  confirm_required: "Bitte bestätige, dass das der Originalbeleg ist.",
+  receipt_duty_required: "Bitte bestätige, dass du eine Quittung vom Taxameter verlangst.",
+  objection_window_closed: `Die Frist ist abgelaufen. Schreib uns an ${SUPPORT_EMAIL}, wir schauen es uns trotzdem an.`,
+  objection_already_open: "Du hast dich schon gemeldet. Wir melden uns.",
+  objections_suspended: `Bitte nutze „Fahrt fand nicht statt“ oder schreib uns an ${SUPPORT_EMAIL}.`,
+  objection_not_found: "Diese Meldung gibt es nicht mehr.",
+  objection_response_closed: "Auf diese Meldung kannst du nicht mehr antworten.",
+  no_receipt_yet: "Es gibt noch keinen Beleg.",
+  attestation_closed: "Für diese Fahrt kannst du gerade nichts mehr angeben.",
+  quote_closed: "Den Preis der Zentrale kannst du jetzt nicht mehr ändern.",
+  terms_update_required: "Unsere AGB haben sich geändert. Bitte lies und bestätige sie, dann geht es weiter.",
+  payout_account_blocked: `Dieses Auszahlungskonto können wir nicht verwenden. Schreib uns an ${SUPPORT_EMAIL}.`,
+  settlement_locked: "Die Abrechnung läuft schon und kann nicht mehr geändert werden.",
+  // Admin-Prüfung
+  version_conflict: "Jemand hat den Fall gerade bearbeitet. Wir haben ihn neu geladen.",
+  blind_read_required: "Bitte lies zuerst den Beleg ab.",
+  attestation_required: "Ohne Bestätigung eines Mitfahrers geht das nicht.",
+  amount_required: "Bitte gib den Betrag an.",
+  amount_invalid: "Dieser Betrag passt nicht.",
+  objections_unresolved: "Bitte entscheide zuerst jede offene Meldung.",
+  label_required: "Bei Betrug bitte einen Strike setzen oder begründen, warum nicht.",
+  correction_window_closed: "Eine Korrektur geht nur bis 30 Tage nach der Abrechnung.",
+  correction_failed: "Die Erstattung hat bei Stripe nicht geklappt. Bitte prüfe sie im Stripe-Dashboard.",
+  config_invalid: "Dieser Wert passt nicht zu dieser Einstellung.",
+  legal_gate_missing: "Für diesen Prüfmodus fehlt noch die rechtliche Freigabe.",
   internal: GENERIC_ERROR,
 };
 
@@ -98,6 +134,7 @@ const SERVER_TEXT_FIRST = new Set([
   "chargeback_not_lost", // names Stripe's current dispute status
   "chargeback_payment_not_found",
   "group_not_dissolvable", // names the ride's status
+  "amount_invalid", // settlement-correction names the refundable rest
 ]);
 
 function errorText(code: string, serverMessage: string | undefined): string {

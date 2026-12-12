@@ -1,9 +1,14 @@
 // Starts (or resumes) Stripe Express onboarding for a ride initiator, or —
 // once onboarding is done — returns a login link to their Express dashboard.
+// Receipt settlement (spec E.2): while receipt_model_enabled, a finished
+// account's bank fingerprint is stored and a bank account of a blocked
+// profile is refused (payout_account_blocked). Flag off: unchanged.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, handler, json, requireUser } from "../_shared/http.ts";
 import { connectReady, retrieveConnectAccount, stripeClient } from "../_shared/stripe.ts";
 import { siteUrl, trustedOrigin } from "../_shared/config.ts";
+import { loadSettlementConfig } from "../_shared/settlement-io.ts";
+import { checkPayoutAccount } from "../_shared/settlement-flow.ts";
 
 serve(handler(async (req) => {
   const user = await requireUser(req);
@@ -34,6 +39,7 @@ serve(handler(async (req) => {
         .eq("user_id", user.id)
         .eq("stripe_connect_account_id", staleAccountId);
     } else if (connectReady(account)) {
+      await checkPayoutAccount(admin, stripe, user.id, account.id, await loadSettlementConfig(admin));
       if (!profile?.stripe_connect_onboarding_complete) {
         await admin.from("profiles").update({ stripe_connect_onboarding_complete: true }).eq("user_id", user.id);
       }

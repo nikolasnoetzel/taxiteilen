@@ -18,3 +18,9 @@ verify_jwt = false
 verify_jwt = false
 [functions.auth-recover]
 verify_jwt = false
+[functions.cron-settlement]
+verify_jwt = false
+[functions.extract-receipt]
+verify_jwt = false
+[functions.cron-receipt-retention]
+verify_jwt = false

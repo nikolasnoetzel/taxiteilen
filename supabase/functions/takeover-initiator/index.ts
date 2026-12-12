@@ -11,6 +11,10 @@
 //    they already hold the ride → role + refund are completed, idempotently), or
 //  - cron-payout's refund sweep, which refunds held money on memberships with
 //    role 'initiator' (only a takeover initiator can have such a payment).
+//
+// Receipt rides (spec E.2): the taker becomes responsible for the receipt, so
+// they must accept the current terms and tick "Taxameter-Quittung verlangen"
+// (receipt_duty_accepted) like a ride creator. Fixed rides are unchanged.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
@@ -18,6 +22,7 @@ import { stripeClient, syncConnectStatus } from "../_shared/stripe.ts";
 import { CANCEL_CUTOFF_HOURS, hoursToDeparture } from "../_shared/policy.ts";
 import { refundPayment, type PaymentRow } from "../_shared/money.ts";
 import { loadGroup, loadProfile } from "../_shared/rides.ts";
+import { isReceiptRide, loadSettlementConfig, requireReceiptTerms } from "../_shared/settlement-io.ts";
 
 /** Where the taker's own payment stands after the takeover. */
 type OwnRefund = "refunded" | "pending" | "none";
@@ -32,7 +37,8 @@ serve(handler(async (req) => {
   const user = await requireUser(req);
   const admin = adminClient();
 
-  const { ride_group_id } = await req.json();
+  const body = await req.json();
+  const { ride_group_id } = body;
   if (!ride_group_id) throw new ApiError("missing_fields");
 
   const { group } = await loadGroup(admin, ride_group_id);
@@ -50,6 +56,9 @@ serve(handler(async (req) => {
 
   const profile = await loadProfile(admin, user.id);
   if (profile.blocked_at) throw new ApiError("account_blocked", 403);
+  if (isReceiptRide(group as { settlement_model?: string | null })) {
+    await requireReceiptTerms(admin, user.id, await loadSettlementConfig(admin), body, "takeover");
+  }
   // Ask Stripe, not the cached flag: the new initiator becomes the payee.
   const { ready } = await syncConnectStatus(
     admin, await stripeClient(), user.id,

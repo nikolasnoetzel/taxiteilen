@@ -1,0 +1,343 @@
+// Every 10 minutes ('3-59/10 * * * *'): the timers of the receipt settlement
+// (spec E.1, B.2, B.3 #2/#9/#11, N.3, E.5). Works only on ride_settlements
+// rows, so with receipt_model_enabled = false (no receipt rides) every run is
+// empty. Each step is safe to repeat: transitions are guarded in SQL, mails
+// are sent once (ride_group_events markers), slots are claimed once.
+import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
+import { adminClient, handler, json, requireCronSecret } from "../_shared/http.ts";
+import { type GroupContext, loadGroup } from "../_shared/rides.ts";
+import { enqueueEmail, settlementTemplates } from "../_shared/emails.ts";
+import { type Stripe, stripeClient } from "../_shared/stripe.ts";
+import { type SettlementConfig } from "../_shared/settlement.ts";
+import {
+  adminAlert,
+  adminAlertAddress,
+  adminSettlementUrl,
+  deadlineLabel,
+  emailsOf,
+  HELD_PAYMENT_STATUSES,
+  heldBookings,
+  loadSettlement,
+  loadSettlementConfig,
+  markOnce,
+  receiptGroup,
+  type SettlementRow,
+  transition,
+  unmark,
+} from "../_shared/settlement-io.ts";
+import { initiatorSignals, noReceiptCents, runBackstop, startHold } from "../_shared/settlement-flow.ts";
+import { digestSlot, nightlySlot, planTick, type TickAction } from "../_shared/settlement-cron.ts";
+
+const BATCH = 2000;
+const CHARGEBACK_ALERT_DAYS = 7;
+const OPEN_FOR_DIGEST = ["in_review", "escalated", "no_receipt_hold", "resubmit_requested", "extracting"];
+
+interface Counters {
+  activated: number;
+  nudged: number;
+  witness_prompted: number;
+  reminded_1: number;
+  reminded_2: number;
+  held: number;
+  backstop_decided: number;
+  resubmit_expired: number;
+  alerts: number;
+  extraction_dispatched: number;
+  reconciliation_mismatches: number;
+  errors: number;
+}
+
+serve(handler(async (req) => {
+  const admin = adminClient();
+  await requireCronSecret(req, admin);
+  const config = await loadSettlementConfig(admin, 0);
+  const now = new Date();
+  const counters: Counters = {
+    activated: 0, nudged: 0, witness_prompted: 0, reminded_1: 0, reminded_2: 0, held: 0, backstop_decided: 0,
+    resubmit_expired: 0, alerts: 0, extraction_dispatched: 0, reconciliation_mismatches: 0, errors: 0,
+  };
+
+  const { data, error } = await admin.from("ride_settlements").select("*")
+    .not("status", "in", "(settled,void)").order("receipt_due_at", { ascending: true }).limit(BATCH);
+  if (error) throw new Error(`ride_settlements read failed: ${error.message}`);
+  let stripe: Stripe | null = null;
+  const lazyStripe = async () => (stripe ??= await stripeClient());
+
+  for (const row of (data ?? []) as SettlementRow[]) {
+    try {
+      await tick(admin, lazyStripe, row, now, config, counters);
+    } catch (err) {
+      counters.errors++;
+      console.error("cron-settlement: ride failed", { ride: row.ride_group_id, error: (err as Error).message });
+    }
+  }
+
+  await refundAlerts(admin, counters).catch((err) => console.error("cron-settlement: refund alerts failed", err));
+  await digest(admin, now, config).catch((err) => console.error("cron-settlement: digest failed", err));
+  await nightly(admin, now, counters).catch((err) => console.error("cron-settlement: nightly failed", err));
+  if (config.ai_extraction_enabled && config.ai_provider) {
+    counters.extraction_dispatched = await dispatchExtraction(admin, req.headers.get("x-cron-secret") ?? "")
+      .catch(() => 0);
+  }
+  return json(counters);
+}));
+
+async function tick(
+  admin: SupabaseClient,
+  getStripe: () => Promise<Stripe>,
+  first: SettlementRow,
+  now: Date,
+  config: SettlementConfig,
+  counters: Counters,
+): Promise<void> {
+  const ctx = await loadGroup(admin, first.ride_group_id);
+  const { group, durationMin } = receiptGroup(ctx);
+  let flightEstimates: Array<string | null> = [];
+  if (group.direction === "from_hub" && ["pending_ride", "awaiting_receipt"].includes(first.status)) {
+    const { data } = await admin.from("memberships").select("flight_estimated_at")
+      .eq("ride_group_id", group.id).eq("status", "active");
+    flightEstimates = (data ?? []).map((m: { flight_estimated_at: string | null }) => m.flight_estimated_at);
+  }
+  const bookings = await heldBookings(admin, group.id);
+  const held = bookings.filter((b) => HELD_PAYMENT_STATUSES.includes(b.payment_status));
+  const actions = planTick({
+    rideId: group.id,
+    status: first.status,
+    rideStatus: group.status,
+    direction: group.direction,
+    departureAt: group.departure_at,
+    effectiveDepartureAt: first.effective_departure_at,
+    durationMin,
+    receiptDueAt: first.receipt_due_at,
+    receiptsCount: first.receipts_count,
+    escalationReasons: first.escalation_reasons,
+    decision: first.decision,
+    decidedAt: first.decided_at,
+    submittedAt: first.submitted_at,
+    riderNotifiedAt: first.rider_notified_at,
+    holdBackstopAt: first.hold_backstop_at,
+    settleDueAt: first.settle_due_at,
+    executionStartedAt: first.execution_started_at,
+    flightEstimates,
+    heldRiders: held.length,
+  }, now, config);
+
+  let settlement = first;
+  const reload = async () => {
+    settlement = (await loadSettlement(admin, group.id)) ?? settlement;
+  };
+  for (const action of actions) {
+    await act(admin, getStripe, ctx, settlement, action, config, counters, held.filter((b) => b.kind === "active").map((b) => b.user_id));
+    if (["update_departure", "activate", "hold"].includes(action.kind)) await reload();
+  }
+}
+
+async function act(
+  admin: SupabaseClient,
+  getStripe: () => Promise<Stripe>,
+  ctx: GroupContext,
+  settlement: SettlementRow,
+  action: TickAction,
+  config: SettlementConfig,
+  counters: Counters,
+  activeRiders: string[],
+): Promise<void> {
+  const rideId = ctx.group.id;
+  const initiatorId = ctx.group.initiator_id;
+  switch (action.kind) {
+    case "update_departure": {
+      await transition(admin, rideId, [settlement.status], settlement.status, {
+        effective_departure_at: action.effectiveDepartureAt, receipt_due_at: action.receiptDueAt,
+      }, { kind: "cron" });
+      return;
+    }
+    case "activate": {
+      const result = await transition(admin, rideId, ["pending_ride"], "awaiting_receipt", {}, { kind: "cron" });
+      if (result.applied) counters.activated++;
+      return;
+    }
+    case "nudge": {
+      if (await sendOnce(admin, rideId, "receipt_nudge", [initiatorId],
+        () => settlementTemplates.receipt_nudge(ctx.emailCtx, rideId), "receipt_nudge")) counters.nudged++;
+      return;
+    }
+    case "witness_prompt": {
+      if (activeRiders.length === 0) return;
+      if (await sendOnce(admin, rideId, "witness_prompt", activeRiders,
+        () => settlementTemplates.witness_prompt(ctx.emailCtx, rideId), "witness_prompt")) counters.witness_prompted++;
+      return;
+    }
+    case "reminder": {
+      const signals = await initiatorSignals(admin, initiatorId).catch(() => null);
+      const fnr = noReceiptCents(settlement, signals, config);
+      const sent = await sendOnce(admin, rideId, `receipt_reminder_${action.n}`, [initiatorId],
+        () => settlementTemplates.receipt_reminder(ctx.emailCtx, rideId, action.n, fnr, deadlineLabel(settlement.receipt_due_at) ?? ""),
+        `receipt_reminder_${action.n}`);
+      if (sent) {
+        if (action.n === 1) counters.reminded_1++;
+        else counters.reminded_2++;
+      }
+      return;
+    }
+    case "hold": {
+      if (await startHold(admin, ctx, settlement, action.from, config)) {
+        if (action.from === "resubmit_requested") counters.resubmit_expired++;
+        else counters.held++;
+      }
+      return;
+    }
+    case "backstop": {
+      const { group } = receiptGroup(ctx);
+      const outcome = await runBackstop(admin, await getStripe(), ctx, group, settlement, config);
+      if (outcome !== "skipped") counters.backstop_decided++;
+      return;
+    }
+    case "urgent": {
+      if (await markOnce(admin, rideId, `settlement_urgent:${action.deadline}`)) {
+        await adminAlert(admin, "deadline_soon", [
+          `Fahrt ${ctx.routeName}, ${ctx.emailCtx.departureLabel}: noch nicht entschieden (${settlement.status}).`,
+          `Frist: ${deadlineLabel(action.deadline)}.`,
+        ], rideId);
+        counters.alerts++;
+      }
+      return;
+    }
+    case "notice_missing": {
+      if (await markOnce(admin, rideId, `settlement_notice_missing:${settlement.submitted_at}`)) {
+        await adminAlert(admin, "notice_not_sent", [
+          `Fahrt ${ctx.routeName}, ${ctx.emailCtx.departureLabel}: die Mail an die Mitfahrer ist seit 6 Stunden nicht verschickt.`,
+          "Ohne Mitteilung startet keine Frist und es wird nicht abgerechnet. Mail-Warteschlange prüfen oder die Mitfahrer anders informieren.",
+        ], rideId);
+        counters.alerts++;
+      }
+      return;
+    }
+    case "stuck_executing": {
+      if (await markOnce(admin, rideId, `settlement_stuck:${settlement.execution_started_at}`)) {
+        await adminAlert(admin, "stuck_executing", [
+          `Fahrt ${ctx.routeName}, ${ctx.emailCtx.departureLabel}: die Abrechnung läuft seit über 24 Stunden.`,
+        ], rideId);
+        counters.alerts++;
+      }
+      return;
+    }
+  }
+}
+
+/** One mail per marker; the marker is removed again when nothing could be queued. */
+async function sendOnce(
+  admin: SupabaseClient,
+  rideId: string,
+  marker: string,
+  userIds: string[],
+  render: () => ReturnType<typeof settlementTemplates.receipt_nudge>,
+  label: string,
+): Promise<boolean> {
+  if (!(await markOnce(admin, rideId, marker))) return false;
+  try {
+    const people = await emailsOf(admin, userIds);
+    let queued = 0;
+    for (const id of userIds) {
+      const to = people.get(id)?.email;
+      if (!to) continue;
+      await enqueueEmail(admin, to, render(), label);
+      queued++;
+    }
+    return queued > 0;
+  } catch (err) {
+    await unmark(admin, rideId, marker);
+    throw err;
+  }
+}
+
+/** Refunds failed/canceled, and chargebacks blocking a refund for more than 7 days (B.2, C.4). */
+async function refundAlerts(admin: SupabaseClient, counters: Counters): Promise<void> {
+  const { data } = await admin.from("payments")
+    .select("id, ride_group_id, settlement_refund_status, settlement_refund_cents, last_refund_event_at, updated_at")
+    .in("settlement_refund_status", ["failed", "canceled", "blocked_chargeback"]).limit(500);
+  const cutoff = Date.now() - CHARGEBACK_ALERT_DAYS * 86_400_000;
+  for (const p of (data ?? []) as Array<{
+    id: string; ride_group_id: string; settlement_refund_status: string; settlement_refund_cents: number | null;
+    last_refund_event_at: string | null; updated_at: string | null;
+  }>) {
+    const blocked = p.settlement_refund_status === "blocked_chargeback";
+    if (blocked && Date.parse(p.last_refund_event_at ?? p.updated_at ?? new Date().toISOString()) > cutoff) continue;
+    if (!(await markOnce(admin, p.ride_group_id, `settlement_refund_alert:${p.id}:${p.settlement_refund_status}`))) continue;
+    await adminAlert(admin, blocked ? "blocked_chargeback" : "refund_failed", [
+      blocked
+        ? `Eine Erstattung (${((p.settlement_refund_cents ?? 0) / 100).toFixed(2)} EUR) wartet seit über 7 Tagen auf eine Kartenrückbuchung.`
+        : `Eine Erstattung (${((p.settlement_refund_cents ?? 0) / 100).toFixed(2)} EUR) ist ${p.settlement_refund_status === "failed" ? "fehlgeschlagen" : "abgebrochen"}. Bitte von Hand erstatten und als manuell bezahlt markieren.`,
+      `Zahlung ${p.id}.`,
+    ], p.ride_group_id);
+    counters.alerts++;
+  }
+}
+
+/** B.2 admin digest at 08:00, 13:00, 19:00 Europe/Berlin, once per slot, only if something is open. */
+async function digest(admin: SupabaseClient, now: Date, config: SettlementConfig): Promise<void> {
+  const slot = digestSlot(now, config.admin_digest_hours);
+  if (!slot || !adminAlertAddress()) return;
+  const { data: claimed, error } = await admin.rpc("settlement_claim_slot", { p_key: "settlement_admin_digest", p_slot: slot });
+  if (error || !claimed) return;
+  const { data } = await admin.from("ride_settlements")
+    .select("ride_group_id, status, settle_due_at, hold_backstop_at, receipt_due_at, submitted_at")
+    .in("status", OPEN_FOR_DIGEST).limit(1000);
+  const rows = (data ?? []) as Array<{
+    ride_group_id: string; status: string; settle_due_at: string | null; hold_backstop_at: string | null;
+    receipt_due_at: string; submitted_at: string | null;
+  }>;
+  if (rows.length === 0) return;
+  const counts: Record<string, number> = {};
+  for (const r of rows) counts[r.status] = (counts[r.status] ?? 0) + 1;
+  const due = (r: typeof rows[number]) => r.settle_due_at ?? r.hold_backstop_at ?? r.submitted_at ?? r.receipt_due_at;
+  const oldest = rows.sort((a, b) => Date.parse(due(a)) - Date.parse(due(b))).slice(0, 10).map((r) => ({
+    label: `Fahrt ${r.ride_group_id.slice(0, 8)}`, status: r.status, due: deadlineLabel(r.settle_due_at ?? r.hold_backstop_at),
+  }));
+  await enqueueEmail(admin, adminAlertAddress()!, settlementTemplates.admin_settlement_digest(counts, oldest, adminSettlementUrl()),
+    "admin_settlement_digest");
+}
+
+/** 03:xx Europe/Berlin: route statistics and a reconciliation sample (D.6). */
+async function nightly(admin: SupabaseClient, now: Date, counters: Counters): Promise<void> {
+  const slot = nightlySlot(now);
+  if (!slot) return;
+  const { data: claimed, error } = await admin.rpc("settlement_claim_slot", { p_key: "settlement_nightly", p_slot: slot });
+  if (error || !claimed) return;
+  const { error: statsError } = await admin.rpc("refresh_route_fare_stats");
+  if (statsError) console.error("cron-settlement: refresh_route_fare_stats failed", { error: statsError.message });
+
+  const since = new Date(now.getTime() - 3 * 86_400_000).toISOString();
+  const { data } = await admin.from("settlement_reconciliation")
+    .select("payment_id, ride_group_id, identity_ok, final_share_cents, transferred_cents, payment_status")
+    .eq("settlement_status", "settled").gte("settled_at", since).limit(500);
+  for (const r of (data ?? []) as Array<{
+    payment_id: string; ride_group_id: string; identity_ok: boolean | null; final_share_cents: number;
+    transferred_cents: number; payment_status: string;
+  }>) {
+    if (r.identity_ok === true) continue;
+    counters.reconciliation_mismatches++;
+    if (await markOnce(admin, r.ride_group_id, `settlement_reconciliation:${r.payment_id}`)) {
+      await adminAlert(admin, "other", [
+        `Abrechnung passt nicht auf: Zahlung ${r.payment_id} (Anteil + Gebühr + Erstattung ergibt nicht den gezahlten Betrag).`,
+      ], r.ride_group_id);
+      counters.alerts++;
+    }
+  }
+}
+
+/** Phase 3: hand rides in 'extracting' to extract-receipt (off at launch). */
+async function dispatchExtraction(admin: SupabaseClient, cronSecret: string): Promise<number> {
+  const { data } = await admin.from("ride_settlements").select("ride_group_id").eq("status", "extracting").limit(20);
+  let n = 0;
+  for (const row of (data ?? []) as Array<{ ride_group_id: string }>) {
+    const res = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/extract-receipt`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-cron-secret": cronSecret },
+      body: JSON.stringify({ ride_group_id: row.ride_group_id }),
+    }).catch(() => null);
+    if (res?.ok) n++;
+    await res?.body?.cancel();
+  }
+  return n;
+}

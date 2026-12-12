@@ -15,10 +15,18 @@
 // The rider is told exactly once per membership (marker in ride_group_events),
 // and only while the ride still stands: a dissolve racing with this call
 // refunds retained money too (Auflösungs-Regel), so "kept" would be wrong.
+//
+// Receipt rides (spec B.3 #8b, E.2): refused once the settlement is running
+// or done (settlement_locked). A no-show marked after the receipt was
+// submitted, or after that rider's objection, adds the hard check
+// no_show_after_receipt (approved goes back to escalated, so a human looks
+// again). The memberships trigger writes the settlement_events row. The mail
+// says "share after the receipt plus fee; the buffer comes back" (F.9).
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { loadGroup, loadProfile } from "../_shared/rides.ts";
-import { enqueueEmail, templates } from "../_shared/emails.ts";
+import { enqueueEmail, settlementTemplates, templates } from "../_shared/emails.ts";
+import { isReceiptRide, loadSettlement, transition } from "../_shared/settlement-io.ts";
 
 /**
  * The rider's seat or payment changed while we were marking (the rider
@@ -56,6 +64,12 @@ serve(handler(async (req) => {
   const now = Date.now();
   if (now < departure) throw new ApiError("ride_not_departed", 409);
   if (now > new Date(group.payout_due_at).getTime()) throw new ApiError("window_closed", 409);
+
+  const receipt = isReceiptRide(group as { settlement_model?: string | null });
+  const settlement = receipt ? await loadSettlement(admin, ride_group_id) : null;
+  if (settlement && ["executing", "settled", "void"].includes(settlement.status)) {
+    throw new ApiError("settlement_locked", 409, "Die Abrechnung läuft schon und kann nicht mehr geändert werden.");
+  }
 
   // 'no_show' too: a retry after an attempt that marked the seat but failed
   // before the payment step must finish that step, not answer not_a_member.
@@ -125,6 +139,17 @@ serve(handler(async (req) => {
     }
   }
 
+  // 2b. Receipt rides: check 8b (best effort, the no-show itself stands).
+  if (settlement) {
+    try {
+      await flagNoShowAfterReceipt(admin, ride_group_id, rider_user_id, user.id);
+    } catch (err) {
+      console.error("mark-no-show: 8b check failed, admin must look at the settlement", {
+        ride_group_id, error: (err as Error).message,
+      });
+    }
+  }
+
   // 3. Tell the rider — only about money that is actually kept, and once per
   // membership. The seat and the money are settled at this point: a mail
   // problem is logged, never answered with an error.
@@ -150,7 +175,14 @@ serve(handler(async (req) => {
           .from("ride_group_events")
           .insert({ ride_group_id, event: `no_show_marked:${membership.id}` });
         if (!markerError) {
-          await enqueueEmail(admin, riderProfile.email, templates.no_show_marked(emailCtx, payment.amount_cents), "no_show_marked");
+          await enqueueEmail(
+            admin,
+            riderProfile.email,
+            receipt
+              ? settlementTemplates.no_show_marked_receipt(emailCtx, ride_group_id, payment.amount_cents)
+              : templates.no_show_marked(emailCtx, payment.amount_cents),
+            "no_show_marked",
+          );
         } else if (markerError.code !== "23505") {
           // 23505 = already told by an earlier attempt
           console.error("mark-no-show: mail marker failed — rider not notified", {
@@ -167,3 +199,28 @@ serve(handler(async (req) => {
 
   return json({ status: "no_show", retained });
 }));
+
+/** B.3 #8b: no-show after the receipt or after the rider's objection. */
+async function flagNoShowAfterReceipt(
+  admin: ReturnType<typeof adminClient>,
+  rideId: string,
+  riderId: string,
+  initiatorId: string,
+): Promise<void> {
+  const current = await loadSettlement(admin, rideId);
+  if (!current || !["in_review", "escalated", "approved"].includes(current.status)) return;
+  const { count, error } = await admin
+    .from("receipt_objections")
+    .select("id", { count: "exact", head: true })
+    .eq("ride_group_id", rideId)
+    .eq("user_id", riderId);
+  if (error) throw new Error(`receipt_objections read failed: ${error.message}`);
+  if (!current.submitted_at && !count) return;
+  const to = current.status === "approved" ? "escalated" : current.status;
+  const result = await transition(admin, rideId, [current.status], to, {
+    add_escalation_reasons: ["no_show_after_receipt"],
+  }, { kind: "initiator", id: initiatorId });
+  if (!result.applied && result.reason !== "unchanged") {
+    console.error("mark-no-show: 8b transition not applied", { rideId, reason: result.reason });
+  }
+}
