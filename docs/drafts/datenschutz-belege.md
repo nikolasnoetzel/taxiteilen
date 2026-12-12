@@ -1,0 +1,195 @@
+# ENTWURF: Datenschutzerklärung, Ergänzungen für Taxibelege
+
+> **Entwurf für die anwaltliche Prüfung. Nicht veröffentlichen.**
+> Nicht in `src/pages/Datenschutz.tsx` übernehmen, bevor der Anwalt freigegeben
+> hat und der Steuerberater über die Aufbewahrung der Belegfotos entschieden
+> hat. Die Datenschutzerklärung (Abschnitt 7) verspricht bei wesentlichen
+> Änderungen **30 Tage Vorlauf per E-Mail**; die Mitteilung kann mit der
+> AGB-Mitteilung zusammen verschickt werden (`docs/drafts/agb-beleg-abrechnung.md`,
+> Abschnitt 6). Stand: 12.12.2026. Grundlage: Spezifikation H.4 und H.5, Code
+> der Beleg-Abrechnung (gebaut, ausgeschaltet).
+
+Platzhalter: `[FRIST NACH STEUERBERATER]` (Aufbewahrung der Belegfotos),
+`[STEUERLICHE FRIST]` (Beträge und Buchungsdaten), `[SUPPORT-ADRESSE]`.
+Vor der Entscheidung des Steuerberaters wird **keine** Aufbewahrungsfrist für
+Belegfotos veröffentlicht.
+
+## 1. Was sich technisch ändert (für den Anwalt)
+
+- Nach einer Fahrt lädt der Initiator ein Foto des Taxibelegs hoch (oder einen
+  Screenshot eines App-Belegs). Mitfahrende können freiwillig ein Foto vom
+  Taxameter hochladen.
+- Das Originalfoto landet in einem privaten Quarantäne-Speicher. Der Server
+  liest daraus nur Aufnahmezeit, ob die Aufnahme am Ziel der Fahrt war (Ja/Nein)
+  und ob ein Herkunftsnachweis vorhanden ist, speichert nur diese abgeleiteten
+  Werte und löscht das Original in derselben Anfrage (spätestens nach 1 Stunde
+  durch einen täglichen Aufräum-Lauf). Gespeichert wird eine neu kodierte Kopie
+  ohne Metadaten (längste Kante höchstens 2048 Pixel).
+- Speicherort: Supabase Storage, Frankfurt am Main, private Buckets ohne
+  öffentlichen Zugriff. Bilder werden nur über Links ausgeliefert, die
+  15 Minuten gelten und erst nach einer Berechtigungsprüfung erzeugt werden.
+- Zugriff auf das Bild: der Initiator, Mitfahrende, die bei Abfahrt dabei waren,
+  und Administratoren. Andere zahlende Mitfahrende sehen nur die Beträge, das
+  Bild auf Nachfrage.
+- Ein Administrator liest den Beleg ab, bevor er die Angaben des Initiators
+  sieht (Blind-Lesung). Gespeichert werden Betrag, Trinkgeld, Datum und
+  Uhrzeit, Taxiunternehmen, Taxinummer, Belegart und, falls aufgedruckt, die
+  Daten der Kassensicherung (TSE-Seriennummer, Transaktionsnummer,
+  Schlüssel-Prüfsumme).
+- Zum Erkennen doppelt verwendeter Belege speichern wir Prüfsummen der Datei,
+  einen Bild-Fingerabdruck (Ähnlichkeit) und einen Inhaltsschlüssel aus
+  Unternehmen, Taxinummer, Minute und Betrag.
+- Missbrauchsschutz über Zahlungsmerkmale: Von Stripe übernehmen wir einen
+  Kartenfingerabdruck (keine Kartennummer) und einen Fingerabdruck des
+  Auszahlungskontos (keine IBAN). Damit erkennen wir verbundene Konten und
+  gesperrte Nutzer, die sich mit demselben Bankkonto neu anmelden.
+- Mitfahrende werden gefragt, ob die Fahrt stattfand und ob der Beleg passt;
+  sie können Probleme melden. Antworten, Meldungen und Stellungnahmen werden
+  gespeichert.
+- Entscheidungen: Zum Start liest ein Mitarbeiter jeden Beleg (Prüfmodus
+  `manual`). Zwei Fälle entscheidet eine feste Regel ohne vorherige
+  menschliche Prüfung: (a) ein sonst unauffälliger Beleg über Richtpreis plus
+  10 % wird bis zu dieser Obergrenze abgerechnet, (b) fehlt der Beleg, wird
+  5 Tage nach Ablauf der Frist ohne Beleg abgerechnet (nur mit Bestätigung
+  eines Mitfahrenden) oder die Fahrt aufgelöst. Eine automatische Prüfung
+  durch Regeln oder KI ist gebaut, aber ausgeschaltet und technisch an eine
+  Datenschutz-Folgenabschätzung gebunden (`legal_gate_version`).
+- Eine KI liest heute keine Belege (`ai_provider` ist leer). Kommt ein
+  KI-Anbieter dazu, braucht es vorher Auftragsverarbeitungsvertrag (EU),
+  Datenschutz-Folgenabschätzung und eine Ergänzung dieser Erklärung. Die
+  KI-Auswertung ist so gebaut, dass sie keine Namen und Adressen ausliest.
+
+## 2. Neue Abschnitte (Textvorschläge, du-Form)
+
+### Ergänzung zu „1. Welche Daten wir erheben"
+
+> - **Taxibelege (nur bei Fahrten mit Abrechnung nach Beleg):** das Foto des
+>   Taxibelegs, das der Initiator nach der Fahrt hochlädt, und die Angaben dazu
+>   (Betrag, Trinkgeld, Datum, Taxinummer, Art des Belegs, ob die Fahrt am
+>   gemeinsamen Ziel endete). Aus dem Originalfoto lesen wir nur, wann und ob es
+>   am Ziel der Fahrt aufgenommen wurde, und löschen das Original sofort danach.
+>   Gespeichert wird eine Kopie ohne Metadaten.
+> - **Fotos vom Taxameter (freiwillig):** Wenn du als Mitfahrender ein Foto vom
+>   Taxameter hochlädst, speichern wir es wie einen Beleg.
+> - **Daten Dritter auf Belegen:** Ein Beleg kann Name und Anschrift des
+>   Taxiunternehmens, Name oder Nummer des Fahrers und Adressen enthalten. Bitte
+>   decke Adressen, Kartennummer und Fahrernamen vor dem Foto ab; Betrag,
+>   Datum, Uhrzeit und Taxinummer müssen lesbar bleiben.
+> - **Prüfdaten:** was unsere Mitarbeiter vom Beleg ablesen, Ergebnisse der
+>   Prüfung, Prüfsummen und ein Bild-Fingerabdruck, mit denen wir doppelt
+>   verwendete Belege erkennen, deine Antworten auf die Frage „Passt der Beleg?"
+>   und deine Meldungen zu einem Beleg.
+> - **Merkmale deiner Zahlungsmittel:** Von Stripe erhalten wir einen
+>   Fingerabdruck deiner Karte und, wenn du Fahrten anbietest, deines
+>   Auszahlungskontos. Das sind Prüfwerte, keine Karten- oder Kontonummern.
+
+### Ergänzung zu „2. Zwecke und Rechtsgrundlagen"
+
+> - Abrechnung von Fahrten nach dem Taxibeleg (Beleg hochladen, prüfen,
+>   Beträge berechnen, Erstattungen und Auszahlungen): Art. 6 Abs. 1 lit. b
+>   DSGVO (Vertragserfüllung).
+> - Schutz vor Missbrauch und Betrug, zum Beispiel doppelt verwendete oder
+>   veränderte Belege, verbundene Konten und Neuanmeldungen gesperrter Nutzer:
+>   Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist, dass jeder nur
+>   den echten Fahrpreis zahlt.
+> - Aufbewahrung von Beträgen und Abrechnungsdaten nach steuerlichen
+>   Vorschriften: Art. 6 Abs. 1 lit. c DSGVO.
+> - Verbesserung der automatischen Belegprüfung: Art. 6 Abs. 1 lit. f DSGVO.
+>   Dafür nutzen wir die Prüfdaten. Du kannst dem jederzeit widersprechen
+>   (E-Mail an [SUPPORT-ADRESSE]); deine Daten nutzen wir dann für diesen Zweck
+>   nicht mehr. [Alternative für den Anwalt: nur entpersonalisierte Daten,
+>   dann ohne Widerspruchshinweis.]
+
+### Ergänzung zu „3. Weitergabe an Dritte"
+
+> **Mitfahrende deiner Fahrt:** Wer bei Abfahrt dabei war, sieht das Foto des
+> Taxibelegs und den Betrag, damit er bestätigen kann, dass der Beleg zur Fahrt
+> passt. Andere zahlende Mitfahrende sehen die Beträge und den Beleg auf
+> Nachfrage. Der Initiator sieht, ob Mitfahrende den Beleg bestätigt oder ein
+> Problem gemeldet haben, und kann zu einer Meldung Stellung nehmen.
+>
+> **Stripe** erhält wie bisher die Daten für Erstattungen und Auszahlungen; neu
+> ist, dass wir nach der Abrechnung einen Teil deiner Zahlung erstatten.
+>
+> [Erst wenn ein KI-Dienst eingesetzt wird: **{Anbieter}** (automatisches
+> Auslesen von Belegen), Sitz {…}, Verarbeitung in der EU, Auftragsverarbeitung
+> nach Art. 28 DSGVO. Übermittelt werden nur das Belegfoto und die Fahrtdaten,
+> die zum Auslesen nötig sind.]
+
+### Neuer Abschnitt „Automatisierte Entscheidungen" (Art. 13 Abs. 2 lit. f, Art. 22 DSGVO)
+
+> Bei Fahrten mit Abrechnung nach Beleg entscheidet in zwei Fällen eine feste
+> Regel, ohne dass vorher ein Mitarbeiter den Fall ansieht:
+>
+> 1. **Beleg über der Obergrenze:** Liegt der Beleg über dem Richtpreis plus
+>    10 % und ist sonst unauffällig, rechnen wir bis zu dieser Obergrenze ab.
+>    Den Rest trägt der Initiator.
+> 2. **Kein Beleg:** Lädt der Initiator keinen Beleg hoch, rechnen wir 5 Tage
+>    nach Ablauf der Frist mit dem niedrigsten glaubwürdigen Fahrpreis der
+>    Strecke ab, wenn ein Mitfahrender bestätigt hat, dass die Fahrt
+>    stattfand; beim zweiten Fall innerhalb von 180 Tagen mit 80 % davon. Hat
+>    niemand die Fahrt bestätigt, lösen wir sie auf und erstatten alles.
+>
+> Beide Regeln sind nötig, damit wir die Fahrt abrechnen können (Art. 22 Abs. 2
+> lit. a DSGVO). Du kannst verlangen, dass ein Mitarbeiter die Entscheidung
+> überprüft, deinen Standpunkt darlegen und die Entscheidung anfechten: Schreib
+> uns an [SUPPORT-ADRESSE]. Alle anderen Belege prüft heute ein Mitarbeiter.
+> Prüfen wir Belege künftig weiter automatisiert, sagen wir dir das vorher.
+
+### Ergänzung zu „4. Speicherdauer"
+
+> - **Fotos von Taxibelegen und Taxametern:** bis [FRIST NACH STEUERBERATER]
+>   nach der Abrechnung der Fahrt. Solange zu der Fahrt eine Meldung, ein Fall,
+>   eine Rückbuchung oder eine Korrektur offen ist, löschen wir nicht.
+> - **Originalfotos:** werden gleich nach dem Hochladen gelöscht, spätestens
+>   nach einer Stunde.
+> - **Freitexte zum Beleg** (Notizen, Taxinummer und Unternehmen aus der
+>   Prüfung, Text deiner Meldung, Stellungnahmen): löschen wir zusammen mit dem
+>   Foto.
+> - **Beträge, Daten, Prüfergebnisse und Prüfsummen:** [STEUERLICHE FRIST]
+>   (steuerliche Aufbewahrungspflicht, § 147 AO).
+> - **Bild-Fingerabdruck:** wird nur für den Abgleich der letzten 365 Tage
+>   genutzt. [Technisch bleibt der Wert heute bis zum Ende der steuerlichen
+>   Frist gespeichert, siehe Hinweis unten.]
+> - **Kontolöschung:** Fotos, deren Frist noch läuft, bewahren wir bis zum Ende
+>   der Frist auf, weil wir sie zur Abwehr oder Durchsetzung von Ansprüchen
+>   brauchen können [bzw. weil eine gesetzliche Aufbewahrungspflicht besteht,
+>   je nach Entscheidung des Steuerberaters].
+
+### Ergänzung zu „5. Deine Rechte"
+
+> Der Verarbeitung auf Grundlage von Art. 6 Abs. 1 lit. f DSGVO
+> (Missbrauchsschutz, Verbesserung der Belegprüfung) kannst du widersprechen.
+> Zu automatisierten Entscheidungen siehe Abschnitt „Automatisierte
+> Entscheidungen".
+
+## 3. Interne Vermerke (nicht für die Website)
+
+- **Verzeichnis der Verarbeitungstätigkeiten:** neue Tätigkeit „Abrechnung nach
+  Beleg" mit Kategorien, Empfängern und Fristen wie oben. Für Daten Dritter auf
+  Belegen (Taxiunternehmen, Fahrername oder -nummer, Adressen) ist eine
+  Information der Betroffenen unmöglich oder unverhältnismäßig (Art. 14 Abs. 5
+  lit. b DSGVO): Wir kennen die Betroffenen nicht, haben keine Kontaktdaten und
+  verarbeiten die Angaben nur als Teil eines Belegs, den der Initiator zur
+  Abrechnung vorlegt. Datenminimierung: Bitte um Abdecken in der App, keine
+  Extraktion von Namen und Adressen, Freitexte werden mit dem Bild gelöscht.
+- **Datenschutz-Folgenabschätzung (Art. 35 DSGVO)** vor jedem Prüfmodus mit
+  Regeln oder KI und vor dem KI-Mitlesen (`review_mode = 'rules'`,
+  `'rules_and_ai'`, `ai_shadow`). Technisch erzwungen über
+  `settlement_config.legal_gate_version` (zum Start 0; Regeln brauchen 1, KI 2).
+  Den Wert erhöht der Betreiber erst nach Freigabe.
+- **Auftragsverarbeitung:** Supabase (Speicher, Frankfurt) und Resend (Mails mit
+  Beträgen und Links, keine Belegfotos) sind vorhanden. Ein KI-Anbieter braucht
+  einen neuen Vertrag.
+- **Technische Abweichung, zur Entscheidung:** Der Bild-Fingerabdruck
+  (`receipts.phash`) ist eine Pflichtspalte und wird heute nicht nach 365 Tagen
+  gelöscht; die Duplikatsuche schaut nur 365 Tage zurück. Wenn der Anwalt eine
+  echte Löschung nach 365 Tagen verlangt, braucht es eine kleine Migration
+  (Spalte nullable, Löschung im täglichen Aufräum-Lauf).
+- **Bestehende Erklärung:** Abschnitt 5 spricht heute in der Sie-Form
+  („Ihre Rechte"), der Rest in der du-Form. Bei der Gelegenheit einheitlich auf
+  du umstellen?
+- **Lesbarkeit von Prüfwerten:** Kartenfingerabdruck und Fingerabdruck des
+  Auszahlungskontos sind heute über bestehende Leserechte für den Initiator
+  bzw. Mitfahrende lesbar. Das wird vor dem Einschalten geschlossen (offener
+  Punkt in `docs/settlement.md`).

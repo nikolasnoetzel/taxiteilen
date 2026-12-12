@@ -20,10 +20,16 @@ Taxipreise angepasst (Entscheidung Inhaber); jede Strecke wurde von einem
 zweiten Prüfer unabhängig nachgerechnet. Ausnahme nach Vorgabe des Inhabers:
 Hamburg ↔ Kiel = 150 €.
 
-> Geplant: Umstellung auf **Richtpreis + Abrechnung nach Taxibeleg** (Mitfahrer
-> zahlen Richtpreis-Anteil + 10 % Puffer, abgerechnet wird der echte Preis laut
-> Beleg). Dann wird der Richtpreis als realistischer Fahrpreis (ggf. je
-> Richtung) neu festgelegt. Bis dahin gilt die Regel unten.
+> Gebaut, aber ausgeschaltet (Stand 12.12.2026): **Richtpreis + Abrechnung
+> nach Taxibeleg** (Mitfahrer zahlen Richtpreis-Anteil + 15 % Gebühr + 10 %
+> Puffer, abgerechnet wird der echte Preis laut Beleg). Die Richtpreise je
+> Richtung sind eigene Spalten (`routes.richtpreis_to_hub_cents`,
+> `routes.richtpreis_from_hub_cents`, dazu Großraum-Zuschlag und
+> `fare_low`/`fare_high`) und liegen bewusst auf dem realistischen Taxipreis,
+> für Kiel 160 € zum Flughafen und 210 € vom Flughafen. Werte je Strecke und
+> Einschalten: `docs/settlement.md`. Der feste Preis in dieser Datei bleibt
+> unverändert und gilt für alle Fahrten mit festem Sitzpreis, also bis zum
+> Einschalten für jede Fahrt. Für ihn gilt die Regel unten.
 
 ## So legen wir den Preis fest
 

@@ -47,7 +47,8 @@ Stornos sind einfache Refunds, solange nicht ausgezahlt wurde.
 3. Vault-Secrets setzen (oben) plus `RESEND_API_KEY`, `SITE_URL`,
    `ALLOWED_ORIGINS`, `EMAIL_FROM`.
 4. Webhooks per Bootstrap-Script auf die neue Projekt-URL anlegen.
-5. Prüfen: `select jobname, schedule from cron.job;` (5 Jobs) und
+5. Prüfen: `select jobname, schedule from cron.job;` (5 Jobs, mit den
+   Migrationen der Beleg-Abrechnung 7) und
    `select status_code, count(*) from net._http_response group by 1;`.
 
 ## End-to-End-Testprotokoll (Test-Mode)
@@ -92,6 +93,44 @@ SELECT public.invoke_edge_function('cron-payout');
 3. `STRIPE_SECRET_KEY=sk_live_... node scripts/stripe-bootstrap.mjs`
    → beide neuen Live-Signing-Secrets in den Vault schreiben.
 4. Test-Fahrt mit echter Karte und kleinem Betrag durchspielen, Refund prüfen.
+
+## Beleg-Abrechnung (vor dem Einschalten, K.1 Schritt 3)
+
+Stand 12.12.2026: gebaut, nicht eingerichtet. Gilt für Sandbox und live, je
+einmal. Reihenfolge und alle anderen Freigaben: `docs/settlement.md`.
+
+1. **Plattform-Auszahlungen auf manuell** (Settings → Payouts → Payout
+   schedule: Manual). Abrechnungs-Erstattungen brauchen **verfügbares**
+   Guthaben; bei täglicher Auszahlung blieben sie `pending` und scheitern nach
+   45 Tagen. Die Gebühren zahlst du danach von Hand an die eigene Bank aus und
+   lässt dabei immer das Geld der laufenden Fahrten auf dem Konto. Ein Wächter
+   in `cron-payout` startet keine Abrechnung, wenn das Guthaben nicht reicht,
+   und meldet das dem Admin.
+2. **Kundenmails für Erstattungen aus** (Settings → Customer emails →
+   Refunds). Unsere Mail `settlement_result_rider` erklärt die Erstattung;
+   eine zusätzliche Stripe-Mail mit krummem Betrag verwirrt.
+3. **AGB-Link** für Checkout setzen (Settings → Public details: Terms of
+   service URL), sonst kann Checkout die Pflicht-Checkbox
+   „Ich akzeptiere die AGB" bei Beleg-Fahrten nicht zeigen.
+4. **Webhook-Events ergänzen:** am bestehenden Plattform-Endpoint kommen
+   `refund.created`, `refund.updated`, `refund.failed`,
+   `charge.dispute.closed` und `charge.dispute.funds_reinstated` dazu. Das
+   Script ändert den Endpoint an Ort und Stelle, das Signing-Secret bleibt:
+   ```bash
+   STRIPE_SECRET_KEY=sk_test_… node scripts/stripe-bootstrap.mjs --dry-run   # Plan ansehen
+   STRIPE_SECRET_KEY=sk_test_… node scripts/stripe-bootstrap.mjs             # anlegen oder ergänzen
+   STRIPE_SECRET_KEY=sk_test_… node scripts/stripe-bootstrap.mjs --verify    # ändert nichts
+   ```
+   `--verify` endet mit Fehler, wenn ein Endpoint oder Event fehlt oder die
+   Auszahlungen nicht auf manuell stehen. Erst wenn es grün ist, weiter.
+   Den Key nur in der Shell setzen, nie in eine Datei.
+5. **`stripe-webhook` vor allen anderen geänderten Functions deployen.** Er
+   erkennt unsere Erstattungen am Metadaten-Typ (`settlement`, `correction`)
+   und öffnet dafür keinen Fall.
+
+Testfälle für den Probelauf (Schritt 9 in `docs/settlement.md`): die
+Stripe-Testkarten für gewonnene und verlorene Disputes und für Erstattungen,
+die fehlschlagen.
 
 ## Offene Risiken / später
 

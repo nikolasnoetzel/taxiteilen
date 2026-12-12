@@ -8,7 +8,10 @@ Auszahlungs-Regel `payoutBlocker`, Erstattung, Auflösung, Transfer) und durch
 Tests abgesichert (`src/test/policy.test.ts`, `src/test/pricing.test.ts`,
 `src/test/lifecycle.sim.test.ts` mit Geld-Erhaltungssatz).
 Änderungen an Regeln: zuerst hier ändern, dann Code + Tests anpassen — im selben PR.
-Stand: 11.12.2026.
+Stand: 11.12.2026. Ergänzt am 12.12.2026 um die Beleg-Abrechnung (P9 bis P14,
+Abschnitt „Beleg-Abrechnung" unten). Sie ist gebaut, aber ausgeschaltet und
+gilt erst ab Einschalten der Beleg-Abrechnung. Bis dahin gilt für jede Fahrt
+nur dieser Teil bis zum Abschnitt „Beleg-Abrechnung".
 
 ## Rollen & Geldfluss
 
@@ -41,6 +44,10 @@ Stand: 11.12.2026.
 Bei 3 Mitfahrern: Plattform nimmt €103,50 ein, zahlt €90 an den Initiator aus,
 behält €13,50 (abzüglich Stripe-Kosten). Der Initiator zahlt dem Fahrer €120
 und trägt netto €30 — seinen fairen Anteil.
+
+Fahrten mit Richtpreis und Abrechnung nach Taxibeleg (`settlement_model =
+'receipt'`) haben eigene Preis-Regeln: Abschnitt „Beleg-Abrechnung" unten
+(gilt erst ab Einschalten der Beleg-Abrechnung).
 
 ## Regelwerk P1–P8
 
@@ -253,6 +260,339 @@ Weitere Regeln:
   (`stripe_partial_refund`) pausiert die Auszahlung. „Mitfahrer erstatten" erstattet den
   Restbetrag; „Auszahlung freigeben" zahlt den vollen Anteil aus, der teilerstattete
   Betrag ist dann Kosten der Plattform. Bei einer schon überwiesenen Zahlung: nur Log.
+
+## Beleg-Abrechnung (P9 bis P14)
+
+> **Gilt erst ab Einschalten der Beleg-Abrechnung.** Stand 12.12.2026: gebaut,
+> aber ausgeschaltet (`settlement_config.receipt_model_enabled = false`). Bis
+> dahin gelten für jede Fahrt nur die Regeln oben (fester Sitzpreis). Nach dem
+> Einschalten gelten die Regeln dieses Abschnitts nur für Fahrten, die danach
+> angelegt werden (`ride_groups.settlement_model = 'receipt'`, beim Anlegen
+> eingefroren). Jede vorher angelegte Fahrt bleibt für immer `fixed`.
+> Eingeschaltet wird erst nach den Freigaben in `docs/settlement.md`
+> (Anwalt, Steuerberater, AGB-Mitteilung mindestens 30 Tage vorher).
+
+Erzwungen durch `supabase/functions/_shared/settlement.ts` (Rechnung,
+Prüfliste, Zustände; im Frontend über `src/lib/settlement.ts`),
+`_shared/stripe-settlement.ts` (Erstattungen und Transfers),
+`_shared/settlement-flow.ts` und `cron-settlement` (Fristen) sowie die
+SQL-Funktionen der Migrationen `20261215100000_receipt_settlement.sql` und
+`20261215110000_settlement_lifecycle.sql` (`settlement_transition`,
+`set_settlement_refund_status`, Trigger). Tests: `src/test/settlement-*.test.ts`
+(Geld-Erhaltungssatz als Property-Test über Tausende zufällige Fahrten).
+Betriebshandbuch: `docs/settlement.md`.
+
+### Rollen & Geldfluss (Beleg-Fahrten)
+
+- **Initiator:** wie oben (bestellt und bezahlt das Taxi, braucht einen
+  eingerichteten Zahlungsempfang). Nach der Fahrt lädt er ein Foto vom
+  Taxibeleg hoch (P10); erst danach wird abgerechnet. Er macht nie Gewinn:
+  ausgezahlt werden höchstens die Anteile der Plätze, die nicht seine eigenen
+  sind. Beim Anlegen und beim Übernehmen (P4) bestätigt er per Checkbox, dass
+  er sich eine Taxameter-Quittung geben lässt und sie hochlädt
+  (`receipt_duty_accepted`).
+- **Mitfahrer:** zahlt beim Beitritt seinen Anteil am Richtpreis plus 15 %
+  Servicegebühr plus 10 % Puffer (P9). Nach der Fahrt wird nach dem Beleg
+  abgerechnet und der Rest automatisch erstattet. Es gibt nie eine zweite
+  Abbuchung.
+- **Plattform:** hält das Geld bis zur Abrechnung und behält die
+  Servicegebühr auf den **Endanteil** (nicht auf den vorläufigen Anteil).
+- **AGB:** Wer eine Beleg-Fahrt anlegt, ihr beitritt oder sie übernimmt, muss
+  die AGB-Version mit § 5 „Abrechnung nach Beleg" aktiv bestätigt haben
+  (`settlement_config.terms_version_receipt`, heute `receipt-1`, gespeichert in
+  `terms_acceptances`). Sonst lehnt der Server mit `terms_update_required` ab.
+  Stripe Checkout fragt die Zustimmung zusätzlich ab.
+
+### Preis & Gebühren (Beleg-Fahrten)
+
+- Jede Strecke hat einen **Richtpreis je Richtung**
+  (`routes.richtpreis_to_hub_cents`, `routes.richtpreis_from_hub_cents`): ein
+  realistischer Taxipreis Flughafen ↔ Stadtmitte am Tag für ein Taxi. Werte
+  je Strecke: `docs/settlement.md`, Anhang A. Ab 5 Plätzen gilt der
+  **Großraum-Richtpreis** = Richtpreis + `routes.large_vehicle_surcharge_cents`.
+- Bei der Erstellung eingefroren (auf `ride_groups`, danach per Trigger
+  unveränderbar): Richtpreis, Plätze, Gebühr (15 %), Puffer (10 %),
+  Sitzanteil und Sitz-Obergrenze.
+- Abgerechnet wird nach P10. Anders als der feste Preis (`docs/routes.md`)
+  darf der Richtpreis über dem niedrigsten echten Fahrpreis liegen: Verteilt
+  wird am Ende nur der echte Preis laut Beleg, der Initiator macht also auch
+  dann keinen Gewinn.
+- Fahrten mit festem Sitzpreis (`settlement_model = 'fixed'`): wie oben,
+  unverändert.
+
+### P1 bis P8 bei Beleg-Fahrten
+
+| # | Was sich bei Beleg-Fahrten ändert |
+|---|---|
+| **P1** | Volle Rückerstattung **inklusive Puffer** |
+| **P2** | Kein Storno-Erstattungsanspruch auf den Anteil. Abgerechnet wird wie ein mitfahrender Platz nach dem Beleg (P10): Anteil an den Initiator, Gebühr an die Plattform, Puffer und Differenz zurück. **Wird der Platz neu gebucht, bekommt der Stornierende seinen Anteil zurück; die Gebühr bleibt** (bei mehreren Stornos zuerst der früheste) |
+| **P3** | wie P2, ohne Neubuchung. No-Show markieren weiter bis `payout_due_at`, aber nie mehr, wenn die Abrechnung schon läuft. Ein No-Show, der nach dem Beleg markiert wird, eskaliert die Prüfung (`no_show_after_receipt`) |
+| **P4** | Erstattung der eigenen Zahlung des Übernehmers bzw. Auflösung **inklusive Puffer**. Der Übernehmer bestätigt die AGB und die Belegpflicht |
+| **P5** | Volle Rückerstattung **inklusive Puffer** |
+| **P6** | unverändert; vor der Auto-Absage wird die Abrechnung auf `void` gesetzt |
+| **P7** | Volle Rückerstattung **inklusive Puffer**, möglich bis zum Start der Abrechnung (`executing`) |
+| **P8** | Melden bei Beleg-Fahrten **bis zum Start der Abrechnung** (nicht nur bis `payout_due_at`). Mitfahrer haben einen Einstieg „Stimmt etwas nicht?": Gründe zum Beleg gehen an P12, „Fahrt fand nicht statt" und „zu Unrecht als No-Show markiert" an P8 |
+
+Auflösungs-Regel: gilt unverändert (volle Erstattung inklusive Puffer und
+einbehaltener Beträge). Vor jeder Auflösung einer Beleg-Fahrt wird zuerst die
+Abrechnung auf `void` gesetzt; läuft sie schon (`executing`, `settled`), wird
+nicht aufgelöst (`settlement_executing`). So kann eine Auflösung nie mit einer
+laufenden Abrechnung zusammentreffen.
+
+### Neubuchung spät stornierter Plätze bei Festpreis-Fahrten (eigener Schalter)
+
+> **Gilt erst ab Einschalten von `settlement_config.fixed_resale_cap_enabled`**
+> (aus; fehlt die Zeile, ist er aus). Die Entscheidung des Inhabers steht aus.
+
+Heute zählt `reserve_membership` nur `pending_payment`- und `active`-Plätze.
+Ein spät stornierter, einbehaltener Platz (P2) kann deshalb bis 60 min vor
+Abfahrt neu gebucht werden, und `cron-payout` zahlt dann beide Anteile aus:
+Der Initiator bekommt mehr als die Anteile der Plätze, die nicht seine
+eigenen sind (Beispiel 150 €, 4 Plätze: eine Neubuchung, und er fährt
+umsonst; zwei Neubuchungen, und er macht 37,50 € Gewinn). Mit dem Schalter gilt
+für Festpreis-Fahrten in der P2-Geld-Spalte: **volle Erstattung bei
+Neubuchung.** Liegen mehr bezahlte Personen auf der Fahrt (`active`, `no_show`,
+einbehaltene `cancelled_late`) als Plätze für Mitfahrer (`N − I`), wird der
+Überschuss den spät stornierten Buchungen zugeordnet, früheste Stornierung
+zuerst. Eine Buchung mit mindestens einer neu verkauften Person wird ganz
+erstattet (Anteil und Gebühr über `refundPayment`; die Plattform verzichtet auf
+die Gebühr, weil das feste Modell keine Teilerstattung kennt). Beim Einschalten
+gilt das auch für Festpreis-Fahrten, die dann noch nicht ausgezahlt sind
+(Fehlerbehebung). Bei Beleg-Fahrten ist die Regel immer an (Formel unten).
+
+### Regelwerk P9 bis P14
+
+| # | Wer | Wann | Geld | Konsequenz |
+|---|---|---|---|---|
+| **P9** | Mitfahrer bucht (Beleg-Fahrt) | Beitritt | Abbuchung = Anteil am Richtpreis + 15 % Gebühr + Puffer; der Puffer deckt einen Taxipreis bis Richtpreis + 10 %. Nie eine zweite Abbuchung | Was vom Puffer nicht gebraucht wird, wird automatisch erstattet |
+| **P10** | Initiator lädt den Beleg hoch | ab Abfahrt bis 72 h nach der (effektiven) Abfahrt | Verteilt wird der Betrag laut Beleg ohne Trinkgeld und ohne Strecken nur für den Initiator, höchstens Richtpreis + 10 %, gleichmäßig auf alle angebotenen Plätze. Pro Buchung: Endanteil + 15 % Gebühr auf den Endanteil; der Rest wird erstattet | Prüfung je nach Modus (zum Start `manual`: ein Admin liest jeden Beleg, außer P13 Satz 2). Abrechnung frühestens 48 h nach Abfahrt und 48 h nach Benachrichtigung der Mitfahrer. Erstattungen warten nicht auf das Auszahlungskonto des Initiators |
+| **P11** | Kein Beleg | 72 h nach (effektiver) Abfahrt, oder sofort, wenn der Initiator „Ich habe keinen Beleg" angibt | Alles bleibt auf dem Plattform-Konto | Erinnerungen +2 h und +24 h. Die Mitfahrer werden gefragt, ob die Fahrt stattfand. Der Admin kann entscheiden: verspäteten Beleg prüfen (höchstens Richtpreis), Ersatznachweis prüfen, ohne Beleg mit dem niedrigsten glaubwürdigen Fahrpreis der Strecke und Richtung abrechnen (nur wenn ein Mitfahrer die Fahrt bestätigt; beim zweiten Fall in 180 Tagen 80 % davon) oder auflösen (P7, volle Erstattung inklusive Einbehaltenem). **Ohne Entscheidung entscheidet nach 5 Tagen diese Regel automatisch** (Entscheidung Inhaber 12.12.2026); der Admin muss nicht handeln |
+| **P12** | Mitfahrer meldet ein Problem mit dem Beleg | bis Ende der Frist (mindestens 48 h ab Benachrichtigung, nie vor `payout_due_at`); danach 30 Tage Korrekturweg | Abrechnung pausiert | Der Initiator kann einmal Stellung nehmen. Admin entscheidet nach der Beweis-Rangfolge (Taxameter-Ausdruck mit stimmiger TSE vor Taxameter-Foto eines Mitfahrers vor Taxameter-Ausdruck vor App-Beleg vor Ersatznachweis vor Aussage vor handschriftlicher Quittung). Erhöht der Admin den Betrag, beginnt eine neue Frist. Nach 2 abgelehnten Meldungen in 180 Tagen nur noch P8 |
+| **P13** | Beleg auffällig | bis zur Abrechnung | Eskalation (Prüfliste in `CHECK_DEFS`, `_shared/settlement.ts`) | Liegt der Beleg **nur** über der Obergrenze und ist sonst unauffällig, wird in jedem Prüfmodus automatisch bis zur Obergrenze abgerechnet (`approve_capped`, Entscheidung Inhaber 12.12.2026); das kann bis zum Start der Abrechnung wieder geöffnet werden. Über der Obergrenze trägt der Initiator den Rest. Keine Kulanzzahlungen der Plattform |
+| **P14** | Nachgewiesene Fälschung | jederzeit | Korrektur an die Mitfahrer, Forderung gegen den Initiator, Verrechnung mit künftigen Auszahlungen | Strike `receipt_fraud` = sofortige Sperre, offene Abrechnungen eskaliert, künftige Fahrten zur Übernahme (P4), dasselbe Auszahlungskonto wird nicht wieder angenommen (`payout_account_blocked`) |
+
+### Abrechnung nach Beleg im Detail
+
+**Formeln** (ganze Cent; `runde(a ÷ b)` = kaufmännisch, halbe Cent aufwärts):
+
+```
+R       Richtpreis der Fahrt (Richtung; ab 5 Plätzen + Großraum-Zuschlag), eingefroren
+N       angebotene Plätze (2 bis 8), inklusive eigener und leerer Plätze des Initiators
+I       Personen des (aktuellen) Initiators;  K = N − I Plätze für Mitfahrer
+p       Personen einer Buchung
+
+Beim Anlegen:
+s       = runde(R ÷ N)                     Sitzanteil zum Richtpreis
+R_cap   = abrunden(R × 110 ÷ 100)          höchster Fahrpreis, der verteilt wird
+c       = runde(R_cap ÷ N)                 Sitz-Obergrenze
+
+Beim Beitritt (Buchung mit p Personen):
+Anteil    = s × p
+Gebühr    = runde(Anteil × 15 ÷ 100)
+Abbuchung = c × p + runde(c × p × 15 ÷ 100)    = Kosten der Buchung bei R_cap
+Puffer    = Abbuchung − Anteil − Gebühr
+
+Nach dem Beleg (beim Start der Abrechnung, einmal pro Zahlung eingefroren):
+F         = Betrag laut Beleg − Trinkgeld − Anteil nur für den Initiator
+F_eff     = min(F, R_cap)        (verspäteter Beleg aus der Wartezeit: min(F, R))
+f         = runde(F_eff ÷ N)     Endanteil pro Platz
+k         = neu verkaufte Personen dieser Buchung (Neubuchungs-Regel, meist 0)
+Endanteil = f × (p − k)                      an den Initiator
+Endgebühr = runde(f × p × 15 ÷ 100)          an die Plattform (auf alle p Personen)
+X         = vor der Abrechnung von Hand erstattet (Stripe-Dashboard)
+Lücke     = Abbuchung − Endanteil − Endgebühr
+Abrechnungs-Erstattung = max(0, Lücke − X)   zurück auf die Karte
+Plattform trägt        = max(0, X − Lücke)
+```
+
+Immer erfüllt (im Code geprüft, per CHECK in der Datenbank und per
+Property-Test): Endanteil + Endgebühr + Erstattung + X = Abbuchung +
+Plattform trägt, alle Werte ≥ 0. Endanteil + Endgebühr ≤ Abbuchung (**nie mehr
+als vorab**). Σ Endanteil ≤ f × K (**nie Gewinn**); sonst bewegt sich kein
+Geld, die Abrechnung bekommt den Grund `capacity_invariant` und der Admin einen
+Hinweis.
+
+**Neubuchungs-Regel:** `P_held` = Personen aller Buchungen `active`, `no_show`
+und einbehaltener `cancelled_late`. Ist `P_held > K`, wird der Überschuss den
+spät stornierten Buchungen zugeordnet, früheste Stornierung zuerst
+(Gleichstand: Zahlungs-ID); jede nimmt `k = min(Rest, p)` Personen.
+
+**Ohne Beleg:** `F_nr = min(R, niedrigster glaubwürdiger Fahrpreis der Richtung)`
+(`routes.fare_low_*_cents`); hatte der Initiator in den letzten 180 Tagen schon
+eine Abrechnung ohne Beleg, `abrunden(F_nr × 80 ÷ 100)`. Nur zulässig, wenn ein
+Mitfahrer mit aktiver Buchung bestätigt hat, dass die Fahrt stattfand; sonst
+Auflösung mit voller Erstattung (inklusive Einbehaltenem). Ein unleserlicher
+Beleg bekommt nie diesen Betrag, sondern die Bitte um ein neues Foto.
+
+**Rechenbeispiel** (Richtpreis 150 €, 4 Plätze, Initiator 1 Platz, drei
+Mitfahrer mit je 1 Person; genau diese Cent-Werte prüft
+`src/test/settlement-math.test.ts`). Heute abgebucht werden je Mitfahrer
+**47,44 €** (37,50 € Anteil, 5,63 € Gebühr, 4,31 € Puffer); kostet das Taxi den
+Richtpreis, zahlt er am Ende 43,13 €. Die Plattform nimmt 3 × 47,44 € =
+142,32 € ein.
+
+| Verteilter Fahrpreis F | Status | Endanteil f | Mitfahrer zahlt am Ende | Erstattung je Mitfahrer | Transfer an Initiator | Initiator trägt netto | Gebühren (brutto) |
+|---|---|---|---|---|---|---|---|
+| 120,00 € | freigegeben | 30,00 € | 30,00 € + 4,50 € = 34,50 € | **12,94 €** | 90,00 € | 30,00 € | 13,50 € |
+| 150,00 € | freigegeben | 37,50 € | 37,50 € + 5,63 € = 43,13 € | **4,31 €** | 112,50 € | 37,50 € | 16,89 € |
+| 163,00 € | freigegeben | 40,75 € | 40,75 € + 6,11 € = 46,86 € | **0,58 €** | 122,25 € | 40,75 € | 18,33 € |
+| 190,00 € | bis Obergrenze (165 €) | 41,25 € | 41,25 € + 6,19 € = 47,44 € | **0,00 €** | 123,75 € | 66,25 € | 18,57 € |
+
+Jede Zeile: 3 × Erstattung + Transfer + Gebühren = 142,32 €. Stripe behält
+seine Gebühr auf den vollen Betrag (bei 47,44 € etwa 0,96 €) und berechnet für
+die Teilerstattung nichts extra.
+
+Mit den echten Richtpreisen (Anhang A in `docs/settlement.md`), 4 Plätze,
+1 Person: Kiel → Hamburg Airport (160 €) heute **50,60 €**, voraussichtlich
+46,00 €; Hamburg Airport → Kiel (210 €) heute **66,41 €**, voraussichtlich
+60,38 €.
+
+**Neubuchungs-Beispiel:** Mitfahrer A, B, C. B storniert 20 h vor Abfahrt
+(einbehalten), D bucht den frei gewordenen Platz. `P_held = 4 > K = 3`, also
+`k = 1` für B. Bei F = 150 €: A, C, D zahlen je 43,13 € (Erstattung 4,31 €).
+B: Endanteil 0, Endgebühr 5,63 €, Erstattung 41,81 €. Transfer 3 × 37,50 € =
+112,50 € (nicht 150,00 €). Der Initiator trägt netto 37,50 €.
+
+**Beispiel Teilerstattung von Hand:** A hat vorher 10,00 € im Dashboard
+zurückbekommen, der Fall wurde mit „Auszahlung freigeben" geschlossen. Bei
+F = 150 €: Lücke 4,31 €, X = 10,00 €, Abrechnungs-Erstattung 0, die Plattform
+trägt 5,69 €. Der Transfer über 37,50 € läuft ohne `source_transaction` aus dem
+Plattform-Guthaben.
+
+**Zustände** (`ride_settlements.status`; nur `settlement_transition` ändert
+ihn, mit Versionszähler und Eintrag in `settlement_events`):
+
+| Status | Bedeutung | Beleg hochladen | Geld |
+|---|---|---|---|
+| `pending_ride` | Fahrt noch nicht abgefahren | nein (ab Abfahrt öffnet ein Upload die Abrechnung selbst) | gehalten |
+| `awaiting_receipt` | abgefahren, Beleg fehlt noch | ja | gehalten |
+| `extracting` | KI liest den Beleg (nur mit `ai_extraction_enabled`, zum Start aus) | nein | gehalten |
+| `in_review` | Beleg da, keine harte Auffälligkeit, wartet auf einen Menschen | einmal ersetzen | gehalten |
+| `escalated` | harte Auffälligkeit, Meldung, Widerspruch eines Mitfahrers, verspäteter Beleg oder „kein Beleg" | einmal ersetzen | gehalten |
+| `resubmit_requested` | Admin hat ein neues Foto angefordert (Frist 48 h) | ja | gehalten |
+| `no_receipt_hold` | 72 h ohne Beleg; Admin entscheidet, sonst nach 5 Tagen die Regel | ja (verspätet, eskaliert) | gehalten |
+| `approved` | Betrag entschieden (Admin, Regel oder Backstop), wartet auf `settle_due_at` | nein | gehalten |
+| `executing` | Beträge eingefroren, Erstattungen und Transfers laufen | nein | in Bewegung |
+| `settled` | Erstattungen und Transfers fertig, Fahrt `completed` | nein | fertig |
+| `void` | Fahrt vor der Abrechnung aufgelöst, volle Erstattungen | nein | erstattet |
+
+Aus `executing` geht es nur nach `settled`; `settled` und `void` sind endgültig
+(Korrekturen laufen über den Korrekturweg unten, nicht über einen neuen
+Status). `settle_due_at = max(payout_due_at, Ende der Meldefrist)` und bleibt
+leer, solange die Mail an die Mitfahrer nicht wirklich verschickt wurde (oder
+der Admin „Mitfahrer anders informiert" vermerkt), außer es gibt keinen
+Mitfahrer mit gehaltener Zahlung.
+
+**Ablauf der Abrechnung** (`cron-payout`, alle 15 min, in zwei Hälften):
+
+1. **Start** (`approved` → `executing`): nur wenn `settle_due_at` erreicht ist,
+   kein Fall (P8) und keine Meldung offen, der Initiator nicht gesperrt und die
+   Fahrt `locked` ist. Davor prüft der Guthaben-Wächter, ob das verfügbare
+   Stripe-Guthaben für die anstehenden Erstattungen und Transfers ohne
+   `source_transaction` reicht; sonst startet die Fahrt nicht und der Admin
+   bekommt einen Hinweis.
+2. **Einfrieren** (einmal pro Zahlung, vor jedem Geld-Aufruf): Charge bei
+   Stripe lesen. Läuft eine Rückbuchung, wird die Zahlung `blocked_chargeback`,
+   sonst `prior_refunded_cents` = bisher erstattet. Beträge nach den Formeln
+   speichern; ein eingefrorener Wert wird nie neu berechnet. Dann die Prüfung
+   Σ Endanteil ≤ f × K.
+3. **Erstattungs-Hälfte** (wartet nur auf: kein offener Fall, keine offene
+   Meldung, keine laufende Rückbuchung): bei Stripe suchen, Rückbuchung erneut
+   prüfen, Erstattung anlegen, Status aus dem Refund-Objekt übernehmen. Sind alle
+   Erstattungen angestoßen: `refunds_done_at`, dann je Mitfahrer einmal die Mail
+   `settlement_result_rider`.
+4. **Transfer-Hälfte** (zusätzlich: Auszahlungskonto bereit, keine
+   Auszahlungssperre, Initiator nicht gesperrt): Transfer = Endanteil minus
+   offene Forderung gegen den Initiator; `source_transaction` = Charge, außer
+   die Plattform trägt eine Teilerstattung. Ein Transfer über 0 wird ohne
+   Stripe-Aufruf als erledigt vermerkt. Dann `transfers_done_at` und die Mail
+   `payout_sent_receipt`.
+5. Sind beide Hälften fertig: `settled`, Fahrt `completed`. Ein fehlendes
+   Auszahlungskonto hält die Erstattungen der Mitfahrer nicht auf.
+
+Eine Abrechnungs-Erstattung pro Zahlung, Idempotency-Key
+`settle-refund-<payment id>`, vorher Suche bei Stripe nach
+`metadata.kind = 'settlement'`. Unsere Erstattungen (settlement, correction)
+erkennt der Webhook am Metadaten-Typ und öffnet keinen Fall. Transfers nutzen
+denselben Key und dieselbe Suche wie bei Festpreis-Fahrten.
+
+**Erstattungsstatus** (`payments.settlement_refund_status`; nur aus
+Refund-Objekten und den Events `refund.created`, `refund.updated`,
+`refund.failed`, nie aus `charge.refunded`):
+
+| Status | Bedeutung |
+|---|---|
+| `none` | nichts zu erstatten (endgültig) |
+| `pending` | fällig oder bei Stripe in Bearbeitung |
+| `succeeded` | erstattet (kann bei Karten bis etwa 30 Tage später noch scheitern) |
+| `failed`, `canceled` | gescheitert; das Geld liegt wieder auf dem Plattform-Konto, Admin-Hinweis. Der Admin zahlt anders aus und vermerkt `manual_paid` |
+| `manual_paid` | außerhalb von Stripe ausgezahlt (`out_of_band_paid_cents`) |
+| `blocked_chargeback` | Rückbuchung läuft. Gewonnen → `pending` (neuer Versuch mit demselben Key), verloren → `not_needed_chargeback` |
+| `not_needed_chargeback` | die Bank hat den ganzen Betrag zurückgegeben, Zahlung `refunded`, kein Transfer |
+
+`failed`, `canceled`, `manual_paid` und `not_needed_chargeback` sind
+endgültig: Ein älteres oder späteres Erfolgs-Event überschreibt sie nicht.
+
+**Korrekturweg** (bis 30 Tage nach `settled_at`): Ergibt eine späte Meldung
+oder ein Betrugsbefund eine Überzahlung, erstattet die Plattform die
+Differenz aus ihrem Guthaben (`metadata.kind = 'correction'`, Key
+`correction-<correction id>`, Function `settlement-correction`) und bucht sie
+als Forderung gegen den Initiator (`initiator_receivables`). Die Forderung wird
+mit seinen nächsten Transfers verrechnet; eine Rückbuchung früherer Transfers
+nur, wenn sein Connect-Guthaben reicht. Abschreibungen sind ausdrücklich
+(`written_off`).
+
+**Admin-Entscheidungen** (`review-receipt`, nur `profiles.is_admin`; im
+`manual`-Modus erst nach der Blind-Lesung, jede mit Grund, offene Meldungen
+werden im selben Schritt als berechtigt oder unberechtigt markiert):
+
+| Entscheidung | Wirkung |
+|---|---|
+| `approve` | Freigeben mit dem selbst abgelesenen Betrag |
+| `adjust` | Betrag anpassen, nur aus objektiven Gründen: gelesener Betrag, Trinkgeld, Umweg, Tippfehler, Duplikat |
+| `approve_capped` | bis zur Obergrenze abrechnen (nur wenn F über R_cap liegt; macht die Regel auch selbst, P13) |
+| `settle_no_receipt` | ohne Beleg mit `F_nr` abrechnen (nur mit Bestätigung eines Mitfahrers) |
+| `resubmit` | neues Foto anfordern (unleserlich, abgeschnitten, falsches Datum) |
+| `dissolve` | Fahrt auflösen (P7), optional mit Strike |
+| `reopen` | freigegebenen Betrag wieder öffnen, solange die Abrechnung nicht läuft |
+| `refund_rider` | einen Mitfahrer voll erstatten (wie P8 `resolved_refund`) |
+| `reclassify_no_show` | No-Show-Markierung korrigieren |
+
+Ein Betrugs-Label (`inflated`, `reused`, `other_trip`, `edited_image`) verlangt
+den Strike `receipt_fraud` oder eine Begründung, warum nicht.
+
+### Feste Parameter (Beleg-Abrechnung, `settlement_config`)
+
+| Parameter | Wert |
+|---|---|
+| Puffer | 10 % (pro Fahrt eingefroren) |
+| Servicegebühr | 15 % auf den Endanteil |
+| Beleg-Frist | 72 h nach effektiver Abfahrt (Fahrten vom Flughafen: verschiebt sich mit der gemeldeten Landezeit der Mitfahrer, um höchstens 12 h) |
+| Erinnerungen | +2 h und +24 h |
+| Frist für Meldungen | 48 h ab tatsächlichem Versand der Mail an die Mitfahrer, nie vor `payout_due_at` |
+| Entscheidungsregel ohne Beleg | 5 Tage (120 h) nach Beginn der Wartezeit |
+| Neues Foto | 48 h ab Anforderung |
+| Beleg ersetzen | 1-mal pro Fahrt |
+| Korrekturweg | 30 Tage nach der Abrechnung |
+| Zweiter Fall ohne Beleg in 180 Tagen | 80 % des niedrigsten Fahrpreises |
+| Meldungen nach 2 abgelehnten in 180 Tagen | nur noch P8 |
+| Prüfmodus | `manual` (Regeln und KI vorhanden, aber aus; `legal_gate_version = 0`) |
+| Blind-Lesung | 100 % im `manual`-Modus |
+| Mails mit Frist (Mitteilung an Mitfahrer) | 24 h Lebensdauer in der Mail-Queue statt 60 min |
+| Admin-Sammelmail | 8, 13 und 19 Uhr (Europe/Berlin), nur wenn etwas offen ist |
+
+**Erstattungen von Hand:** Eine Teilerstattung vor der Abrechnung wird bei der
+Abrechnung angerechnet (`prior_refunded_cents`); bei „Auszahlung freigeben"
+trägt die Plattform den Teil, der über die Abrechnungs-Erstattung hinausgeht.
+Eine Teilerstattung von Hand **zusätzlich** zu unserer Abrechnungs-Erstattung
+öffnet wie bisher einen automatischen Fall (nur der Betrag über unseren
+eigenen Erstattungen zählt).
+
+**Go-live:** Plattform-Auszahlungen bei Stripe auf **manuell** (Erstattungen
+brauchen verfügbares Guthaben; `scripts/stripe-bootstrap.mjs --verify` prüft
+das) und die Stripe-Kundenmails für Erstattungen aus (unsere Mail
+`settlement_result_rider` erklärt die Erstattung). Details:
+`docs/stripe-setup.md` und `docs/settlement.md`.
 
 ## Warum dieses Zahlungsmodell
 
