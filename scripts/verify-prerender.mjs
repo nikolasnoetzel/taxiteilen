@@ -26,7 +26,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = Number(process.env.VERIFY_PORT ?? 4317);
 const BASE = `http://127.0.0.1:${PORT}`;
 const PRERENDERED = (process.env.PRERENDER_PATHS ?? "/,/agb,/datenschutz,/impressum").split(",");
-const APP_ROUTES = (process.env.APP_PATHS ?? "/suche,/fahrt-erstellen,/auth,/dashboard,/fahrt/00000000-0000-0000-0000-000000000000").split(",");
+const APP_ROUTES = (process.env.APP_PATHS ?? "/suche,/fahrt-erstellen,/auth,/dashboard,/konto,/fahrt/00000000-0000-0000-0000-000000000000").split(",");
 
 const failures = [];
 const check = (ok, msg) => {

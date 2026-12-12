@@ -26,7 +26,14 @@ type AuthContextType = {
   session: Session | null;
   user: User | null;
   loading: boolean;
+  /** "Abmelden": ends the session on this device only. */
   signOut: () => Promise<void>;
+  /**
+   * "Auf allen Geräten abmelden" (Mein Konto): ends every session of the
+   * account, this one included. Resolves false when it did not work (the
+   * person stays signed in and is told so).
+   */
+  signOutEverywhere: () => Promise<boolean>;
 };
 
 const AuthContext = createContext<AuthContextType>({
@@ -34,6 +41,7 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   loading: true,
   signOut: async () => {},
+  signOutEverywhere: async () => false,
 });
 
 export const useAuth = () => useContext(AuthContext);
@@ -76,7 +84,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     return () => subscription.unsubscribe();
   }, [queryClient]);
 
-  const signOut = async () => {
+  /**
+   * scope "local": this device only (supabase-js would default to "global",
+   * which also ends the sessions on every other device); "global": all of them.
+   */
+  const endSession = async (scope: "local" | "global"): Promise<boolean> => {
     // Before the request: even if signing out fails on a dead connection, the
     // draft is gone. The query cache is cleared by the SIGNED_OUT event above
     // (a failed sign-out keeps the session, and with it the cached data).
@@ -88,18 +100,25 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     // await or catch this.
     let failed = false;
     try {
-      const { error } = await supabase.auth.signOut();
+      const { error } = await supabase.auth.signOut({ scope });
       failed = Boolean(error);
     } catch {
       failed = true;
     }
     if (failed && currentUserId.current) {
       toast.error("Abmelden hat nicht geklappt. Bitte prüfe deine Verbindung und versuche es noch einmal.");
+      return false;
     }
+    return true;
   };
 
+  const signOut = async () => {
+    await endSession("local");
+  };
+  const signOutEverywhere = () => endSession("global");
+
   return (
-    <AuthContext.Provider value={{ session, user: session?.user ?? null, loading, signOut }}>
+    <AuthContext.Provider value={{ session, user: session?.user ?? null, loading, signOut, signOutEverywhere }}>
       {children}
     </AuthContext.Provider>
   );

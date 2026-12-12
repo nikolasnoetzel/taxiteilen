@@ -12,5 +12,6 @@ export {
   phoneVisibility,
   phoneWindow,
   type DeletionBlocker,
+  type OptionalMailLabel,
   type PhoneVisibility,
 } from "../../supabase/functions/_shared/account";

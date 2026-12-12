@@ -44,7 +44,10 @@ const Navbar = () => {
             <Link to="/flughafen" className={navLink}>Flughäfen</Link>
             <Link to="/so-funktionierts" className={navLink}>So funktioniert's</Link>
             {user && (
-              <Link to="/dashboard" className={navLink}>Meine Fahrten</Link>
+              <>
+                <Link to="/dashboard" className={navLink}>Meine Fahrten</Link>
+                <Link to="/konto" className={navLink}>Mein Konto</Link>
+              </>
             )}
             {user ? (
               <div className="flex items-center gap-2">
@@ -104,11 +107,18 @@ const Navbar = () => {
                   </Link>
                 </li>
                 {user && (
-                  <li>
-                    <Link to="/dashboard" className={mobileLink} onClick={close}>
-                      Meine Fahrten {chevron}
-                    </Link>
-                  </li>
+                  <>
+                    <li>
+                      <Link to="/dashboard" className={mobileLink} onClick={close}>
+                        Meine Fahrten {chevron}
+                      </Link>
+                    </li>
+                    <li>
+                      <Link to="/konto" className={mobileLink} onClick={close}>
+                        Mein Konto {chevron}
+                      </Link>
+                    </li>
+                  </>
                 )}
               </ul>
 

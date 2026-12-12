@@ -1,18 +1,15 @@
-import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, CheckCircle2, CreditCard, Crown, Loader2, Plus } from "lucide-react";
-import { toast } from "sonner";
+import { ArrowRight, Crown, Loader2, Plus, UserRound } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
+import { ConnectStatus } from "@/components/ConnectStatus";
 import { RoutePath } from "@/components/RoutePath";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProfile } from "@/hooks/use-profile";
 import { useMyRides, type MyRide } from "@/hooks/use-rides";
 import { useRoutes } from "@/hooks/use-routes";
-import { api, openPendingTab, rememberOnboardingReturn } from "@/lib/api";
 import { moneyOutcome } from "@/lib/money";
 import { formatDepartureShort, formatEuro } from "@/lib/format";
 
@@ -36,74 +33,10 @@ const Dashboard = () => {
   const { data: routes } = useRoutes();
   const routeMap = new Map((routes ?? []).map((r) => [r.id, r]));
 
-  const queryClient = useQueryClient();
-  const [connectBusy, setConnectBusy] = useState(false);
-
-  // isPending (not isLoading): also true while auth is still resolving and the
-  // query is disabled, so "Einrichten" never flashes for an onboarded user
-  const { data: connect, isPending: connectLoading } = useQuery({
-    queryKey: ["connect-status", user?.id],
-    enabled: Boolean(user),
-    queryFn: api.connectStatus,
-  });
-
   if (!loading && !user) {
     navigate("/auth?redirect=/dashboard");
     return null;
   }
-
-  /** Not set up yet: Stripe onboarding runs in this tab. */
-  const startOnboarding = async () => {
-    setConnectBusy(true);
-    try {
-      const res = await api.connectOnboarding();
-      if (res.url) {
-        rememberOnboardingReturn("/dashboard");
-        window.location.href = res.url;
-      } else {
-        toast.success("Zahlungsempfang ist bereits eingerichtet.");
-        queryClient.invalidateQueries({ queryKey: ["connect-status"] });
-      }
-    } catch (err) {
-      toast.error((err as Error).message);
-    } finally {
-      setConnectBusy(false);
-    }
-  };
-
-  /**
-   * Stripe Express dashboard in a new tab. Safari/iOS only allows window.open
-   * inside the tap itself, not after the awaited login-link request — so the
-   * tab opens right away and is pointed at Stripe once the link is there.
-   */
-  const openPayouts = async () => {
-    const tab = openPendingTab();
-    setConnectBusy(true);
-    try {
-      const res = await api.connectOnboarding();
-      if (res.dashboard_url) {
-        if (!tab) {
-          // Popup blocked: open Stripe in this tab instead
-          window.location.href = res.dashboard_url;
-        } else if (!tab.closed) {
-          tab.location.href = res.dashboard_url;
-        }
-      } else if (res.url) {
-        // The account needs attention again: onboarding continues in this tab
-        tab?.close();
-        rememberOnboardingReturn("/dashboard");
-        window.location.href = res.url;
-      } else {
-        tab?.close();
-        toast.error("Die Auszahlungsübersicht ist gerade nicht erreichbar. Bitte versuch es gleich noch einmal.");
-      }
-    } catch (err) {
-      tab?.close();
-      toast.error((err as Error).message);
-    } finally {
-      setConnectBusy(false);
-    }
-  };
 
   const now = Date.now();
   const upcoming = (rides ?? []).filter(
@@ -178,50 +111,20 @@ const Dashboard = () => {
             <h1 className="break-words text-3xl font-bold md:text-4xl">
               Moin{profile?.full_name ? `, ${profile.full_name.split(" ")[0]}` : ""} 👋
             </h1>
-            <p className="mt-2 text-muted-foreground">Deine Fahrten und Einstellungen.</p>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <p className="text-muted-foreground">Deine Fahrten und Einstellungen.</p>
+              <Link
+                to="/konto"
+                className="-my-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold underline underline-offset-4"
+              >
+                <UserRound className="h-4 w-4" aria-hidden /> Mein Konto
+              </Link>
+            </div>
           </motion.div>
 
-          {/* Connect status */}
+          {/* Connect status (shared with Mein Konto → Auszahlungen) */}
           <div className="mt-8 rounded-2xl border border-border/70 bg-card p-5 shadow-lift">
-            {connectLoading ? (
-              <p className="flex items-center gap-2.5 text-sm text-muted-foreground">
-                <Loader2 className="h-5 w-5 shrink-0 animate-spin" /> Zahlungsempfang wird geprüft …
-              </p>
-            ) : connect?.onboarded ? (
-              <div className="flex flex-wrap items-center justify-between gap-4 sm:gap-3">
-                <p className="flex items-start gap-2.5 text-sm sm:items-center">
-                  <CheckCircle2 className="h-5 w-5 shrink-0 text-success" />
-                  <span>
-                    <strong>Zahlungsempfang aktiv.</strong>{" "}
-                    <span className="text-muted-foreground">Auszahlungen laufen automatisch auf dein Konto.</span>
-                  </span>
-                </p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-11 w-full sm:w-auto md:h-9"
-                  onClick={openPayouts}
-                  disabled={connectBusy}
-                >
-                  {connectBusy && <Loader2 className="animate-spin" />}
-                  Auszahlungen ansehen
-                </Button>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-4 sm:gap-3">
-                <p className="flex items-start gap-2.5 text-sm sm:items-center">
-                  <CreditCard className="h-5 w-5 shrink-0 text-muted-foreground" />
-                  <span>
-                    <strong>Zahlungsempfang einrichten,</strong>{" "}
-                    <span className="text-muted-foreground">um Fahrten anbieten zu können.</span>
-                  </span>
-                </p>
-                <Button size="sm" className="h-11 w-full sm:w-auto md:h-9" onClick={startOnboarding} disabled={connectBusy}>
-                  {connectBusy && <Loader2 className="animate-spin" />}
-                  Einrichten
-                </Button>
-              </div>
-            )}
+            <ConnectStatus returnPath="/dashboard" />
           </div>
 
           {/* Upcoming */}

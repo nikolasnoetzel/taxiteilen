@@ -4,6 +4,7 @@ import { MessageCircle, Send, ExternalLink, ChevronDown, ChevronUp } from "lucid
 import { toast } from "sonner";
 import { useChatMessages, useSendMessage } from "@/hooks/use-chat";
 import { useAuth } from "@/contexts/AuthContext";
+import { publicName } from "@/lib/konto";
 
 interface GroupChatProps {
   rideGroupId: string;
@@ -141,7 +142,7 @@ const GroupChat = ({ rideGroupId, routeName }: GroupChatProps) => {
                               {getInitials(msg.profile?.full_name ?? null)}
                             </span>
                             <span className="text-xs font-medium text-muted-foreground">
-                              {msg.profile?.full_name?.split(" ")[0] || "Mitfahrer"}
+                              {publicName(msg.profile?.full_name) || "Mitfahrer"}
                             </span>
                           </div>
                         )}

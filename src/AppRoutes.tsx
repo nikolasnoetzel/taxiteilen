@@ -25,6 +25,7 @@ import SearchResults from "./pages/SearchResults.tsx";
 import CreateRide from "./pages/CreateRide.tsx";
 import RideDetail from "./pages/RideDetail.tsx";
 import Dashboard from "./pages/Dashboard.tsx";
+import Konto from "./pages/Konto.tsx";
 import Admin from "./pages/Admin.tsx";
 import Auth from "./pages/Auth.tsx";
 import AuthConfirm from "./pages/AuthConfirm.tsx";
@@ -61,6 +62,7 @@ const AppRoutes = () => (
     <Route path="/fahrt-erstellen" element={<CreateRide />} />
     <Route path="/fahrt/:id" element={<RideDetail />} />
     <Route path="/dashboard" element={<Dashboard />} />
+    <Route path="/konto" element={<Konto />} />
     <Route path="/admin" element={<Admin />} />
     <Route path="/auth" element={<Auth />} />
     <Route path="/auth/confirm" element={<AuthConfirm />} />
