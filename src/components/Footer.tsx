@@ -2,10 +2,15 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Logo } from "@/components/Logo";
 import { SNAP_AIRPORTS } from "@/content/snapshot";
-import { NIGHT_GUIDE_PATH } from "@/content/catalog";
+import { getCatalogEntry, isLivePath, NIGHT_GUIDE_PATH } from "@/content/catalog";
 
 const linkClass =
   "flex min-h-[44px] items-center text-muted-foreground transition-colors hover:text-foreground md:min-h-0 md:py-1";
+
+const textClass = "flex min-h-[44px] items-center text-muted-foreground md:min-h-0 md:py-1";
+
+/** A catalog page that is built but fails the publish gate. App routes (/fahrt-erstellen) are not catalog pages. */
+const isGated = (to: string) => getCatalogEntry(to) !== undefined && !isLivePath(to);
 
 const PLATFORM_LINKS: [string, string][] = [
   ["/flughafen", "Flughäfen und Strecken"],
@@ -16,6 +21,12 @@ const PLATFORM_LINKS: [string, string][] = [
   ["/fahrt-erstellen", "Fahrt anbieten"],
 ];
 
+/**
+ * Internal pages are linked only while they pass the publish gate
+ * (content-strategy §5): a noindex airport is listed as plain text, a draft
+ * such as /ueber-uns is left out. The legal pages stay linked (Impressum and
+ * Datenschutz must be reachable from every page) even while they are noindex.
+ */
 const LEGAL_LINKS: [string, string][] = [
   ["/agb", "AGB"],
   ["/datenschutz", "Datenschutz"],
@@ -50,9 +61,13 @@ const Footer = () => {
             <ul className="grid grid-cols-2 gap-x-6">
               {SNAP_AIRPORTS.map((a) => (
                 <li key={a.code}>
-                  <Link to={a.path} className={linkClass}>
-                    {a.airport.titleName}
-                  </Link>
+                  {isLivePath(a.path) ? (
+                    <Link to={a.path} className={linkClass}>
+                      {a.airport.titleName}
+                    </Link>
+                  ) : (
+                    <span className={textClass}>{a.airport.titleName}</span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -62,7 +77,7 @@ const Footer = () => {
             <nav aria-label="TaxiTeilen">
               <p className="pb-1 font-semibold md:pb-3">TaxiTeilen</p>
               <ul>
-                {PLATFORM_LINKS.map(([to, label]) => (
+                {PLATFORM_LINKS.filter(([to]) => !isGated(to)).map(([to, label]) => (
                   <li key={to}>
                     <Link to={to} className={linkClass}>
                       {label}

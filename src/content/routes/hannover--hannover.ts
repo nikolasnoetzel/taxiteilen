@@ -80,7 +80,7 @@ const route: RouteContent = {
     notes: [
       "Die Zeiten gelten für die Nacht von Dienstag auf Mittwoch (15./16.12.2026). Die Nacht von Freitag auf Samstag (18./19.12.2026) haben wir ebenfalls geprüft.",
     ],
-    timetableBasis: "Fahrplan ab 13.12.2026 (DELFI-Fahrplandaten über efa.vrr.de für die Nächte 15./16. und 18./19.12.2026)",
+    timetableBasis: "Fahrplan ab 13.12.2026 (bundesweite Fahrplandaten für die Nächte 15./16. und 18./19.12.2026)",
     stand: "2026-12-12",
     sourceIds: ["S1", "S2", "S3"],
     needsRecheck: false,
@@ -158,8 +158,8 @@ const route: RouteContent = {
     },
     {
       id: "S2",
-      title: "Fahrplanauskunft (DELFI über efa.vrr.de), Abfahrten Hannover Flughafen, Nacht 15./16.12.2026",
-      url: "https://efa.vrr.de/vrr/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=de:03241:4111&mode=direct&itdDate=20261216&itdTime=0000&useRealtime=0",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar bei bahn.de), Abfahrten Hannover Flughafen, Nacht 15./16.12.2026",
+      url: "https://www.bahn.de/buchung/start",
       accessed: "2026-12-12",
     },
     {

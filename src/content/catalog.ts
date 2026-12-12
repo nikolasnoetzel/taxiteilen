@@ -83,7 +83,11 @@ export interface PageEntry {
 
 /** Default OG image until stage B adds per-page images. */
 export const DEFAULT_OG_IMAGE = "/og/default.jpg";
-export const DEFAULT_OG_ALT = "TaxiTeilen: Taxi vom Flughafen teilen";
+/** Describes public/og/default.jpg (photos.ts C09 with logo), used on every page until per-page images exist. */
+export const DEFAULT_OG_ALT = "Taxis warten in einer Reihe am Flughafen München, dazu das TaxiTeilen-Logo";
+/** og:image size of DEFAULT_OG_IMAGE. */
+export const OG_IMAGE_WIDTH = 1200;
+export const OG_IMAGE_HEIGHT = 630;
 
 /**
  * The home page renders the home-faq.ts items (src/components/home/
@@ -92,7 +96,15 @@ export const DEFAULT_OG_ALT = "TaxiTeilen: Taxi vom Flughafen teilen";
  */
 export const HOME_RENDERS_CONTENT_FAQ = true;
 
-/** Legal pages: titles and descriptions as in stage A1, Stand from the pages. */
+/**
+ * Legal pages: titles and descriptions as in stage A1, Stand from the pages.
+ * `placeholders: true` while the page still shows owner data to fill in
+ * ([BETREIBER], [STRASSE], [TELEFON], …): the page is then noindex and stays
+ * out of sitemap.xml and llms.txt (the footer link stays). Set it to false
+ * once src/pages/{AGB,Datenschutz,Impressum}.tsx are complete (go-live
+ * Phase 6); scripts/check-content.mjs fails if an indexable page shows a
+ * placeholder.
+ */
 const LEGAL_PAGES = [
   {
     path: "/agb",
@@ -102,6 +114,7 @@ const LEGAL_PAGES = [
       "Allgemeine Geschäftsbedingungen von TaxiTeilen: Buchung, Bezahlung, Stornierung und Auszahlung bei geteilten Taxifahrten.",
     h1: "Allgemeine Geschäftsbedingungen",
     lastmod: "2026-12-11",
+    placeholders: true,
   },
   {
     path: "/datenschutz",
@@ -110,6 +123,7 @@ const LEGAL_PAGES = [
     description: "Welche Daten TaxiTeilen verarbeitet, wofür und wie lange, und welche Rechte du hast.",
     h1: "Datenschutzerklärung",
     lastmod: "2026-12-11",
+    placeholders: true,
   },
   {
     path: "/impressum",
@@ -117,7 +131,8 @@ const LEGAL_PAGES = [
     title: "Impressum | TaxiTeilen",
     description: "Anbieterkennzeichnung von TaxiTeilen: Betreiber, Handelsregister, Vertretung und Kontakt.",
     h1: "Impressum",
-    lastmod: "2026-12-11",
+    lastmod: "2026-12-12",
+    placeholders: true,
   },
 ] as const;
 
@@ -131,12 +146,31 @@ export function filledFaq(items: FaqItem[], t: (s: string) => string): { q: stri
   return items.map((it) => ({ q: t(it.q), a: t(it.a) }));
 }
 
-function suffix(title: string): string {
-  return /\|\s*TaxiTeilen$/.test(title) || title.includes(SITE_NAME) ? title : `${title} | ${SITE_NAME}`;
+/** Titles longer than this lose the " | TaxiTeilen" suffix (content-strategy §4: ≤ 60 characters where possible). */
+export const TITLE_MAX = 60;
+
+/**
+ * Appends " | TaxiTeilen" when the title has no brand yet and the result stays
+ * within TITLE_MAX characters. A template that already ends with the suffix
+ * loses it when that pushes the title over TITLE_MAX.
+ */
+export function suffix(title: string): string {
+  const brand = ` | ${SITE_NAME}`;
+  const bare = title.replace(/\s*\|\s*TaxiTeilen$/, "");
+  if (bare.includes(SITE_NAME)) return bare;
+  const withBrand = `${bare}${brand}`;
+  return withBrand.length <= TITLE_MAX ? withBrand : bare;
 }
 
+/**
+ * WebPage (+ BreadcrumbList) plus the Organization and WebSite nodes, so the
+ * #organization / #website references (isPartOf, provider, author,
+ * publisher) resolve within every page's own graph.
+ */
 function basePageGraph(e: Omit<PageEntry, "jsonLd" | "markdown">, extra: JsonLdNode[] = [], mainEntityId?: string): JsonLdNode {
   const nodes: JsonLdNode[] = [
+    organizationNode(),
+    websiteNode(),
     webPageNode({
       path: e.path,
       name: e.h1,
@@ -179,7 +213,7 @@ function routeEntry(d: RoutePageData): PageEntry {
     breadcrumbs: [START, AIRPORTS_CRUMB, { name: r.airport.searchName, path: `/flughafen/${r.airport.slug}` }, { name: r.city.name, path: r.path }],
     ogType: "website" as const,
     ogImage: DEFAULT_OG_IMAGE,
-    ogImageAlt: `${r.hub.name} ↔ ${r.city.name}`,
+    ogImageAlt: DEFAULT_OG_ALT,
     llmsSummary: d.t("{fixed_price} Festpreis · {p4_rider} pro Person zu viert inkl. Gebühr · {distance_km} km · etwa {duration_min} Min."),
     routeKey: r.key,
     airportSlug: r.airport.slug,
@@ -224,22 +258,26 @@ function airportEntry(d: AirportPageData): PageEntry {
     breadcrumbs: [START, AIRPORTS_CRUMB, { name: a.searchName, path: d.snap.path }],
     ogType: "website" as const,
     ogImage: DEFAULT_OG_IMAGE,
-    ogImageAlt: a.searchName,
+    ogImageAlt: DEFAULT_OG_ALT,
     llmsSummary: d.routes.map((rd) => `${rd.snap.city.name} ${rd.t("{fixed_price}")}`).join(", "),
     airportSlug: a.slug,
   };
   return {
     ...base,
     jsonLd: () => {
-      const extra: JsonLdNode[] = [
-        airportNode(d.snap.code, d.snap.hub.name, d.snap.path),
-        itemListNode(
-          d.snap.path,
-          `Strecken ab ${d.snap.hub.name}`,
-          d.routes.map((rd) => ({ url: rd.snap.path, name: `${rd.snap.hub.name} ↔ ${rd.snap.city.name}`, id: serviceId(rd.snap.path) })),
-        ),
-        ...d.routes.map((rd) => routeServiceNode(rd.snap)),
-      ];
+      // Routes that fail the publish gate are not linked (content-strategy §5), so they are left out here too.
+      const live = d.routes.filter((rd) => rd.gate.indexable);
+      const extra: JsonLdNode[] = [airportNode(d.snap.code, d.snap.hub.name, d.snap.path)];
+      if (live.length) {
+        extra.push(
+          itemListNode(
+            d.snap.path,
+            `Strecken ab ${d.snap.hub.name}`,
+            live.map((rd) => ({ url: rd.snap.path, name: `${rd.snap.hub.name} ↔ ${rd.snap.city.name}`, id: serviceId(rd.snap.path) })),
+          ),
+          ...live.map((rd) => routeServiceNode(rd.snap)),
+        );
+      }
       if (d.content?.faq.length) extra.push(faqNode(d.snap.path, filledFaq(d.content.faq, d.t)));
       return basePageGraph(base, extra, airportId(d.snap.path));
     },
@@ -258,6 +296,8 @@ function globalEntry(opts: {
   h1: string;
   indexable: boolean;
   gateFailures?: string[];
+  /** false → no breadcrumb trail (and no BreadcrumbList); the page renders none. */
+  breadcrumbs?: boolean;
   lastmod: string;
   ogType?: "website" | "article";
   faq?: { q: string; a: string }[];
@@ -274,7 +314,7 @@ function globalEntry(opts: {
     indexable: opts.indexable,
     gateFailures: opts.gateFailures ?? (opts.indexable ? [] : ["status draft"]),
     lastmod: opts.lastmod,
-    breadcrumbs: [START, { name: opts.crumbName, path: opts.path }],
+    breadcrumbs: opts.breadcrumbs === false ? [] : [START, { name: opts.crumbName, path: opts.path }],
     ogType: opts.ogType ?? ("website" as const),
     ogImage: DEFAULT_OG_IMAGE,
     ogImageAlt: DEFAULT_OG_ALT,
@@ -337,7 +377,7 @@ function buildCatalog(): PageEntry[] {
     crumbName: "Flughäfen",
     title: g("Flughafen-Taxi teilen: {airports_count} Flughäfen, {routes_count} Strecken | TaxiTeilen"),
     description: g(
-      "Alle Flughäfen und Strecken von TaxiTeilen mit Festpreis fürs ganze Taxi und Preis pro Person bei zwei, drei oder vier Plätzen. Jede Strecke in beide Richtungen.",
+      "Alle Flughäfen und Strecken von TaxiTeilen mit Festpreis fürs ganze Taxi und Preis pro Person, wenn ihr zu viert fahrt. Jede Strecke in beide Richtungen.",
     ),
     h1: "Alle Flughäfen und Strecken",
     indexable: SNAP_ROUTES.length > 0,
@@ -347,7 +387,9 @@ function buildCatalog(): PageEntry[] {
       itemListNode(
         "/flughafen",
         "Flughäfen",
-        airports.map((a) => ({ url: a.snap.path, name: a.snap.hub.name, id: airportId(a.snap.path) })),
+        airports
+          .filter((a) => a.gate.indexable)
+          .map((a) => ({ url: a.snap.path, name: a.snap.hub.name, id: airportId(a.snap.path) })),
       ),
     ],
     markdown: () => routesIndexMarkdown("Alle Flughäfen und Strecken", airports),
@@ -455,7 +497,10 @@ function buildCatalog(): PageEntry[] {
       title: l.title,
       description: l.description,
       h1: l.h1,
-      indexable: true,
+      indexable: !l.placeholders,
+      gateFailures: l.placeholders ? ["placeholder"] : [],
+      // The legal pages render no visible breadcrumb, so they get no BreadcrumbList either.
+      breadcrumbs: false,
       lastmod: l.lastmod,
       markdown: () => `# ${l.h1}\n\n${l.description}\n`,
       llmsSummary: l.description,
@@ -486,6 +531,15 @@ export function getCatalog(): PageEntry[] {
 
 export function getCatalogEntry(path: string): PageEntry | undefined {
   return getCatalog().find((e) => e.path === path);
+}
+
+/**
+ * true when `path` is a prerendered page that passes the publish gate. Pages
+ * link only to such pages (content-strategy §5); a page that fails the gate
+ * is still built, but shown as plain text where others would link to it.
+ */
+export function isLivePath(path: string): boolean {
+  return getCatalogEntry(path)?.indexable ?? false;
 }
 
 /** Airport slugs and route file names, for writers and tests. */

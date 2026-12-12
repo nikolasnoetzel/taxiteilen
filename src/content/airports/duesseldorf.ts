@@ -311,25 +311,25 @@ const duesseldorf: AirportContent = {
     {
       id: "S5",
       title: "VRR-Fahrplanauskunft, Flughafen Düsseldorf → Düsseldorf Hbf, 16.12.2026 ab 1:30 Uhr",
-      url: "https://efa.vrr.de/vrr/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de:05111:18517&type_destination=any&name_destination=de:05111:18235&itdDate=20261216&itdTime=0130&itdTripDateTimeDepArr=dep",
+      url: "https://www.vrr.de/fahrplan-mobilitaet/fahrplanauskunft/app/",
       accessed: "2026-12-12",
     },
     {
       id: "S6",
       title: "VRR-Fahrplanauskunft, Flughafen Düsseldorf → Duisburg Hbf, 16.12.2026 ab 0:30 Uhr",
-      url: "https://efa.vrr.de/vrr/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de:05111:18517&type_destination=any&name_destination=de:05112:16032&itdDate=20261216&itdTime=0030&itdTripDateTimeDepArr=dep",
+      url: "https://www.vrr.de/fahrplan-mobilitaet/fahrplanauskunft/app/",
       accessed: "2026-12-12",
     },
     {
       id: "S7",
       title: "VRR-Fahrplanauskunft, Flughafen Düsseldorf → Essen Hbf, 19.12.2026 ab 0:30 Uhr",
-      url: "https://efa.vrr.de/vrr/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de:05111:18517&type_destination=any&name_destination=de:05113:9289&itdDate=20261219&itdTime=0030&itdTripDateTimeDepArr=dep",
+      url: "https://www.vrr.de/fahrplan-mobilitaet/fahrplanauskunft/app/",
       accessed: "2026-12-12",
     },
     {
       id: "S8",
       title: "VRR-Fahrplanauskunft, Abfahrten Bahnhof Düsseldorf Flughafen, 16.12.2026 ab 0:30 Uhr",
-      url: "https://efa.vrr.de/vrr/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=de:05111:18488&mode=direct&itdDate=20261216&itdTime=0030&useRealtime=0",
+      url: "https://www.vrr.de/fahrplan-mobilitaet/fahrplanauskunft/app/",
       accessed: "2026-12-12",
     },
     {

@@ -99,7 +99,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi nach Leipzig kostet",
     paragraphs: [
       "Die Leipziger Verordnung über Beförderungsentgelte hat einen eigenen Flughafentarif für Fahrten zwischen Leipzig und dem Flughafen. Danach haben wir unseren Festpreis von {fixed_price} für die Fahrt vom Hauptbahnhof zum Flughafen berechnet und abgerundet. Er gilt in beide Richtungen.",
-      "Nachts auf leeren Straßen kann der Taxameter etwas darunter bleiben. Wollt ihr zu einer Adresse weit weg vom Hauptbahnhof, sprecht das vorher im Gruppenchat ab.",
+      "Nachts auf leeren Straßen kann der Taxameter etwas darunter bleiben. In der Gegenrichtung, vom Flughafen in die Stadt, kann er mehr anzeigen. Der Initiator vereinbart den Preis deshalb bei der Bestellung; liegt die Fahrt trotzdem darüber, trägt er die Differenz. Wollt ihr zu einer Adresse weit weg vom Hauptbahnhof, sprecht das vorher im Gruppenchat ab.",
     ],
     sourceIds: ["S3"],
   },
@@ -132,7 +132,7 @@ const route: RouteContent = {
     },
     {
       q: "Gilt der Preis auch vom Hauptbahnhof zum Flughafen?",
-      a: "Ja. Der Festpreis von {fixed_price} gilt in beide Richtungen, und der Flughafentarif ist für die Fahrt zum Flughafen gemacht.",
+      a: "Ja. Der Festpreis von {fixed_price} gilt in beide Richtungen. Berechnet haben wir ihn für genau diese Fahrt, vom Hauptbahnhof zum Flughafen.",
       sourceIds: ["S3"],
     },
   ],

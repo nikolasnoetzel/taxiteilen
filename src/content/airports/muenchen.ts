@@ -288,31 +288,31 @@ const muenchen: AirportContent = {
     {
       id: "S1",
       title: "MVV-Fahrplanauskunft, Abfahrten Flughafen München, Nacht 15./16.12.2026",
-      url: "https://efa.mvv-muenchen.de/ng/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=de%3A09178%3A3240&mode=direct&itdDate=20261215&itdTime=2300&limit=80&useRealtime=0",
+      url: "https://www.mvv-muenchen.de/fahrt-planen/fahrtinformationen/uebersicht-fahrplanauskunft",
       accessed: "2026-12-12",
     },
     {
       id: "S2",
       title: "MVV-Fahrplanauskunft, Abfahrten Flughafen München, Nacht 18./19.12.2026",
-      url: "https://efa.mvv-muenchen.de/ng/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=de%3A09178%3A3240&mode=direct&itdDate=20261218&itdTime=2300&limit=80&useRealtime=0",
+      url: "https://www.mvv-muenchen.de/fahrt-planen/fahrtinformationen/uebersicht-fahrplanauskunft",
       accessed: "2026-12-12",
     },
     {
       id: "S3",
       title: "MVV-Fahrplanauskunft, Flughafen München → München Hbf, 16.12.2026",
-      url: "https://efa.mvv-muenchen.de/ng/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de%3A09178%3A3240&type_destination=any&name_destination=de%3A09162%3A100&itdDate=20261216&itdTime=0100&itdTripDateTimeDepArr=dep&calcNumberOfTrips=6&useRealtime=0",
+      url: "https://www.mvv-muenchen.de/fahrt-planen/fahrtinformationen/uebersicht-fahrplanauskunft",
       accessed: "2026-12-12",
     },
     {
       id: "S4",
       title: "MVV-Fahrplanauskunft, Flughafen München → Landshut Hbf, 15.12.2026",
-      url: "https://efa.mvv-muenchen.de/ng/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de%3A09178%3A3240&type_destination=any&name_destination=de%3A09261%3A64&itdDate=20261215&itdTime=2300&itdTripDateTimeDepArr=dep&calcNumberOfTrips=6&useRealtime=0",
+      url: "https://www.mvv-muenchen.de/fahrt-planen/fahrtinformationen/uebersicht-fahrplanauskunft",
       accessed: "2026-12-12",
     },
     {
       id: "S5",
       title: "MVV-Fahrplanauskunft, Flughafen München → Augsburg Hbf, 15.12.2026",
-      url: "https://efa.mvv-muenchen.de/ng/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de%3A09178%3A3240&type_destination=any&name_destination=de%3A09761%3A100&itdDate=20261215&itdTime=2300&itdTripDateTimeDepArr=dep&calcNumberOfTrips=6&useRealtime=0",
+      url: "https://www.mvv-muenchen.de/fahrt-planen/fahrtinformationen/uebersicht-fahrplanauskunft",
       accessed: "2026-12-12",
     },
     {

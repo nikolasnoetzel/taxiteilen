@@ -8,6 +8,10 @@ import type { RouteContent } from "../types";
  *
  * Price since 12.12.2026: derived from the berlin.de Richtwert (Alexanderplatz
  * ca. 58 €, rounded down). The fact box states the official figure.
+ * That Richtwert is for the direction City → BER. From BER every taxi meters
+ * Tarifstufe 3 plus the BER surcharge, which over the snapshot distance can
+ * come out above the fixed price (research/facts/ber.md); the taxiContext
+ * paragraph and the initiator FAQ say so, without a hand-typed figure.
  */
 const route: RouteContent = {
   kind: "route",
@@ -109,6 +113,7 @@ const route: RouteContent = {
     paragraphs: [
       "Ab BER rechnet jedes Taxi nach Tarifstufe 3: {fact:tarifstufe-3}, dazu {fact:zuschlag-ber} Zuschlag für jede Fahrt ab BER. Einen eigenen Nachttarif gibt es nicht, nachts kostet die Fahrt also genauso viel wie tagsüber.",
       "TaxiTeilen rechnet die Strecke mit {fixed_price} für das ganze Taxi. Den Preis haben wir aus dem Richtwert von berlin.de für den Alexanderplatz abgeleitet und auf volle fünf Euro abgerundet. Der Initiator verdient an der Fahrt nichts: Er bekommt von den Mitfahrern nur ihren Anteil am Festpreis.",
+      "Der Richtwert von berlin.de gilt für die Fahrt aus der City zum BER. Ab BER läuft nach Tarifstufe 3 der Taxameter; für die {distance_km} Kilometer in die Innenstadt kann er mehr anzeigen als unser Festpreis. Die Differenz trägt dann der Initiator.",
     ],
     facts: [
       {
@@ -158,7 +163,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich als Initiator?",
-      a: "Du zahlst den Fahrer und bekommst die Anteile der Mitfahrer 48 Stunden nach der Abfahrt ausgezahlt. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu.",
+      a: "Du zahlst den Fahrer und bekommst die Anteile der Mitfahrer 48 Stunden nach der Abfahrt ausgezahlt. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zeigt der Taxameter ab BER mehr als den Festpreis, trägst du auch die Differenz.",
     },
     {
       q: "Fährt nachts eine Bahn vom BER nach Berlin?",

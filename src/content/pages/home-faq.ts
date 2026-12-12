@@ -20,7 +20,7 @@ const homeFaq: HomeFaqContent = {
     },
     {
       q: "Woher kommt der Festpreis?",
-      a: "Wo die Stadt einen amtlichen Festpreis festlegt, übernehmen wir ihn. Sonst nehmen wir einen Richtwert des Flughafens oder der Stadt oder rechnen die Strecke nach dem amtlichen Taxitarif und runden ab. Die Grundlage steht mit Quelle auf der Seite jeder Strecke, und der Preis gilt zu jeder Uhrzeit.",
+      a: "Wo die Stadt einen amtlichen Festpreis festlegt, übernehmen wir ihn. Sonst nehmen wir einen Richtwert des Flughafens oder der Stadt oder den veröffentlichten Festpreis einer örtlichen Taxizentrale, oder wir rechnen die Strecke nach dem amtlichen Taxitarif und runden ab. Einige Preise, etwa nach Kiel, hat TaxiTeilen selbst festgelegt. Wo es eine amtliche oder veröffentlichte Grundlage gibt, steht sie mit Quelle auf der Seite der Strecke. Der Preis gilt zu jeder Uhrzeit.",
     },
     {
       q: "Was passiert, wenn nicht alle Plätze voll werden?",

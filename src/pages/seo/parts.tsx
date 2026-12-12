@@ -9,15 +9,14 @@
  * and buttons, taxi yellow only as a fill behind dark icons or text. One
  * typeface (Schibsted Grotesk), sentence case, 44 px touch targets.
  */
-import { Fragment, useEffect, type ReactNode } from "react";
-import { Link, useLocation, useNavigationType } from "react-router-dom";
+import { Fragment, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { CalendarClock, ChevronRight, Phone, Plus } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
 import { ResponsiveTable } from "@/components/seo/ResponsiveTable";
 import { createHref, directionLabel, searchHref, type Direction } from "@/components/seo/route-links";
-import { isAppHydrated } from "@/hooks/use-hydrated";
 import { formatPhoneDisplay, formatPhoneHref } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Crumb } from "@/seo/jsonld";
@@ -34,25 +33,6 @@ export { TIMETABLE_DISCLAIMER, searchHref, createHref };
 const WIDTH = { article: "max-w-3xl", wide: "max-w-5xl", full: "max-w-6xl" } as const;
 export type PageWidth = keyof typeof WIDTH;
 
-/**
- * The app has no global scroll reset, so a client-side hop between two SEO
- * pages would keep the old scroll position. After a PUSH/REPLACE navigation
- * (never on the hydration render, never on back/forward) jump to the top, or
- * to the #hash target.
- */
-function useScrollToTopOnNavigate() {
-  const { pathname, hash } = useLocation();
-  const navType = useNavigationType();
-  useEffect(() => {
-    if (!isAppHydrated() || navType === "POP") return;
-    const target = hash ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
-    if (target) target.scrollIntoView();
-    else window.scrollTo(0, 0);
-    // Only on a new page; in-page #anchors are handled by the browser.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname]);
-}
-
 /** Page frame: Navbar, breadcrumb, content column, optional sticky bottom bar, Footer. */
 export function SeoPage({
   crumbs,
@@ -68,7 +48,7 @@ export function SeoPage({
   /** Rendered at the end of <main>, e.g. a CSS-sticky action bar. */
   bottomBar?: ReactNode;
 }) {
-  useScrollToTopOnNavigate();
+  // Scroll reset on navigation: src/components/ScrollToTop.tsx (mounted once in AppRoutes).
   const w = width ?? (wide ? "wide" : "article");
   return (
     <div className="flex min-h-screen flex-col bg-background">

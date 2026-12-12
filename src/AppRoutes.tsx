@@ -15,6 +15,7 @@ import AboutPage from "./pages/seo/AboutPage.tsx";
 import NightGuide from "./pages/seo/NightGuide.tsx";
 import PhotoCredits from "./pages/seo/PhotoCredits.tsx";
 import DocumentHead from "./seo/DocumentHead.tsx";
+import ScrollToTop from "./components/ScrollToTop.tsx";
 // App pages: only rendered client-side (dist/spa.html). Imported eagerly on
 // purpose: with React.lazy a page can mount after the auth state has already
 // resolved, and Dashboard calls navigate() during its first render (a no-op in
@@ -30,41 +31,29 @@ import AuthConfirm from "./pages/AuthConfirm.tsx";
 import StripeOnboarding from "./pages/StripeOnboarding.tsx";
 import ResetPassword from "./pages/ResetPassword.tsx";
 
-/**
- * Client-only app routes. Every path here must also be rewritten to /spa in
- * vercel.json, otherwise a deep link 404s (scripts/serve-dist.mjs reads the
- * same vercel.json; src/test/prerender-routes.test.ts checks the list).
- */
-export const APP_ROUTE_PATHS = [
-  "/suche",
-  "/search",
-  "/fahrt-erstellen",
-  "/fahrt/:id",
-  "/dashboard",
-  "/admin",
-  "/auth",
-  "/auth/confirm",
-  "/stripe-onboarding",
-  "/reset-password",
-] as const;
+// Client-only app routes; the list lives in src/app-paths.ts (also used by DocumentHead and main.tsx).
+export { APP_ROUTE_PATHS } from "./app-paths";
 
 const AppRoutes = () => (
   <>
   <DocumentHead />
+  <ScrollToTop />
   <Routes>
-    {/* Prerendered marketing pages (see src/prerender/entries.ts) */}
-    <Route path="/" element={<Index />} />
-    <Route path="/datenschutz" element={<Datenschutz />} />
-    <Route path="/agb" element={<AGB />} />
-    <Route path="/impressum" element={<Impressum />} />
-    <Route path="/flughafen" element={<AirportsIndex />} />
-    <Route path="/flughafen/:airport" element={<AirportPage />} />
-    <Route path="/flughafen/:airport/:city" element={<RoutePage />} />
-    <Route path="/so-funktionierts" element={<HowItWorks />} />
-    <Route path="/faq" element={<FaqPage />} />
-    <Route path="/ueber-uns" element={<AboutPage />} />
-    <Route path="/ratgeber/nachts-gelandet-kein-anschluss" element={<NightGuide />} />
-    <Route path="/bildnachweise" element={<PhotoCredits />} />
+    {/* Prerendered marketing pages (see src/prerender/entries.ts). caseSensitive:
+        /AGB is served 404.html by the host, so the client must render NotFound
+        there too (src/hydration.ts). */}
+    <Route caseSensitive path="/" element={<Index />} />
+    <Route caseSensitive path="/datenschutz" element={<Datenschutz />} />
+    <Route caseSensitive path="/agb" element={<AGB />} />
+    <Route caseSensitive path="/impressum" element={<Impressum />} />
+    <Route caseSensitive path="/flughafen" element={<AirportsIndex />} />
+    <Route caseSensitive path="/flughafen/:airport" element={<AirportPage />} />
+    <Route caseSensitive path="/flughafen/:airport/:city" element={<RoutePage />} />
+    <Route caseSensitive path="/so-funktionierts" element={<HowItWorks />} />
+    <Route caseSensitive path="/faq" element={<FaqPage />} />
+    <Route caseSensitive path="/ueber-uns" element={<AboutPage />} />
+    <Route caseSensitive path="/ratgeber/nachts-gelandet-kein-anschluss" element={<NightGuide />} />
+    <Route caseSensitive path="/bildnachweise" element={<PhotoCredits />} />
 
     {/* Client-only app pages (served from dist/spa.html) */}
     <Route path="/suche" element={<SearchResults />} />

@@ -151,14 +151,14 @@ const route: RouteContent = {
     },
     {
       id: "S2",
-      title: "EFA-Fahrplanauskunft, Flughafen Bremen → Oldenburg Hbf, 10.12.2026 ab 22 Uhr (Fahrplan 2026)",
-      url: "https://www.efa.de/efa/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de:04011:13863&type_destination=any&name_destination=de:03403:16750&itdDate=20261210&itdTime=2200",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar bei bahn.de), Flughafen Bremen → Oldenburg Hbf, 10.12.2026 ab 22 Uhr (Fahrplan 2026)",
+      url: "https://www.bahn.de/buchung/start",
       accessed: "2026-12-12",
     },
     {
       id: "S3",
-      title: "EFA-Fahrplanauskunft, Flughafen Bremen → Oldenburg Hbf, 08.12.2026 ab 23 Uhr (Fahrplan 2026)",
-      url: "https://www.efa.de/efa/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de:04011:13863&type_destination=any&name_destination=de:03403:16750&itdDate=20261208&itdTime=2300",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar bei bahn.de), Flughafen Bremen → Oldenburg Hbf, 08.12.2026 ab 23 Uhr (Fahrplan 2026)",
+      url: "https://www.bahn.de/buchung/start",
       accessed: "2026-12-12",
     },
     {

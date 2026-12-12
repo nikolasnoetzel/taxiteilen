@@ -7,7 +7,6 @@ import { MoneyRules } from "@/components/home/MoneyRules";
 import { RouteDirectory } from "@/components/home/RouteDirectory";
 import { HomeFaqSection } from "@/components/home/HomeFaqSection";
 import { ClosingCta } from "@/components/home/ClosingCta";
-import { useScrollTopOnNavigate } from "@/components/home/useScrollTopOnNavigate";
 
 /**
  * Home page. Prerendered (scripts/prerender.mjs) and hydrated: every section
@@ -16,7 +15,6 @@ import { useScrollTopOnNavigate } from "@/components/home/useScrollTopOnNavigate
  * the hero slideshow, which starts after load (src/components/home).
  */
 const Index = () => {
-  useScrollTopOnNavigate();
   return (
     <div className="flex min-h-screen flex-col">
       <Navbar />

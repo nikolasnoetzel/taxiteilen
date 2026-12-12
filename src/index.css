@@ -49,8 +49,15 @@
     @apply border-border;
   }
 
+  /* Smooth in-page anchor jumps only for people who have not asked for reduced
+     motion. Page changes scroll instantly (src/components/ScrollToTop.tsx). */
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
   html {
-    scroll-behavior: smooth;
     /* Anchor jumps (/#strecken) land below the sticky navbar */
     scroll-padding-top: 5rem;
     /* Native-app feel on iOS/Android: no grey tap flash, no font inflation */

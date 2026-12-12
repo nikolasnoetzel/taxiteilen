@@ -46,9 +46,9 @@ const howItWorks: HowItWorksContent = {
       id: "festpreis",
       heading: "Woher der Festpreis kommt",
       paragraphs: [
-        "Jede Strecke hat einen Festpreis für das ganze Taxi. Wo die Stadt einen amtlichen Festpreis festlegt, etwa vom Flughafen München zur Zone Hauptbahnhof, übernehmen wir ihn. Sonst nehmen wir einen Richtwert des Flughafens oder der Stadt oder rechnen die Strecke nach dem amtlichen Taxitarif und runden ab.",
-        "Welche Grundlage gilt, steht auf der Seite jeder Strecke unter „Auf einen Blick“, mit Quelle und Stand. Der Festpreis gilt zu jeder Uhrzeit und in beide Richtungen.",
-        "Im Taxi zahlt der Initiator, was der Fahrer verlangt. Die Anteile der Mitfahrer richten sich immer nach dem Festpreis. Damit es keine Überraschung gibt, nennt der Initiator dem Fahrer den Festpreis vor dem Einsteigen, besonders auf Strecken über die Stadtgrenze hinaus, wo der Preis frei zu vereinbaren ist.",
+        "Jede Strecke hat einen Festpreis für das ganze Taxi. Wo die Stadt einen amtlichen Festpreis festlegt, etwa vom Flughafen München zur Zone Hauptbahnhof, übernehmen wir ihn. Sonst nehmen wir einen Richtwert des Flughafens oder der Stadt oder den veröffentlichten Festpreis einer örtlichen Taxizentrale, oder wir rechnen die Strecke nach dem amtlichen Taxitarif und runden ab. Einige Preise, etwa nach Kiel, hat TaxiTeilen selbst festgelegt.",
+        "Wo es eine amtliche oder veröffentlichte Grundlage gibt, steht sie mit Quelle und Stand auf der Seite der Strecke. Der Festpreis gilt zu jeder Uhrzeit und in beide Richtungen.",
+        "Im Taxi zahlt der Initiator, was der Fahrer verlangt. Die Anteile der Mitfahrer richten sich immer nach dem Festpreis. Auf Strecken über die Stadtgrenze hinaus, wo der Preis frei zu vereinbaren ist, vereinbart der Initiator den Festpreis bei der Bestellung. Sonst läuft oft der Taxameter; zeigt er mehr als den Festpreis, trägt der Initiator die Differenz.",
       ],
     },
     {

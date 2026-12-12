@@ -5,17 +5,23 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/contexts/AuthContext";
 import TermsGate from "@/components/TermsGate";
 import { markAppHydrated } from "@/hooks/use-hydrated";
+import { ROUTES_QUERY_KEY, ROUTES_SNAPSHOT_UPDATED_AT, routesFromSnapshot } from "@/hooks/use-routes";
 import AppRoutes from "./AppRoutes";
 
 /**
  * A new QueryClient per app instance: one per browser tab, one per prerendered
  * page on the server (never share a cache between server renders).
- * Stage A2 can seed build-time data here (e.g. the routes snapshot via
- * queryClient.setQueryData(["routes"], …)) so prerendered HTML and the
- * hydrating client start from the same data.
+ *
+ * The ["routes"] query is seeded from the committed route snapshot on both
+ * sides, so the prerendered search bar (home hero, /suche) has its Von/Nach
+ * options in the HTML and the client hydrates the same markup. The seed is
+ * dated to the snapshot, i.e. already stale: useRoutes() refetches the live
+ * routes right after mount.
  */
 export function createQueryClient(): QueryClient {
-  return new QueryClient();
+  const client = new QueryClient();
+  client.setQueryData(ROUTES_QUERY_KEY, routesFromSnapshot(), { updatedAt: ROUTES_SNAPSHOT_UPDATED_AT });
+  return client;
 }
 
 /**

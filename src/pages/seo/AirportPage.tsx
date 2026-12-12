@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import { Link, useParams } from "react-router-dom";
 import NotFound from "@/pages/NotFound";
-import { getCatalogEntry, filledFaq, NIGHT_GUIDE_PATH } from "@/content/catalog";
+import { getCatalogEntry, filledFaq, isLivePath, NIGHT_GUIDE_PATH } from "@/content/catalog";
 import { airportPageData } from "@/content/page-data";
 import { AIRPORT_BY_SLUG } from "@/content/hubs";
 import { FEE_PERCENT, formatEur, seatPrice } from "@/content/prices";
@@ -24,7 +24,12 @@ import {
   Timetable,
 } from "./parts";
 
-/** Price table of all routes of one airport: fixed price and per-person prices for 4, 3 and 2 seats. */
+/**
+ * Price table of all routes of one airport: fixed price and per-person prices
+ * for 4, 3 and 2 seats. Below 360 px the per-person column would not fit, so
+ * the three prices move under the city name. Routes that fail the publish
+ * gate are plain text, without a link (content-strategy §5).
+ */
 function RoutesTable({ routes, airportName, hubName }: { routes: SnapRoute[]; airportName: string; hubName: string }) {
   const num = "text-right";
   return (
@@ -41,7 +46,7 @@ function RoutesTable({ routes, airportName, hubName }: { routes: SnapRoute[]; ai
             <th scope="col" className={`px-2 py-3 font-semibold ${num}`}>
               Taxi gesamt
             </th>
-            <th scope="col" className={`px-4 py-3 font-semibold sm:px-5 ${num}`}>
+            <th scope="col" className={`px-4 py-3 font-semibold max-[359px]:hidden sm:px-5 ${num}`}>
               Pro Mitfahrer
             </th>
           </tr>
@@ -49,31 +54,54 @@ function RoutesTable({ routes, airportName, hubName }: { routes: SnapRoute[]; ai
         <tbody>
           {routes.map((r) => {
             const [p4, p3, p2] = [4, 3, 2].map((n) => seatPrice(r.fixedPriceCents, n));
+            const perPerson = [
+              { p: p4, label: "zu viert" },
+              { p: p3, label: "zu dritt" },
+              { p: p2, label: "zu zweit" },
+            ];
+            const meta = (
+              <span className="mt-0.5 text-[13px] text-muted-foreground">
+                {r.distanceKm == null ? RECHECK_TEXT : `${r.distanceKm} km`} ·{" "}
+                <span className="whitespace-nowrap">etwa {r.durationMin} Min.</span>
+              </span>
+            );
             return (
               <tr key={r.key} className="border-b border-border/60 align-top last:border-b-0">
                 <th scope="row" className="px-4 py-3.5 font-normal sm:px-5">
-                  <Link to={r.path} className="group -my-1 inline-flex min-h-[44px] flex-col justify-center py-1">
-                    <span className="font-semibold underline decoration-foreground/25 underline-offset-4 group-hover:decoration-foreground">
-                      <span className="sr-only">Taxi vom {airportName} nach </span>
-                      {r.city.name}
-                      <span className="sr-only"> teilen</span>
+                  {isLivePath(r.path) ? (
+                    <Link to={r.path} className="group -my-1 inline-flex min-h-[44px] flex-col justify-center py-1">
+                      <span className="font-semibold underline decoration-foreground/25 underline-offset-4 group-hover:decoration-foreground">
+                        <span className="sr-only">Taxi vom {airportName} nach </span>
+                        {r.city.name}
+                        <span className="sr-only"> teilen</span>
+                      </span>
+                      {meta}
+                    </Link>
+                  ) : (
+                    <span className="-my-1 inline-flex min-h-[44px] flex-col justify-center py-1">
+                      <span className="font-semibold">{r.city.name}</span>
+                      {meta}
                     </span>
-                    <span className="mt-0.5 text-[13px] text-muted-foreground">
-                      {r.distanceKm == null ? RECHECK_TEXT : `${r.distanceKm} km`} ·{" "}
-                      <span className="whitespace-nowrap">etwa {r.durationMin} Min.</span>
-                    </span>
-                  </Link>
+                  )}
+                  <span className="mt-1.5 block text-[13px] leading-snug text-muted-foreground min-[360px]:hidden">
+                    Pro Mitfahrer:{" "}
+                    {perPerson.map(({ p, label }, i) => (
+                      <Fragment key={label}>
+                        {i > 0 && " · "}
+                        <span className="whitespace-nowrap">
+                          {label}{" "}
+                          <span className={i === 0 ? "font-semibold text-foreground" : undefined}>{formatEur(p.riderCents, "always")}</span>
+                        </span>
+                      </Fragment>
+                    ))}
+                  </span>
                 </th>
                 <td className={`px-2 py-3.5 ${num}`}>
                   <span className="block py-1 font-semibold">{formatEur(r.fixedPriceCents)}</span>
                 </td>
-                <td className={`px-4 py-3.5 sm:px-5 ${num}`}>
+                <td className={`px-4 py-3.5 max-[359px]:hidden sm:px-5 ${num}`}>
                   <span className="ml-auto grid w-max grid-cols-[auto_auto] items-baseline gap-x-2 whitespace-nowrap py-1">
-                    {[
-                      { p: p4, label: "zu viert" },
-                      { p: p3, label: "zu dritt" },
-                      { p: p2, label: "zu zweit" },
-                    ].map(({ p, label }, i) => (
+                    {perPerson.map(({ p, label }, i) => (
                       <Fragment key={label}>
                         <span className="text-[13px] text-muted-foreground">{label}</span>
                         <span className={i === 0 ? "font-semibold" : "text-[13px] leading-snug text-muted-foreground"}>
@@ -126,7 +154,7 @@ const AirportPage = () => {
   const routeCount = a.routes.length === 1 ? "1 Strecke" : `${a.routes.length} Strecken`;
 
   const more: LinkItem[] = [
-    ...nearby.map((n) => ({
+    ...nearby.filter((n) => isLivePath(n.snap!.path)).map((n) => ({
       to: `/flughafen/${n.meta.slug}`,
       label: `Taxi teilen am ${n.meta.searchName}`,
       meta: n.snap!.routes.map((r) => r.city.name).join(", "),
@@ -216,7 +244,7 @@ const AirportPage = () => {
               key: row.mode,
               head: <span className="text-[16px]">{row.mode}</span>,
               cells: [
-                row.travelTime ?? "",
+                t(row.travelTime ?? ""),
                 <>
                   {t(row.night)}
                   {row.sourceIds?.length ? <StandLine sourceIds={row.sourceIds} sources={sources} className="mt-1 block" /> : null}

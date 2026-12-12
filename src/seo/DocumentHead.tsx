@@ -1,11 +1,16 @@
 import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
+import { isAppPath } from "@/app-paths";
 import { absoluteUrl } from "@/config/site";
 import { getCatalogEntry } from "@/content/catalog";
 
 /** Head of the app pages (dist/spa.html, index.html dev defaults). */
 const DEFAULT_TITLE = "TaxiTeilen";
 const DEFAULT_DESCRIPTION = "Teil dir das Taxi vom Flughafen in die Stadt. Fester Streckenpreis, Anteil vorab bezahlt.";
+/** Head of dist/404.html (src/prerender/entries.ts NOT_FOUND_ENTRY). */
+const NOT_FOUND_TITLE = "Seite nicht gefunden | TaxiTeilen";
+const NOT_FOUND_DESCRIPTION = "Diese Seite gibt es nicht. Von der Startseite aus findest du alle Strecken.";
+
 
 function setMeta(attr: "name" | "property", key: string, content: string | null) {
   let el = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
@@ -39,7 +44,8 @@ function setCanonical(href: string | null) {
  * Keeps <title>, description, robots, canonical and og:url/title/description
  * in sync on client-side navigation between prerendered pages (crawlers get
  * the static HTML anyway). App routes get the default title and noindex, as
- * in dist/spa.html. JSON-LD is not updated client-side.
+ * in dist/spa.html; any other path is the 404 page and gets the 404 title and
+ * noindex, as in dist/404.html. JSON-LD is not updated client-side.
  */
 export function useDocumentHead(pathname: string) {
   useEffect(() => {
@@ -53,6 +59,13 @@ export function useDocumentHead(pathname: string) {
       setMeta("property", "og:url", absoluteUrl(entry.path));
       setMeta("property", "og:title", entry.title);
       setMeta("property", "og:description", entry.description);
+    } else if (!isAppPath(path)) {
+      // Neither a catalog page nor an app route: the router renders NotFound.
+      if (document.title !== NOT_FOUND_TITLE) document.title = NOT_FOUND_TITLE;
+      setMeta("name", "description", NOT_FOUND_DESCRIPTION);
+      setMeta("name", "robots", "noindex");
+      setCanonical(null);
+      setMeta("property", "og:url", null);
     } else {
       if (document.title !== DEFAULT_TITLE) document.title = DEFAULT_TITLE;
       setMeta("name", "description", DEFAULT_DESCRIPTION);

@@ -210,14 +210,14 @@ const route: RouteContent = {
     },
     {
       id: "S4",
-      title: "Fahrplanauskunft (bundesweite Daten), Flughafen Frankfurt → Frankfurt Hbf, 16.12.2026 ab 1:20 Uhr",
-      url: "https://efa.vrr.de/vrr/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de:06412:2930&type_destination=any&name_destination=de:06412:10&itdDate=20261216&itdTime=0120&itdTripDateTimeDepArr=dep",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim RMV), Flughafen Frankfurt → Frankfurt Hbf, 16.12.2026 ab 1:20 Uhr",
+      url: "https://www.rmv.de/c/de/fahrplan",
       accessed: "2026-12-12",
     },
     {
       id: "S5",
-      title: "Fahrplanauskunft (bundesweite Daten), Abfahrten Flughafen Frankfurt Regionalbahnhof, 19.12.2026 ab 0:00 Uhr",
-      url: "https://efa.vrr.de/vrr/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=de:06412:2930&mode=direct&itdDate=20261219&itdTime=0000&useRealtime=0",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim RMV), Abfahrten Flughafen Frankfurt Regionalbahnhof, 19.12.2026 ab 0:00 Uhr",
+      url: "https://www.rmv.de/c/de/fahrplan",
       accessed: "2026-12-12",
     },
   ],

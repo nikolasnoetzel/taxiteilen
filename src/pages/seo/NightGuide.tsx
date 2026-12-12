@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import { Link } from "react-router-dom";
-import { getCatalogEntry, NIGHT_GUIDE_PATH } from "@/content/catalog";
+import { getCatalogEntry, isLivePath, NIGHT_GUIDE_PATH } from "@/content/catalog";
 import content from "@/content/pages/nachtguide";
 import { nightGuideRows, type NightGuideRow } from "@/content/night-guide";
 import type { Source } from "@/content/types";
@@ -101,10 +101,14 @@ const NightGuide = () => {
             key: r.href,
             head: (
               <>
-                <Link to={r.href} className="inline-flex min-h-[44px] items-center text-[16px] underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground md:min-h-0">
-                  {r.airportName}
-                  <span className="sr-only">: Nachtverbindungen</span>
-                </Link>
+                {isLivePath(r.href.split("#")[0]) ? (
+                  <Link to={r.href} className="inline-flex min-h-[44px] items-center text-[16px] underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground md:min-h-0">
+                    {r.airportName}
+                    <span className="sr-only">: Nachtverbindungen</span>
+                  </Link>
+                ) : (
+                  <span className="inline-flex min-h-[44px] items-center text-[16px] md:min-h-0">{r.airportName}</span>
+                )}
                 <span className="block text-[13px] font-normal text-muted-foreground">nach {r.destination}</span>
               </>
             ),

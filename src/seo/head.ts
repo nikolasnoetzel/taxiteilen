@@ -5,7 +5,7 @@
  * robots and canonical on client-side navigation.
  */
 import { absoluteUrl } from "@/config/site";
-import type { PageEntry } from "@/content/catalog";
+import { DEFAULT_OG_IMAGE, OG_IMAGE_HEIGHT, OG_IMAGE_WIDTH, type PageEntry } from "@/content/catalog";
 import { jsonLdScript, renderHeadTags } from "@/prerender/head";
 
 export function renderPageHead(entry: PageEntry): string {
@@ -17,6 +17,8 @@ export function renderPageHead(entry: PageEntry): string {
     ogType: entry.ogType,
     ogImage: absoluteUrl(entry.ogImage),
     ogImageAlt: entry.ogImageAlt,
+    // Only the default image's size is known; per-page images bring their own.
+    ...(entry.ogImage === DEFAULT_OG_IMAGE ? { ogImageWidth: OG_IMAGE_WIDTH, ogImageHeight: OG_IMAGE_HEIGHT } : {}),
     extra: jsonLdScript(entry.jsonLd()),
   });
 }

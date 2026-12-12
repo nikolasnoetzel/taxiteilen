@@ -170,7 +170,7 @@ const nuernberg: AirportContent = {
       },
     ],
     notes: [
-      "Die Zeiten des Bus 30 stammen aus einer dichten Fahrplantabelle und können um eine Minute abweichen.",
+      "Die Zeiten der Linie 30 stammen aus einer dichten Fahrplantabelle und können um eine Minute abweichen.",
     ],
     timetableBasis: "Fahrplan ab 13.12.2026 (VGN-Fahrpläne U2, N12 und Bus 30)",
     stand: "2026-12-12",

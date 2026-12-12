@@ -12,8 +12,9 @@
  *      (getPrerenderEntries()). For each entry it renders the page with
  *      render(path, entry) and writes dist/<entry.outFile> with the entry's
  *      head tags between <!--app-head:start--> and <!--app-head:end--> and the
- *      markup in <div id="root" data-prerendered="true"> (main.tsx hydrates
- *      those, everything else gets createRoot).
+ *      markup in <div id="root" data-prerendered="true" data-path="/…">
+ *      (main.tsx hydrates those at their own path, everything else gets
+ *      createRoot; src/hydration.ts).
  *   4. Optional hook: if the SSR bundle exports getStaticFiles(entries), every
  *      { file, content } it returns is written to dist/ (sitemap.xml,
  *      robots.txt, llms.txt, …).
@@ -130,7 +131,8 @@ async function main() {
     const { html, head } = await ssr.render(entry.path, entry);
     const headHtml = head && head.trim() ? head : `${stripHtmlComments(defaultHead).trim()}`;
     validatePage(entry, entry.outFile, headHtml, html);
-    const page = fillTemplate(template, headHtml, `<div id="root" data-prerendered="true">${html}</div>`);
+    // data-path: the path this markup was rendered for; main.tsx hydrates only there (src/hydration.ts).
+    const page = fillTemplate(template, headHtml, `<div id="root" data-prerendered="true" data-path="${entry.path}">${html}</div>`);
     await writeDist(entry.outFile, page);
   }
 

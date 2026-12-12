@@ -1,6 +1,6 @@
 import { useParams } from "react-router-dom";
 import NotFound from "@/pages/NotFound";
-import { getCatalogEntry, filledFaq, NIGHT_GUIDE_PATH } from "@/content/catalog";
+import { getCatalogEntry, filledFaq, isLivePath, NIGHT_GUIDE_PATH } from "@/content/catalog";
 import { airportPageData, routePageDataBySlugs } from "@/content/page-data";
 import { formatEur, seatPrice } from "@/content/prices";
 import { SNAP_AIRPORTS, SNAPSHOT_DATE } from "@/content/snapshot";
@@ -43,7 +43,9 @@ const RoutePage = () => {
 
   const { snap: r, content: c, t } = d;
   const sources = c?.sources ?? [];
-  const siblings = airportPageData(r.airport.slug)?.routes.filter((x) => x.snap.key !== r.key) ?? [];
+  // Only pages that pass the publish gate are linked (content-strategy §5).
+  const siblings = airportPageData(r.airport.slug)?.routes.filter((x) => x.snap.key !== r.key && isLivePath(x.snap.path)) ?? [];
+  const airportPath = `/flughafen/${r.airport.slug}`;
   const faq = c ? filledFaq(c.faq, t) : [];
   const hasHubSideCompany = r.companies.some((co) => co.side === "hub");
   const sameCity = r.city.id === r.hub.city_id;
@@ -59,11 +61,15 @@ const RoutePage = () => {
   ];
 
   const more: LinkItem[] = [
-    {
-      to: `/flughafen/${r.airport.slug}`,
-      label: `Alles zum ${r.airport.searchName}`,
-      meta: "Alle Strecken, Taxipreise und Nachtverbindungen",
-    },
+    ...(isLivePath(airportPath)
+      ? [
+          {
+            to: airportPath,
+            label: `Alles zum ${r.airport.searchName}`,
+            meta: "Alle Strecken, Taxipreise und Nachtverbindungen",
+          },
+        ]
+      : []),
     ...siblings.map((s) => ({
       to: s.snap.path,
       label: `Taxi vom ${r.airport.searchName} nach ${s.snap.city.name} teilen`,

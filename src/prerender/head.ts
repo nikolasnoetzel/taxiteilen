@@ -27,6 +27,9 @@ export interface HeadInput {
   /** Absolute og:image URL (optional). */
   ogImage?: string;
   ogImageAlt?: string;
+  /** og:image size in px (tech-plan §4.13); both or neither. */
+  ogImageWidth?: number;
+  ogImageHeight?: number;
   /** Extra raw head HTML appended at the end (JSON-LD, alternates, preloads). Trusted, not escaped. */
   extra?: string;
 }
@@ -58,6 +61,12 @@ export function renderHeadTags(h: HeadInput): string {
   );
   if (h.ogImage) {
     tags.push(`<meta property="og:image" content="${escapeHtml(h.ogImage)}" />`);
+    if (h.ogImageWidth && h.ogImageHeight) {
+      tags.push(
+        `<meta property="og:image:width" content="${h.ogImageWidth}" />`,
+        `<meta property="og:image:height" content="${h.ogImageHeight}" />`,
+      );
+    }
     if (h.ogImageAlt) tags.push(`<meta property="og:image:alt" content="${escapeHtml(h.ogImageAlt)}" />`);
   }
   if (h.extra) tags.push(h.extra);

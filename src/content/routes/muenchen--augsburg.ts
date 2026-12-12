@@ -132,13 +132,13 @@ const route: RouteContent = {
     {
       id: "S1",
       title: "MVV-Fahrplanauskunft, Flughafen München → Augsburg Hbf, Nacht 15./16.12.2026",
-      url: "https://efa.mvv-muenchen.de/ng/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de%3A09178%3A3240&type_destination=any&name_destination=de%3A09761%3A100&itdDate=20261215&itdTime=2300&itdTripDateTimeDepArr=dep&calcNumberOfTrips=6&useRealtime=0",
+      url: "https://www.mvv-muenchen.de/fahrt-planen/fahrtinformationen/uebersicht-fahrplanauskunft",
       accessed: "2026-12-12",
     },
     {
       id: "S2",
       title: "MVV-Fahrplanauskunft, Flughafen München → Augsburg Hbf, Nacht 15./16.12.2026, zweite Abfrage",
-      url: "https://efa.mvv-muenchen.de/ng/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de%3A09178%3A3240&type_destination=any&name_destination=de%3A09761%3A100&itdDate=20261216&itdTime=0130&itdTripDateTimeDepArr=dep&calcNumberOfTrips=6&useRealtime=0",
+      url: "https://www.mvv-muenchen.de/fahrt-planen/fahrtinformationen/uebersicht-fahrplanauskunft",
       accessed: "2026-12-12",
     },
     {
@@ -174,7 +174,7 @@ const route: RouteContent = {
     {
       id: "S8",
       title: "MVV-Fahrplanauskunft, Abfahrten Flughafen München, Nacht 15./16.12.2026",
-      url: "https://efa.mvv-muenchen.de/ng/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=de%3A09178%3A3240&mode=direct&itdDate=20261215&itdTime=2300&limit=80&useRealtime=0",
+      url: "https://www.mvv-muenchen.de/fahrt-planen/fahrtinformationen/uebersicht-fahrplanauskunft",
       accessed: "2026-12-12",
     },
   ],

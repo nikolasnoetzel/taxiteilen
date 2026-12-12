@@ -28,6 +28,12 @@ function formatDateValue(value: string): string | null {
  * <input type="date"> covers the whole row invisibly (best pickers on iOS and
  * Android, 16px so iOS doesn't zoom) and a styled label shows the value.
  * md and up: the native controls are visible inline, exactly as before.
+ *
+ * Before hydration (prerendered home page): the Von options come from the
+ * route snapshot seeded in createQueryClient(), and the bar is a real
+ * GET form to /suche, so "Fahrten finden" works without JavaScript too
+ * (with the date, if one is set). After hydration onSubmit builds the full
+ * /suche?route=…&richtung=…&datum=… URL as before.
  */
 export function SearchBar({ className }: { className?: string }) {
   const navigate = useNavigate();
@@ -96,7 +102,14 @@ export function SearchBar({ className }: { className?: string }) {
   const segSelect = cn(nativeControl, "cursor-pointer appearance-none disabled:cursor-default");
 
   return (
-    <div
+    <form
+      role="search"
+      action="/suche"
+      method="get"
+      onSubmit={(e) => {
+        e.preventDefault();
+        search();
+      }}
       className={cn(
         "bg-card rounded-3xl md:rounded-full shadow-lift-lg border border-border/70 p-2 flex flex-col md:flex-row md:items-center gap-1",
         className
@@ -168,6 +181,7 @@ export function SearchBar({ className }: { className?: string }) {
           </span>
           <input
             type="date"
+            name="datum"
             aria-label="Datum"
             className={nativeControl}
             value={date}
@@ -177,9 +191,9 @@ export function SearchBar({ className }: { className?: string }) {
         </span>
       </label>
 
-      <Button size="lg" className="md:rounded-full m-1 md:m-0 shrink-0" onClick={search}>
+      <Button type="submit" size="lg" className="md:rounded-full m-1 md:m-0 shrink-0">
         <Search /> Fahrten finden
       </Button>
-    </div>
+    </form>
   );
 }

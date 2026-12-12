@@ -90,7 +90,7 @@ const route: RouteContent = {
       "Die Zeiten gelten für die Nächte von Dienstag auf Mittwoch (15./16.12.2026) und von Freitag auf Samstag (18./19.12.2026). Der DB-Aushang für 2026 zeigte zwei Minuten frühere Zeiten.",
     ],
     timetableBasis:
-      "Fahrplan ab 13.12.2026 (DELFI-Fahrplandaten über efa.vrr.de für die Nächte 15./16. und 18./19.12.2026)",
+      "Fahrplan ab 13.12.2026 (bundesweite Fahrplandaten für die Nächte 15./16. und 18./19.12.2026)",
     stand: "2026-12-12",
     sourceIds: ["S1", "S2", "S3", "S4"],
     needsRecheck: false,
@@ -99,7 +99,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom Flughafen in die Stadt kostet",
     paragraphs: [
       "Ein Taxi, das du allein am Stand nimmst, rechnet nach der Hamburger Taxenordnung. Seit Februar 2025 gibt es in Hamburg laut Stadt auch Festpreise im Taxi. Die Tarifbeträge stehen in der Taxenordnung, verlinkt bei den Quellen.",
-      "Den Festpreis von TaxiTeilen haben wir nach dieser Taxenordnung für die Fahrt vom Flughafen zum Hauptbahnhof berechnet und abgerundet. Gerechnet ist eine normale Fahrt mit Verkehr; bei leeren Straßen kann der Taxameter nachts etwas darunter bleiben.",
+      "Den Festpreis von TaxiTeilen haben wir nach dieser Taxenordnung für die Fahrt vom Flughafen zum Hauptbahnhof berechnet und abgerundet. Gerechnet ist eine normale Fahrt mit Verkehr; bei leeren Straßen kann der Taxameter nachts etwas darunter bleiben. In der Gegenrichtung, vom Hauptbahnhof zum Flughafen, kann er mehr anzeigen. Der Initiator fragt deshalb bei der Bestellung nach einem Festpreis; liegt die Fahrt trotzdem darüber, trägt er die Differenz.",
     ],
     sourceIds: ["S6", "S7"],
   },
@@ -138,20 +138,20 @@ const route: RouteContent = {
   sources: [
     {
       id: "S1",
-      title: "Fahrplanauskunft (DELFI über efa.vrr.de), Abfahrten S-Bahn Hamburg Airport, Nacht 15./16.12.2026",
-      url: "https://efa.vrr.de/vrr/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=de%3A02000%3A99651&mode=direct&itdDate=20261215&itdTime=2330&limit=30&useRealtime=0",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim hvv), Abfahrten S-Bahn Hamburg Airport, Nacht 15./16.12.2026",
+      url: "https://www.hvv.de/de/fahrplaene/abruf-fahrplaninfos/fahrplanauskunft-webseite",
       accessed: "2026-12-12",
     },
     {
       id: "S2",
-      title: "Fahrplanauskunft, Abfahrten S-Bahn Hamburg Airport, Nacht 18./19.12.2026",
-      url: "https://efa.vrr.de/vrr/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=de%3A02000%3A99651&mode=direct&itdDate=20261218&itdTime=2330&limit=40&useRealtime=0",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim hvv), Abfahrten S-Bahn Hamburg Airport, Nacht 18./19.12.2026",
+      url: "https://www.hvv.de/de/fahrplaene/abruf-fahrplaninfos/fahrplanauskunft-webseite",
       accessed: "2026-12-12",
     },
     {
       id: "S3",
-      title: "Fahrplanauskunft, Hamburg Airport → Hamburg Hbf, 16.12.2026",
-      url: "https://efa.vrr.de/vrr/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de%3A02000%3A99651&type_destination=any&name_destination=de%3A02000%3A10950&itdDate=20261216&itdTime=0010&itdTripDateTimeDepArr=dep&calcNumberOfTrips=6&useRealtime=0",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim hvv), Hamburg Airport → Hamburg Hbf, 16.12.2026",
+      url: "https://www.hvv.de/de/fahrplaene/abruf-fahrplaninfos/fahrplanauskunft-webseite",
       accessed: "2026-12-12",
     },
     {

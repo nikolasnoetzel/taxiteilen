@@ -51,7 +51,7 @@ const route: RouteContent = {
     heading: "Nachts vom Flughafen Düsseldorf nach Essen: S11, S6 und der stille SkyTrain",
     hasHardNightGap: true,
     paragraphs: [
-      "In allen geprüften Nächten fährt die letzte Verbindung um {fact:s11-s6}: mit der S11 vom Terminal und Umstieg in die S6. In der Nacht auf Samstag gibt es zusätzlich Bus 721 und RE1, an Essen Hbf um 2:50 Uhr.",
+      "In allen geprüften Nächten fährt die letzte Verbindung um {fact:s11-s6}: mit der S11 vom Terminal und Umstieg in die S6. In der Nacht auf Samstag fahren zusätzlich Bus 721 und RE1 (an Essen Hbf 2:50 Uhr).",
       "Am Bahnhof Düsseldorf Flughafen fährt die S1 nach Essen die ganze Nacht stündlich: {fact:s1-fernbahnhof}. Erreichen kannst du sie nachts aber nicht, denn der SkyTrain fährt {fact:skytrain}.",
       "Die erste Verbindung am Morgen fährt {fact:erste}. Mit dem Taxi bist du in etwa {duration_min} Minuten in Essen.",
     ],
@@ -60,7 +60,7 @@ const route: RouteContent = {
         id: "s11-s6",
         label: "Letzte Verbindung mit S11 und S6",
         value: "1:24 Uhr (an Essen Hbf 2:12 Uhr)",
-        note: "in den Nächten auf Sa und So zusätzlich Bus 721 und RE1, an 2:50 Uhr",
+        note: "in der Nacht auf Samstag zusätzlich Bus 721 und RE1 (an 2:50 Uhr)",
         stand: "2026-12-12",
         sourceIds: ["S3"],
         needsRecheck: false,
@@ -94,7 +94,7 @@ const route: RouteContent = {
     rows: [
       {
         destination: "Essen Hbf",
-        last: "1:24 Uhr mit S11 und S6 (an 2:12 Uhr); Nächte auf Sa und So auch Bus 721 und RE1 (an 2:50 Uhr)",
+        last: "1:24 Uhr mit S11 und S6 (an 2:12 Uhr); in der Nacht auf Samstag zusätzlich Bus 721 und RE1 (an 2:50 Uhr)",
         first: "4:14 Uhr mit SkyTrain und RE1 (an 4:50 Uhr)",
         gap: "etwa 1:30 bis 4:15 Uhr",
         stand: "2026-12-12",
@@ -185,13 +185,13 @@ const route: RouteContent = {
     {
       id: "S3",
       title: "VRR-Fahrplanauskunft, Flughafen Düsseldorf → Essen Hbf, 19.12.2026 ab 0:30 Uhr",
-      url: "https://efa.vrr.de/vrr/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de:05111:18517&type_destination=any&name_destination=de:05113:9289&itdDate=20261219&itdTime=0030&itdTripDateTimeDepArr=dep",
+      url: "https://www.vrr.de/fahrplan-mobilitaet/fahrplanauskunft/app/",
       accessed: "2026-12-12",
     },
     {
       id: "S4",
       title: "VRR-Fahrplanauskunft, Abfahrten Bahnhof Düsseldorf Flughafen, 16.12.2026 ab 0:30 Uhr",
-      url: "https://efa.vrr.de/vrr/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=de:05111:18488&mode=direct&itdDate=20261216&itdTime=0030&useRealtime=0",
+      url: "https://www.vrr.de/fahrplan-mobilitaet/fahrplanauskunft/app/",
       accessed: "2026-12-12",
     },
     {

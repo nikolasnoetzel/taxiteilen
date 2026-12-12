@@ -148,14 +148,14 @@ const route: RouteContent = {
     },
     {
       id: "S2",
-      title: "EFA-Fahrplanauskunft, Flughafen Bremen → Bremen Hbf, 12.12.2026 ab 0:30 Uhr (Fahrplan 2026)",
-      url: "https://www.efa.de/efa/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de:04011:13863&type_destination=any&name_destination=de:04011:13927&itdDate=20261212&itdTime=0030",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar bei bahn.de), Flughafen Bremen → Bremen Hbf, 12.12.2026 ab 0:30 Uhr (Fahrplan 2026)",
+      url: "https://www.bahn.de/buchung/start",
       accessed: "2026-12-12",
     },
     {
       id: "S3",
-      title: "EFA-Fahrplanauskunft, Abfahrten Flughafen Bremen, 11.12.2026 ab 23 Uhr (Fahrplan 2026)",
-      url: "https://www.efa.de/efa/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=de:04011:13863&mode=direct&itdDate=20261211&itdTime=2300&limit=40&useRealtime=0",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar bei bahn.de), Abfahrten Flughafen Bremen, 11.12.2026 ab 23 Uhr (Fahrplan 2026)",
+      url: "https://www.bahn.de/buchung/start",
       accessed: "2026-12-12",
     },
   ],

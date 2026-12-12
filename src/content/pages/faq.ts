@@ -42,11 +42,11 @@ const faq: FaqPageContent = {
         },
         {
           q: "Woher kommt der Festpreis einer Strecke?",
-          a: "Wo die Stadt einen amtlichen Festpreis festlegt, übernehmen wir ihn. Sonst nehmen wir einen Richtwert des Flughafens oder der Stadt oder rechnen die Strecke nach dem amtlichen Taxitarif und runden ab. Die Grundlage steht mit Quelle auf der Seite jeder Strecke. Der Festpreis gilt zu jeder Uhrzeit, also auch nachts.",
+          a: "Wo die Stadt einen amtlichen Festpreis festlegt, übernehmen wir ihn. Sonst nehmen wir einen Richtwert des Flughafens oder der Stadt oder den veröffentlichten Festpreis einer örtlichen Taxizentrale, oder wir rechnen die Strecke nach dem amtlichen Taxitarif und runden ab. Einige Preise, etwa nach Kiel, hat TaxiTeilen selbst festgelegt. Wo es eine amtliche oder veröffentlichte Grundlage gibt, steht sie mit Quelle auf der Seite der Strecke. Der Festpreis gilt zu jeder Uhrzeit, also auch nachts.",
         },
         {
           q: "Was ist, wenn das Taxi am Ende mehr oder weniger kostet?",
-          a: "Den Fahrer zahlt der Initiator. Die Anteile der Mitfahrer richten sich immer nach dem Festpreis und ändern sich nicht. Damit es passt, nennt der Initiator dem Fahrer den Festpreis vor dem Einsteigen.",
+          a: "Den Fahrer zahlt der Initiator. Die Anteile der Mitfahrer richten sich immer nach dem Festpreis und ändern sich nicht. Wo ein Festpreis vereinbart werden kann, vereinbart der Initiator ihn bei der Bestellung. Sonst läuft der Taxameter; zeigt er mehr als den Festpreis, trägt der Initiator die Differenz.",
         },
         {
           q: "Wie viele Plätze hat eine Fahrt?",

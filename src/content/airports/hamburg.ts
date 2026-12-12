@@ -172,7 +172,7 @@ const hamburg: AirportContent = {
       "Am 24. und 31. Dezember fahren die Kielius-Busse um 21:15 und 23:45 Uhr nicht.",
     ],
     timetableBasis:
-      "Fahrplan ab 13.12.2026 (DELFI-Fahrplandaten über efa.vrr.de für die Nächte 15./16. und 18./19.12.2026); Kielius-Winterfahrplan November bis Februar",
+      "Fahrplan ab 13.12.2026 (bundesweite Fahrplandaten für die Nächte 15./16. und 18./19.12.2026); Kielius-Winterfahrplan November bis Februar",
     stand: "2026-12-12",
     sourceIds: ["S1", "S2", "S3", "S4", "S9", "S10", "S11", "S12"],
     needsRecheck: false,
@@ -254,20 +254,20 @@ const hamburg: AirportContent = {
   sources: [
     {
       id: "S1",
-      title: "Fahrplanauskunft (DELFI über efa.vrr.de), Abfahrten S-Bahn Hamburg Airport, Nacht 15./16.12.2026",
-      url: "https://efa.vrr.de/vrr/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=de%3A02000%3A99651&mode=direct&itdDate=20261215&itdTime=2330&limit=30&useRealtime=0",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim hvv), Abfahrten S-Bahn Hamburg Airport, Nacht 15./16.12.2026",
+      url: "https://www.hvv.de/de/fahrplaene/abruf-fahrplaninfos/fahrplanauskunft-webseite",
       accessed: "2026-12-12",
     },
     {
       id: "S2",
-      title: "Fahrplanauskunft, Abfahrten S-Bahn Hamburg Airport, Nacht 18./19.12.2026",
-      url: "https://efa.vrr.de/vrr/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=de%3A02000%3A99651&mode=direct&itdDate=20261218&itdTime=2330&limit=40&useRealtime=0",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim hvv), Abfahrten S-Bahn Hamburg Airport, Nacht 18./19.12.2026",
+      url: "https://www.hvv.de/de/fahrplaene/abruf-fahrplaninfos/fahrplanauskunft-webseite",
       accessed: "2026-12-12",
     },
     {
       id: "S3",
-      title: "Fahrplanauskunft, Hamburg Airport → Hamburg Hbf, 16.12.2026",
-      url: "https://efa.vrr.de/vrr/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de%3A02000%3A99651&type_destination=any&name_destination=de%3A02000%3A10950&itdDate=20261216&itdTime=0010&itdTripDateTimeDepArr=dep&calcNumberOfTrips=6&useRealtime=0",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim hvv), Hamburg Airport → Hamburg Hbf, 16.12.2026",
+      url: "https://www.hvv.de/de/fahrplaene/abruf-fahrplaninfos/fahrplanauskunft-webseite",
       accessed: "2026-12-12",
     },
     {
@@ -302,20 +302,20 @@ const hamburg: AirportContent = {
     },
     {
       id: "S10",
-      title: "Fahrplanauskunft, Abfahrten Bushaltestelle Hamburg Airport, 15.12.2026 (Kielius 23:45 Uhr)",
-      url: "https://efa.vrr.de/vrr/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=de%3A02000%3A92053&mode=direct&itdDate=20261215&itdTime=2330&limit=40&useRealtime=0",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim hvv), Abfahrten Bushaltestelle Hamburg Airport, 15.12.2026 (Kielius 23:45 Uhr)",
+      url: "https://www.hvv.de/de/fahrplaene/abruf-fahrplaninfos/fahrplanauskunft-webseite",
       accessed: "2026-12-12",
     },
     {
       id: "S11",
-      title: "Fahrplanauskunft, Hamburg Airport → Kiel Hbf, Nacht 15./16.12.2026",
-      url: "https://efa.vrr.de/vrr/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de%3A02000%3A99651&type_destination=any&name_destination=de%3A01002%3A49079&itdDate=20261215&itdTime=2330&itdTripDateTimeDepArr=dep&calcNumberOfTrips=6&useRealtime=0",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim hvv), Hamburg Airport → Kiel Hbf, Nacht 15./16.12.2026",
+      url: "https://www.hvv.de/de/fahrplaene/abruf-fahrplaninfos/fahrplanauskunft-webseite",
       accessed: "2026-12-12",
     },
     {
       id: "S12",
-      title: "Fahrplanauskunft, Hamburg Airport → Kiel Hbf, erste Verbindungen 16.12.2026",
-      url: "https://efa.vrr.de/vrr/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de%3A02000%3A99651&type_destination=any&name_destination=de%3A01002%3A49079&itdDate=20261216&itdTime=0300&itdTripDateTimeDepArr=dep&calcNumberOfTrips=6&useRealtime=0",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim hvv), Hamburg Airport → Kiel Hbf, erste Verbindungen 16.12.2026",
+      url: "https://www.hvv.de/de/fahrplaene/abruf-fahrplaninfos/fahrplanauskunft-webseite",
       accessed: "2026-12-12",
     },
     {

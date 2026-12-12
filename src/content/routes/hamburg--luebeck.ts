@@ -85,7 +85,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi nach Lübeck kostet",
     paragraphs: [
       "Für Ziele außerhalb Hamburgs wie Lübeck kannst du laut Hamburg Airport mit dem Taxi einen Festpreis vereinbaren; über die Taxenvermittler fragst du ihn vorab an.",
-      "Den Festpreis von TaxiTeilen haben wir nach der Hamburger Taxenordnung für die Fahrt vom Flughafen zum Lübecker Hauptbahnhof berechnet und abgerundet. Er gilt in beide Richtungen. Für die Fahrt von Lübeck zum Flughafen bestellt der Initiator bei einer der Lübecker Zentralen, die bei den Taxizentralen zuerst stehen.",
+      "Den Festpreis von TaxiTeilen haben wir nach der Hamburger Taxenordnung für die Fahrt vom Flughafen zum Lübecker Hauptbahnhof berechnet und abgerundet. Er gilt in beide Richtungen. In der Gegenrichtung kann der Taxameter mehr anzeigen; der Initiator vereinbart den Preis deshalb bei der Bestellung und trägt eine Differenz selbst. Für die Fahrt von Lübeck zum Flughafen bestellt der Initiator bei einer der Lübecker Zentralen, die bei den Taxizentralen zuerst stehen.",
     ],
     sourceIds: ["S3", "S4"],
   },
@@ -149,14 +149,14 @@ const route: RouteContent = {
     },
     {
       id: "S5",
-      title: "Fahrplanauskunft (DELFI über efa.vrr.de), Abfahrten S-Bahn Hamburg Airport, Nacht 15./16.12.2026",
-      url: "https://efa.vrr.de/vrr/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=de%3A02000%3A99651&mode=direct&itdDate=20261215&itdTime=2330&limit=30&useRealtime=0",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim hvv), Abfahrten S-Bahn Hamburg Airport, Nacht 15./16.12.2026",
+      url: "https://www.hvv.de/de/fahrplaene/abruf-fahrplaninfos/fahrplanauskunft-webseite",
       accessed: "2026-12-12",
     },
     {
       id: "S6",
-      title: "Fahrplanauskunft, Abfahrten S-Bahn Hamburg Airport, Nacht 18./19.12.2026",
-      url: "https://efa.vrr.de/vrr/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=de%3A02000%3A99651&mode=direct&itdDate=20261218&itdTime=2330&limit=40&useRealtime=0",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim hvv), Abfahrten S-Bahn Hamburg Airport, Nacht 18./19.12.2026",
+      url: "https://www.hvv.de/de/fahrplaene/abruf-fahrplaninfos/fahrplanauskunft-webseite",
       accessed: "2026-12-12",
     },
   ],

@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
-import { getCatalogEntry, NIGHT_GUIDE_PATH } from "@/content/catalog";
-import { SNAP_AIRPORTS, SNAP_ROUTES, SNAPSHOT_DATE } from "@/content/snapshot";
+import { getCatalogEntry, isLivePath, NIGHT_GUIDE_PATH } from "@/content/catalog";
+import { SNAP_AIRPORTS, SNAP_ROUTES, SNAPSHOT_DATE, type SnapRoute } from "@/content/snapshot";
 import { FEE_PERCENT, formatEur, seatPrice } from "@/content/prices";
 import { fill, formatDate, RECHECK_TEXT } from "@/content/template";
 import { LinkList } from "@/components/seo/LinkList";
@@ -9,7 +9,11 @@ import { PageHeader, PageStand, Paragraphs, Section, SeoPage } from "./parts";
 
 const t = (s: string) => fill(s, { where: "/flughafen" });
 
-/** /flughafen: every airport with its routes, the whole-taxi price and the per-person price for four seats. */
+/**
+ * /flughafen: every airport with its routes, the whole-taxi price and the
+ * per-person price for four seats. Airports and routes that fail the publish
+ * gate are listed as plain text, without a link (content-strategy §5).
+ */
 const AirportsIndex = () => {
   const entry = getCatalogEntry("/flughafen")!;
   const num = "text-right";
@@ -65,9 +69,13 @@ const AirportsIndex = () => {
           >
             <div className="flex items-start justify-between gap-3 px-4 pb-3 pt-4 sm:px-5 sm:pt-5">
               <h2 id={`${a.airport.slug}-titel`} className="min-w-0 text-xl font-bold leading-snug tracking-tight">
-                <Link to={a.path} className="underline-offset-4 hover:underline">
-                  {a.airport.searchName}
-                </Link>
+                {isLivePath(a.path) ? (
+                  <Link to={a.path} className="underline-offset-4 hover:underline">
+                    {a.airport.searchName}
+                  </Link>
+                ) : (
+                  a.airport.searchName
+                )}
               </h2>
               <span className="mt-0.5 shrink-0 rounded-full bg-accent px-2.5 py-1 text-xs font-bold tracking-wider text-accent-foreground">
                 {a.code}
@@ -94,17 +102,21 @@ const AirportsIndex = () => {
                 {a.routes.map((r) => (
                   <tr key={r.key} className="border-b border-border/60 align-top last:border-b-0">
                     <th scope="row" className="px-4 py-2 font-normal sm:px-5">
-                      <Link to={r.path} className="group inline-flex min-h-[44px] flex-col justify-center">
-                        <span className="font-semibold underline decoration-foreground/25 underline-offset-4 group-hover:decoration-foreground">
-                          <span className="sr-only">Taxi vom {a.airport.searchName} nach </span>
-                          {r.city.name}
-                          <span className="sr-only"> teilen</span>
+                      {isLivePath(r.path) ? (
+                        <Link to={r.path} className="group inline-flex min-h-[44px] flex-col justify-center">
+                          <span className="font-semibold underline decoration-foreground/25 underline-offset-4 group-hover:decoration-foreground">
+                            <span className="sr-only">Taxi vom {a.airport.searchName} nach </span>
+                            {r.city.name}
+                            <span className="sr-only"> teilen</span>
+                          </span>
+                          <RouteMeta route={r} />
+                        </Link>
+                      ) : (
+                        <span className="inline-flex min-h-[44px] flex-col justify-center">
+                          <span className="font-semibold">{r.city.name}</span>
+                          <RouteMeta route={r} />
                         </span>
-                        <span className="text-[13px] text-muted-foreground">
-                          {r.distanceKm == null ? RECHECK_TEXT : `${r.distanceKm} km`} ·{" "}
-                          <span className="whitespace-nowrap">etwa {r.durationMin} Min.</span>
-                        </span>
-                      </Link>
+                      )}
                     </th>
                     <td className={`px-2 py-2 ${num}`}>
                       <span className="flex min-h-[44px] items-center justify-end">{formatEur(r.fixedPriceCents)}</span>
@@ -118,16 +130,18 @@ const AirportsIndex = () => {
                 ))}
               </tbody>
             </table>
-            <Link
-              to={a.path}
-              className="group mt-auto flex min-h-[52px] items-center justify-between gap-3 border-t border-border/70 px-4 text-sm font-semibold transition-colors hover:bg-secondary/40 sm:px-5"
-            >
-              <span>
-                Alles zum {a.airport.searchName}
-                <span className="sr-only">: Taxipreise, Nachtverbindungen und Taxizentralen</span>
-              </span>
-              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
-            </Link>
+            {isLivePath(a.path) && (
+              <Link
+                to={a.path}
+                className="group mt-auto flex min-h-[52px] items-center justify-between gap-3 border-t border-border/70 px-4 text-sm font-semibold transition-colors hover:bg-secondary/40 sm:px-5"
+              >
+                <span>
+                  Alles zum {a.airport.searchName}
+                  <span className="sr-only">: Taxipreise, Nachtverbindungen und Taxizentralen</span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
+              </Link>
+            )}
           </section>
         ))}
       </div>
@@ -150,5 +164,14 @@ const AirportsIndex = () => {
     </SeoPage>
   );
 };
+
+function RouteMeta({ route: r }: { route: SnapRoute }) {
+  return (
+    <span className="text-[13px] text-muted-foreground">
+      {r.distanceKm == null ? RECHECK_TEXT : `${r.distanceKm} km`} ·{" "}
+      <span className="whitespace-nowrap">etwa {r.durationMin} Min.</span>
+    </span>
+  );
+}
 
 export default AirportsIndex;

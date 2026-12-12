@@ -2,6 +2,16 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { Badge } from "@/components/ui/badge";
 
+/**
+ * Placeholders mark data the owner still has to fill in (go-live Phase 6).
+ * While any is left, src/content/catalog.ts keeps /impressum noindex and out
+ * of sitemap.xml and llms.txt, and scripts/check-content.mjs fails if an
+ * indexable page shows one.
+ */
+const Placeholder = ({ children }: { children: React.ReactNode }) => (
+  <span className="rounded bg-primary/30 px-1 py-0.5 font-semibold">{children}</span>
+);
+
 const Impressum = () => {
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -13,16 +23,17 @@ const Impressum = () => {
               Impressum
             </h1>
             <Badge variant="outline" className="text-muted-foreground">
-              Angaben gemäß § 5 TMG
+              Angaben gemäß § 5 DDG
             </Badge>
           </header>
 
           <section className="space-y-2">
             <h2 className="font-display text-xl font-semibold text-foreground">
-              Angaben gemäß § 5 TMG
+              Angaben gemäß § 5 DDG
             </h2>
             <p className="leading-relaxed text-muted-foreground">
               Snohomish Capital UG (haftungsbeschränkt)<br />
+              <Placeholder>[STRASSE]</Placeholder>, <Placeholder>[PLZ]</Placeholder> <Placeholder>[STADT]</Placeholder><br />
               Geschäftsführer: Nikolas Noetzel
             </p>
           </section>
@@ -41,14 +52,14 @@ const Impressum = () => {
               Kontakt
             </h2>
             <p className="leading-relaxed text-muted-foreground">
-              Telefon: <span className="rounded bg-primary/30 px-1 py-0.5 font-semibold">089 123456789</span><br />
-              E-Mail: <span className="rounded bg-primary/30 px-1 py-0.5 font-semibold">info@taxi-teilen.de</span>
+              Telefon: <Placeholder>[TELEFON]</Placeholder><br />
+              E-Mail: <Placeholder>info@taxi-teilen.de</Placeholder>
             </p>
           </section>
 
           <section className="space-y-2">
             <h2 className="font-display text-xl font-semibold text-foreground">
-              Verantwortlich für den Inhalt nach § 55 Abs. 2 RStV
+              Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV
             </h2>
             <p className="leading-relaxed text-muted-foreground">
               Nikolas Noetzel<br />
@@ -61,16 +72,7 @@ const Impressum = () => {
               Streitschlichtung
             </h2>
             <p className="leading-relaxed text-muted-foreground">
-              Die Europäische Kommission stellt eine Plattform zur Online-Streitbeilegung (OS) bereit:{" "}
-              <a
-                href="https://ec.europa.eu/consumers/odr/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="py-2.5 text-primary underline [overflow-wrap:anywhere] [hyphens:none] hover:text-primary/80"
-              >
-                https://ec.europa.eu/consumers/odr/
-              </a>
-              . Unsere E-Mail-Adresse finden Sie oben im Impressum. Wir sind nicht bereit oder verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.
+              Wir sind nicht bereit oder verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.
             </p>
           </section>
 
@@ -79,7 +81,7 @@ const Impressum = () => {
               Haftung für Inhalte
             </h2>
             <p className="leading-relaxed text-muted-foreground">
-              Die Inhalte unserer Seiten wurden mit größter Sorgfalt erstellt. Für die Richtigkeit, Vollständigkeit und Aktualität der Inhalte können wir jedoch keine Gewähr übernehmen. Als Diensteanbieter sind wir gemäß § 7 Abs.1 TMG für eigene Inhalte auf diesen Seiten nach den allgemeinen Gesetzen verantwortlich. Nach §§ 8 bis 10 TMG sind wir als Diensteanbieter jedoch nicht verpflichtet, übermittelte oder gespeicherte fremde Informationen zu überwachen oder nach Umständen zu forschen, die auf eine rechtswidrige Tätigkeit hinweisen. Verpflichtungen zur Entfernung oder Sperrung der Nutzung von Informationen nach den allgemeinen Gesetzen bleiben hiervon unberührt. Eine diesbezügliche Haftung ist jedoch erst ab dem Zeitpunkt der Kenntnis einer konkreten Rechtsverletzung möglich. Bei Bekanntwerden von entsprechenden Rechtsverletzungen werden wir diese Inhalte umgehend entfernen.
+              Die Inhalte unserer Seiten wurden mit größter Sorgfalt erstellt. Für die Richtigkeit, Vollständigkeit und Aktualität der Inhalte können wir jedoch keine Gewähr übernehmen. Als Diensteanbieter sind wir gemäß § 7 Abs. 1 DDG für eigene Inhalte auf diesen Seiten nach den allgemeinen Gesetzen verantwortlich. Nach §§ 8 bis 10 DDG sind wir als Diensteanbieter jedoch nicht verpflichtet, übermittelte oder gespeicherte fremde Informationen zu überwachen oder nach Umständen zu forschen, die auf eine rechtswidrige Tätigkeit hinweisen. Verpflichtungen zur Entfernung oder Sperrung der Nutzung von Informationen nach den allgemeinen Gesetzen bleiben hiervon unberührt. Eine diesbezügliche Haftung ist jedoch erst ab dem Zeitpunkt der Kenntnis einer konkreten Rechtsverletzung möglich. Bei Bekanntwerden von entsprechenden Rechtsverletzungen werden wir diese Inhalte umgehend entfernen.
             </p>
           </section>
 

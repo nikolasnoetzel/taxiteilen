@@ -260,7 +260,7 @@ const dortmund: AirportContent = {
     {
       id: "S6",
       title: "VRR-Fahrplanauskunft, Flughafen Dortmund → Dortmund Hbf, 15.12.2026 ab 23:30 Uhr",
-      url: "https://efa.vrr.de/vrr/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de:05913:108&type_destination=any&name_destination=de:05913:131&itdDate=20261215&itdTime=2330&itdTripDateTimeDepArr=dep",
+      url: "https://www.vrr.de/fahrplan-mobilitaet/fahrplanauskunft/app/",
       accessed: "2026-12-12",
     },
     {

@@ -191,7 +191,7 @@ const route: RouteContent = {
     {
       id: "S3",
       title: "VRR-Fahrplanauskunft, Flughafen Düsseldorf → Duisburg Hbf, 16.12.2026 ab 0:30 Uhr",
-      url: "https://efa.vrr.de/vrr/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de:05111:18517&type_destination=any&name_destination=de:05112:16032&itdDate=20261216&itdTime=0030&itdTripDateTimeDepArr=dep",
+      url: "https://www.vrr.de/fahrplan-mobilitaet/fahrplanauskunft/app/",
       accessed: "2026-12-12",
     },
     {

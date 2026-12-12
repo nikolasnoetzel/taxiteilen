@@ -183,8 +183,8 @@ const route: RouteContent = {
     },
     {
       id: "S4",
-      title: "Fahrplanauskunft (bundesweite Daten), Flughafen Frankfurt → Darmstadt Hbf, 16.12.2026 ab 2:00 Uhr",
-      url: "https://efa.vrr.de/vrr/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de:06412:2930&type_destination=any&name_destination=de:06411:4734&itdDate=20261216&itdTime=0200&itdTripDateTimeDepArr=dep",
+      title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim RMV), Flughafen Frankfurt → Darmstadt Hbf, 16.12.2026 ab 2:00 Uhr",
+      url: "https://www.rmv.de/c/de/fahrplan",
       accessed: "2026-12-12",
     },
     {

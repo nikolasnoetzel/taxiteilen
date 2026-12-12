@@ -3,6 +3,7 @@ import { ArrowRight, ChevronRight, Search } from "lucide-react";
 import { SNAP_AIRPORTS, type SnapRoute } from "@/content/snapshot";
 import { formatEur, seatPrice } from "@/content/prices";
 import { fill } from "@/content/template";
+import { isLivePath } from "@/content/catalog";
 
 const g = (s: string) => fill(s, { where: "home route directory" });
 
@@ -11,7 +12,9 @@ const g = (s: string) => fill(s, { where: "home route directory" });
  * prices from the snapshot and src/lib/pricing.ts. Each route row links to
  * its route page; the round search button next to it opens the search with
  * the route preselected (vom Flughafen), like the old "Beliebte Strecken"
- * cards did.
+ * cards did. Airports and routes that fail the publish gate are shown as
+ * plain text (no link to a noindex page, content-strategy §5); their search
+ * button stays.
  */
 export function RouteDirectory() {
   return (
@@ -33,21 +36,19 @@ export function RouteDirectory() {
               key={a.code}
               className="mb-4 break-inside-avoid overflow-hidden rounded-2xl border border-border/70 bg-card shadow-lift md:mb-5"
             >
-              <Link
-                to={a.path}
-                className="flex min-h-[56px] items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-secondary/60 sm:px-5"
-              >
-                <span className="min-w-0">
-                  <span className="font-display text-[17px] font-bold">{a.airport.searchName}</span>
-                  {!a.airport.searchName.includes(a.code) && (
-                    <>
-                      {" "}
-                      <span className="text-xs font-bold tracking-wider text-muted-foreground">{a.code}</span>
-                    </>
-                  )}
-                </span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-              </Link>
+              {isLivePath(a.path) ? (
+                <Link
+                  to={a.path}
+                  className="flex min-h-[56px] items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-secondary/60 sm:px-5"
+                >
+                  <AirportName name={a.airport.searchName} code={a.code} />
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                </Link>
+              ) : (
+                <div className="flex min-h-[56px] items-center px-4 py-3 sm:px-5">
+                  <AirportName name={a.airport.searchName} code={a.code} />
+                </div>
+              )}
               <ul className="border-t border-border/70">
                 {a.routes.map((r) => (
                   <RouteRow key={r.key} route={r} />
@@ -62,11 +63,25 @@ export function RouteDirectory() {
             to="/flughafen"
             className="inline-flex min-h-[44px] items-center gap-1.5 font-semibold underline-offset-4 hover:underline"
           >
-            Alle Flughäfen mit Preisen für zwei, drei und vier Plätze <ArrowRight className="h-4 w-4" aria-hidden />
+            Alle Flughäfen und Strecken mit Preisen <ArrowRight className="h-4 w-4" aria-hidden />
           </Link>
         </p>
       </div>
     </section>
+  );
+}
+
+function AirportName({ name, code }: { name: string; code: string }) {
+  return (
+    <span className="min-w-0">
+      <span className="font-display text-[17px] font-bold">{name}</span>
+      {!name.includes(code) && (
+        <>
+          {" "}
+          <span className="text-xs font-bold tracking-wider text-muted-foreground">{code}</span>
+        </>
+      )}
+    </span>
   );
 }
 
@@ -79,24 +94,31 @@ function RouteRow({ route: r }: { route: SnapRoute }) {
   ]
     .filter(Boolean)
     .join(" · ");
+  const rowClass = "flex min-h-[60px] min-w-0 flex-1 items-center justify-between gap-3 py-2.5 pl-4 sm:pl-5";
+  const body = (
+    <>
+      <span className="min-w-0">
+        <span className="block font-semibold leading-snug">
+          <span className="sr-only">{r.hub.name} ↔ </span>
+          {r.city.name}
+        </span>
+        <span className="block text-[13px] text-muted-foreground">{facts}</span>
+      </span>
+      <span className="shrink-0 text-right">
+        <span className="block font-display font-bold">{formatEur(p4.riderCents, "always")}</span>
+        <span className="block text-[11px] text-muted-foreground">p. P. zu viert</span>
+      </span>
+    </>
+  );
   return (
     <li className="flex items-center gap-1 border-b border-border/60 pr-2 last:border-b-0">
-      <Link
-        to={r.path}
-        className="flex min-h-[60px] min-w-0 flex-1 items-center justify-between gap-3 py-2.5 pl-4 transition-colors hover:text-foreground/80 sm:pl-5"
-      >
-        <span className="min-w-0">
-          <span className="block font-semibold leading-snug">
-            <span className="sr-only">{r.hub.name} ↔ </span>
-            {r.city.name}
-          </span>
-          <span className="block text-[13px] text-muted-foreground">{facts}</span>
-        </span>
-        <span className="shrink-0 text-right">
-          <span className="block font-display font-bold">{formatEur(p4.riderCents, "always")}</span>
-          <span className="block text-[11px] text-muted-foreground">p. P. zu viert</span>
-        </span>
-      </Link>
+      {isLivePath(r.path) ? (
+        <Link to={r.path} className={`${rowClass} transition-colors hover:text-foreground/80`}>
+          {body}
+        </Link>
+      ) : (
+        <div className={rowClass}>{body}</div>
+      )}
       <Link
         to={`/suche?route=${r.id}&richtung=from_hub`}
         aria-label={`Fahrten von ${r.hub.name} nach ${r.city.name} suchen`}
