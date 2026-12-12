@@ -118,3 +118,26 @@ export async function syncConnectStatus(
   }
   return { account, ready };
 }
+
+/**
+ * Create the user's Stripe customer (one per user, reused for every Checkout
+ * and the Customer Portal) and store its id in profiles. Callers use it when
+ * profiles.stripe_customer_id is empty or Stripe no longer knows the stored id
+ * (isMissingCustomerError).
+ */
+export async function createStripeCustomer(
+  // deno-lint-ignore no-explicit-any
+  admin: any,
+  stripe: Stripe,
+  userId: string,
+  email: string | undefined,
+  name: string | null | undefined,
+): Promise<string> {
+  const customer = await stripe.customers.create({
+    email,
+    name: name ?? undefined,
+    metadata: { user_id: userId },
+  });
+  await admin.from("profiles").update({ stripe_customer_id: customer.id }).eq("user_id", userId);
+  return customer.id;
+}

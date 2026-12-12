@@ -5,6 +5,7 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { formatEuro } from "./pricing.ts";
 import { siteUrl } from "./config.ts";
 import { PAYOUT_DELAY_HOURS, STRIKES_UNTIL_BLOCKED } from "./policy.ts";
+import { EMAIL_CHANGE_CODE_TTL_MINUTES, isOptionalMail, maskEmail, shouldSendMail } from "./account.ts";
 import {
   type Block,
   both,
@@ -68,7 +69,18 @@ const WHY = {
   reporter: "Du bekommst diese E-Mail, weil du zu dieser Fahrt ein Problem gemeldet hast.",
   signup: "Du bekommst diese E-Mail, weil diese Adresse bei TaxiTeilen für eine Registrierung angegeben wurde.",
   reset: "Du bekommst diese E-Mail, weil für diese Adresse bei TaxiTeilen ein neues Passwort angefordert wurde.",
+  emailChange: "Du bekommst diese E-Mail, weil diese Adresse bei TaxiTeilen als neue E-Mail-Adresse für ein Konto angegeben wurde.",
+  account: "Du bekommst diese E-Mail, weil du ein Konto bei TaxiTeilen hast.",
 } as const;
+
+/** Under optional mails (OPTIONAL_MAIL_LABELS): where to switch them off. */
+function optOutLine(): Block {
+  const url = `${siteUrl()}/konto`;
+  return linkLine(both(
+    t`Erinnerungen und Hinweise wie diese kannst du unter ${inlineLink("Mein Konto", url)} abschalten.`,
+    t`Erinnerungen und Hinweise wie diese kannst du unter Mein Konto abschalten:\n${url}`,
+  ));
+}
 
 export interface RideEmailContext {
   routeName: string;      // "Kiel → Hamburg Airport"
@@ -209,6 +221,7 @@ export const templates = {
         trip(ctx),
         note(t`Kostenlos stornieren kannst du nur noch bis 24\u00A0Stunden vor Abfahrt.`),
         button("Zur Fahrt", ctx.rideUrl),
+        optOutLine(),
       ],
       reason: WHY.member,
     });
@@ -343,6 +356,7 @@ export const templates = {
         trip(ctx),
         para(t`Du kannst die Fahrt kostenlos absagen oder sie offen lassen — vielleicht springt noch jemand kurzfristig auf. Ohne Mitfahrer entstehen dir keinerlei Kosten oder Pflichten.`),
         button("Fahrt verwalten", ctx.rideUrl),
+        optOutLine(),
       ],
       reason: WHY.initiator,
     });
@@ -708,6 +722,7 @@ export const templates = {
         trip(ctx, [{ label: "Flug", value: flightNumber }]),
         para(t`Eure Fahrt ist für ${strong(ctx.departureLabel)} geplant. Bitte stimmt euch im Gruppenchat ab, wie ihr weiter vorgeht.`),
         button("Zum Gruppenchat", ctx.rideUrl),
+        optOutLine(),
       ],
       reason: WHY.member,
     });
@@ -730,18 +745,97 @@ export const templates = {
         ]),
         para(t`Eure Fahrt ist für ${strong(ctx.departureLabel)} geplant. Stimmt euch im Gruppenchat ab, ob ihr wartet.`),
         button("Zum Gruppenchat", ctx.rideUrl),
+        optOutLine(),
       ],
       reason: WHY.member,
     });
   },
+
+  // ----- Mein Konto (account-email, account-password, account-delete) -----
+
+  // Code for a new e-mail address, sent to the NEW address only.
+  email_change_code(rawCode: string): Rendered {
+    const code = /^\d{8}$/.test(rawCode) ? rawCode : "";
+    const minutes = EMAIL_CHANGE_CODE_TTL_MINUTES;
+    return renderMail({
+      subject: `${code} ist dein Code für die neue E-Mail-Adresse`,
+      preheader: `Gib den Code in der TaxiTeilen-App ein, um diese Adresse zu bestätigen.`,
+      headline: "Neue E-Mail-Adresse bestätigen",
+      blocks: [
+        para(t`Du möchtest diese Adresse ab jetzt für dein TaxiTeilen-Konto verwenden.`),
+        codeBox(code),
+        para(t`Gib den Code in der TaxiTeilen-App unter „Mein Konto“ ein. Erst dann gilt die neue Adresse, auch für die Anmeldung.`),
+        fine(t`Der Code ist ${minutes}\u00A0Minuten gültig. Teile ihn mit niemandem. Wenn du das nicht warst, ignoriere diese E-Mail einfach. Ohne den Code ändert sich nichts.`),
+      ],
+      reason: WHY.emailChange,
+    });
+  },
+
+  // Notice to the OLD address after the change.
+  email_changed(newEmail: string): Rendered {
+    const masked = maskEmail(newEmail);
+    return renderMail({
+      subject: "Deine E-Mail-Adresse bei TaxiTeilen wurde geändert",
+      preheader: `Neue Adresse: ${masked}`,
+      kicker: { label: "Sicherheit", tone: "neutral" },
+      headline: "E-Mail-Adresse geändert",
+      blocks: [
+        para(t`Die E-Mail-Adresse deines TaxiTeilen-Kontos wurde gerade geändert auf ${strong(masked)}. Ab jetzt meldest du dich mit der neuen Adresse an, und dorthin schicken wir auch alle E-Mails zu deinen Fahrten.`),
+        note(t`Warst du das nicht? Dann antworte bitte sofort auf diese E-Mail, damit wir dein Konto sperren können.`, { tone: "warning" }),
+      ],
+      reason: WHY.account,
+    });
+  },
+
+  password_changed(): Rendered {
+    return renderMail({
+      subject: "Dein Passwort bei TaxiTeilen wurde geändert",
+      preheader: "Falls du das nicht warst, melde dich bitte sofort bei uns.",
+      kicker: { label: "Sicherheit", tone: "neutral" },
+      headline: "Passwort geändert",
+      blocks: [
+        para(t`Das Passwort deines TaxiTeilen-Kontos wurde gerade geändert.`),
+        note(t`Warst du das nicht? Dann setz dein Passwort über „Passwort vergessen“ sofort neu und antworte auf diese E-Mail.`, { tone: "warning" }),
+        button("Zur Anmeldung", `${siteUrl()}/auth`),
+      ],
+      reason: WHY.account,
+    });
+  },
+
+  // Sent to the old address BEFORE it is removed from the account.
+  account_deleted(): Rendered {
+    return renderMail({
+      subject: "Dein TaxiTeilen-Konto wurde gelöscht",
+      preheader: "Name, E-Mail-Adresse und Handynummer sind entfernt.",
+      kicker: { label: "Konto gelöscht", tone: "neutral" },
+      headline: "Dein Konto wurde gelöscht",
+      blocks: [
+        para(t`Wie gewünscht haben wir dein TaxiTeilen-Konto gelöscht. Dein Name, deine E-Mail-Adresse und deine Handynummer sind entfernt, deine Chat-Nachrichten gelöscht und gespeicherte Karten bei Stripe entfernt. Anmelden kannst du dich mit diesem Konto nicht mehr.`),
+        para(t`Buchungen und Zahlungen müssen wir aus gesetzlichen Gründen noch einige Jahre aufbewahren. Diese Daten sind dann nicht mehr mit deinem Namen oder deiner E-Mail-Adresse verbunden.`),
+        fine(t`Du kannst dich jederzeit mit derselben E-Mail-Adresse neu registrieren. Warst du das nicht? Dann antworte bitte auf diese E-Mail.`),
+      ],
+      reason: WHY.account,
+    });
+  },
 };
 
+/**
+ * Queue a ride mail. Optional mails (reminders and hints, OPTIONAL_MAIL_LABELS
+ * in account.ts) go out only while the recipient's profiles.reminder_emails is
+ * true; pass `userId` so the setting is looked up by user, not by address. Any
+ * other label is transactional and always queued. Returns true when queued.
+ */
 export async function enqueueEmail(
   admin: SupabaseClient,
   to: string,
   rendered: Rendered,
-  label: string
-): Promise<void> {
+  label: string,
+  opts: { userId?: string } = {},
+): Promise<boolean> {
+  if (isOptionalMail(label) && !(await wantsOptionalMail(admin, to, label, opts.userId))) {
+    console.log("optional mail skipped (switched off in Mein Konto)", { label });
+    return false;
+  }
   const messageId = crypto.randomUUID();
   const { error } = await admin.rpc("enqueue_email", {
     queue_name: "transactional_emails",
@@ -757,7 +851,27 @@ export async function enqueueEmail(
       queued_at: new Date().toISOString(),
     },
   });
-  if (error) console.error("Failed to enqueue email", { label, to, error });
+  if (error) {
+    console.error("Failed to enqueue email", { label, to, error });
+    return false;
+  }
+  return true;
+}
+
+/** reminder_emails of the recipient; a failed or ambiguous lookup skips the (optional) mail. */
+async function wantsOptionalMail(
+  admin: SupabaseClient,
+  to: string,
+  label: string,
+  userId?: string,
+): Promise<boolean> {
+  const query = admin.from("profiles").select("reminder_emails");
+  const { data, error } = await (userId ? query.eq("user_id", userId) : query.eq("email", to)).maybeSingle();
+  if (error || !data) {
+    if (error) console.warn("reminder_emails lookup failed, optional mail skipped", { label, error: error.message });
+    return false;
+  }
+  return shouldSendMail(label, (data as { reminder_emails?: boolean | null }).reminder_emails);
 }
 
 export function departureLabel(departureAtIso: string): string {

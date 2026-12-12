@@ -81,7 +81,9 @@ serve(handler(async (req) => {
       const { emailCtx } = await loadGroup(admin, g.id);
       const profiles = await loadProfiles(admin, [g.initiator_id]);
       const email = profiles.get(g.initiator_id)?.email;
-      if (email) await enqueueEmail(admin, email, templates.unfilled_choice(emailCtx), "unfilled_choice");
+      if (email) {
+        await enqueueEmail(admin, email, templates.unfilled_choice(emailCtx), "unfilled_choice", { userId: g.initiator_id });
+      }
       results.unfilled_notified++;
     }
   }

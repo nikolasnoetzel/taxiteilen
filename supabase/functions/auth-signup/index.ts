@@ -24,7 +24,7 @@
 // know which case applied: it verifies the code as 'signup' first, then as
 // 'recovery' (→ /reset-password). See src/lib/otp.ts.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
-import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { adminClient, ApiError, handler, json } from "../_shared/http.ts";
 import {
   claimAddressSlot,
@@ -37,6 +37,8 @@ import {
   unusablePassword,
 } from "../_shared/authmail.ts";
 import { type Rendered, templates } from "../_shared/emails.ts";
+import { checkPassword } from "../_shared/reauth.ts";
+import { normalizePhone } from "../_shared/account.ts";
 import { siteUrl } from "../_shared/config.ts";
 
 const PURPOSE = "signup";
@@ -66,8 +68,14 @@ serve(handler(async (req) => {
   let phone = "";
   if (!resend) {
     fullName = typeof body.full_name === "string" ? body.full_name.trim().slice(0, 80) : "";
-    phone = typeof body.phone === "string" ? body.phone.trim().slice(0, 30) : "";
+    const rawPhone = typeof body.phone === "string" ? body.phone.trim() : "";
     if (fullName.length < 2) throw new ApiError("invalid_name");
+    // Optional; stored in E.164 (+49 for a leading 0), see _shared/account.ts
+    if (rawPhone) {
+      const normalized = normalizePhone(rawPhone);
+      if (!normalized) throw new ApiError("invalid_phone");
+      phone = normalized;
+    }
     if (body.terms_accepted !== true) throw new ApiError("terms_required");
   }
 
@@ -310,38 +318,6 @@ async function refreshProfile(admin: SupabaseClient, userId: string, reg: Regist
     throw new ApiError("signup_failed", 500);
   }
   return data === true;
-}
-
-/**
- * Does `password` open this address's account?
- *  "unconfirmed" — yes, and the account is not confirmed yet
- *  "confirmed"   — yes, and the account is confirmed (the session that the
- *                  sign-in created is revoked again right away)
- *  "no_match"    — wrong password or no account
- *  "unknown"     — the check itself failed (rate limit, outage); never
- *                  counts as proof of the password
- */
-async function checkPassword(
-  admin: SupabaseClient,
-  email: string,
-  password: string,
-): Promise<"unconfirmed" | "confirmed" | "no_match" | "unknown"> {
-  const anon = createClient(Deno.env.get("SUPABASE_URL") ?? "", Deno.env.get("SUPABASE_ANON_KEY") ?? "", {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-  });
-  const { data, error } = await anon.auth.signInWithPassword({ email, password });
-  if (!error) {
-    if (data.session) {
-      const { error: outError } = await admin.auth.admin.signOut(data.session.access_token, "local");
-      if (outError) console.warn("could not revoke check session", outError.message);
-    }
-    return "confirmed";
-  }
-  if (error.code === "email_not_confirmed") return "unconfirmed";
-  // user_banned is reported before the password is checked → same as a miss
-  if (error.code === "invalid_credentials" || error.code === "user_banned") return "no_match";
-  console.warn("password check failed", error.code ?? error.status, error.message);
-  return "unknown";
 }
 
 async function send(admin: SupabaseClient, to: string, rendered: Rendered, label: string) {

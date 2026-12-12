@@ -42,14 +42,18 @@ const all = (): [string, Rendered][] => [
   ["account_exists", templates.account_exists(LINK, "482913")],
   ["flight_cancelled", templates.flight_cancelled(ctx, "Mara", "EW 9461")],
   ["flight_delayed", templates.flight_delayed(ctx, "Mara", "EW 9461", 55, "22:10 Uhr")],
+  ["email_change_code", templates.email_change_code("48291375")],
+  ["email_changed", templates.email_changed("anna.neu@example.com")],
+  ["password_changed", templates.password_changed()],
+  ["account_deleted", templates.account_deleted()],
 ];
 
 describe("every template", () => {
-  it("covers all 24 templates", () => {
+  it("covers all 28 templates", () => {
     expect(all().map(([name]) => name).sort()).toEqual(Object.keys(templates).sort());
   });
 
-  it.each([...Array(24).keys()])("renders mail #%i in the shared layout", (i) => {
+  it.each([...Array(28).keys()])("renders mail #%i in the shared layout", (i) => {
     const [, mail] = all()[i];
     expect(mail.html.startsWith("<!doctype html>")).toBe(true);
     expect(mail.html).toContain('<meta name="color-scheme" content="light dark">');
@@ -64,7 +68,7 @@ describe("every template", () => {
     expect(mail.html).toContain('href="https://taxi-teilen.de/impressum"');
   });
 
-  it.each([...Array(24).keys()])("has a tidy plain-text version (mail #%i)", (i) => {
+  it.each([...Array(28).keys()])("has a tidy plain-text version (mail #%i)", (i) => {
     const [, mail] = all()[i];
     expect(mail.text).not.toMatch(/&(#\d+|#x[0-9a-f]+|[a-z]+);/i);
     expect(mail.text).not.toMatch(/<\/?[a-z][^>]*>/i);
