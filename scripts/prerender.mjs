@@ -7,7 +7,8 @@
  * What it does:
  *   1. Reads dist/index.html (the client template with hashed assets).
  *   2. Writes dist/spa.html: the untouched client shell for the app routes
- *      (/suche, /dashboard, …), default head + robots noindex, empty #root.
+ *      (/suche, /dashboard, …), default head + robots noindex, empty #root
+ *      and a <noscript> notice with links to the prerendered pages.
  *   3. Imports the SSR bundle and asks it for the page list
  *      (getPrerenderEntries()). For each entry it renders the page with
  *      render(path, entry) and writes dist/<entry.outFile> with the entry's
@@ -36,6 +37,24 @@ const HEAD_START = "<!--app-head:start-->";
 const HEAD_END = "<!--app-head:end-->";
 const ROOT_PLACEHOLDER = '<div id="root"><!--app-html--></div>';
 const NOINDEX = '<meta name="robots" content="noindex" />';
+
+/**
+ * Shown on the client-only app pages (/suche, /auth, …) when JavaScript is off.
+ * Inline styles: Tailwind only generates classes it finds in src/, and the
+ * CSP allows style attributes (vercel.json). Links lead to prerendered pages,
+ * which work without JavaScript.
+ */
+const SPA_NOSCRIPT = `<noscript><div style="max-width:36rem;margin:0 auto;padding:4rem 1.25rem;line-height:1.55">
+      <h1 style="font-size:1.5rem;font-weight:800;margin:0 0 0.75rem">Diese Seite braucht JavaScript</h1>
+      <p style="margin:0 0 1rem">Suche, Buchung und dein Konto laufen bei TaxiTeilen im Browser. Aktiviere JavaScript, um diese Seite zu nutzen.</p>
+      <p style="margin:0 0 0.5rem">Strecken, Festpreise und Antworten findest du auch ohne JavaScript:</p>
+      <ul style="margin:0;padding-left:1.25rem;list-style:disc">
+        <li><a href="/" style="text-decoration:underline">Startseite</a></li>
+        <li><a href="/flughafen" style="text-decoration:underline">Flughäfen und Strecken</a></li>
+        <li><a href="/so-funktionierts" style="text-decoration:underline">So funktioniert's</a></li>
+        <li><a href="/faq" style="text-decoration:underline">Häufige Fragen</a></li>
+      </ul>
+    </div></noscript>`;
 
 const errors = [];
 const fail = (msg) => errors.push(msg);
@@ -129,9 +148,10 @@ async function main() {
     throw new Error("dist-ssr/entry-server.js must export render() and getPrerenderEntries()");
   }
 
-  // 1. SPA shell for the client-only app routes (rewritten to /spa by vercel.json).
+  // 1. SPA shell for the client-only app routes (rewritten to /spa by vercel.json),
+  //    with a <noscript> notice: these pages are rendered in the browser only.
   const spaHead = `${stripHtmlComments(defaultHead).trim()}\n    ${NOINDEX}`;
-  await writeDist("spa.html", fillTemplate(template, spaHead, '<div id="root"></div>'));
+  await writeDist("spa.html", fillTemplate(template, spaHead, `<div id="root"></div>${SPA_NOSCRIPT}`));
 
   // 2. Prerendered pages.
   const entries = ssr.getPrerenderEntries();

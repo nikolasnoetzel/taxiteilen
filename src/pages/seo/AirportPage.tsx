@@ -18,6 +18,7 @@ import {
   Paragraphs,
   ProseList,
   Section,
+  SectionStandLine,
   SeoPage,
   SourcesList,
   StandLine,
@@ -220,7 +221,7 @@ const AirportPage = () => {
             items={[
               {
                 to: NIGHT_GUIDE_PATH,
-                label: `Letzte Abfahrten an allen ${SNAP_AIRPORTS.length} Flughäfen`,
+                label: "Letzte Abfahrten an deutschen Flughäfen",
                 meta: "Nachts gelandet, keine Bahn mehr: was du tun kannst",
               },
             ]}
@@ -231,7 +232,7 @@ const AirportPage = () => {
           <p className="max-w-[42rem] leading-relaxed text-foreground/85">
             Die Zeiten der letzten Bahnen und Busse ab diesem Flughafen prüfen wir gerade.
           </p>
-          <LinkList items={[{ to: NIGHT_GUIDE_PATH, label: `Letzte Abfahrten an allen ${SNAP_AIRPORTS.length} Flughäfen` }]} />
+          <LinkList items={[{ to: NIGHT_GUIDE_PATH, label: "Letzte Abfahrten an deutschen Flughäfen" }]} />
         </Section>
       )}
 
@@ -245,7 +246,7 @@ const AirportPage = () => {
               key: row.mode,
               head: <span className="text-[16px]">{row.mode}</span>,
               cells: [
-                t(row.travelTime ?? ""),
+                row.travelTime?.trim() ? t(row.travelTime) : "–",
                 <>
                   <WithPhoneLinks text={t(row.night)} />
                   {row.sourceIds?.length ? <StandLine sourceIds={row.sourceIds} sources={sources} className="mt-1 block" /> : null}
@@ -261,7 +262,13 @@ const AirportPage = () => {
         <Section id="treffpunkt" heading={c.meetingPoint.heading ?? "Wo ihr euch trefft"}>
           <Paragraphs items={c.meetingPoint.paragraphs} t={t} />
           <FactList facts={c.meetingPoint.facts} sources={sources} />
-          <StandLine stand={c.stand} sourceIds={c.meetingPoint.sourceIds} sources={sources} className="block" />
+          <SectionStandLine
+            stand={c.stand}
+            sourceIds={c.meetingPoint.sourceIds}
+            facts={c.meetingPoint.facts}
+            sources={sources}
+            className="block"
+          />
         </Section>
       )}
 

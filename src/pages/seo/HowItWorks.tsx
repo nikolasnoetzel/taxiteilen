@@ -27,7 +27,7 @@ const ROLES = [
   {
     icon: CarTaxiFront,
     title: "Initiator",
-    text: "Legt die Fahrt an, bestellt das Taxi bei einer der Taxizentralen, die wir für die Strecke empfehlen, und zahlt den Fahrer direkt. Er zahlt keine Servicegebühr und bekommt die Anteile der Mitfahrer 48 Stunden nach der Abfahrt. Einen Platz, der frei bleibt, trägt er selbst. Für die Auszahlung richtet er einmal ein Konto bei unserem Zahlungsdienstleister Stripe ein.",
+    text: "Legt die Fahrt an, bestellt das Taxi bei einer der Taxizentralen, die wir für die Strecke empfehlen, und zahlt den Fahrer direkt. Er zahlt keine Servicegebühr und bekommt die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt. Einen Platz, der frei bleibt, trägt er selbst. Für die Auszahlung richtet er einmal ein Konto bei unserem Zahlungsdienstleister Stripe ein.",
   },
   {
     icon: UserRound,
@@ -43,7 +43,7 @@ const TIMELINE = [
   { when: "Bis 60 Minuten vor der Abfahrt", what: "Fahrten anlegen und Plätze buchen geht bis hierhin." },
   { when: "Abfahrt", what: "Der Initiator zahlt das Taxi direkt beim Fahrer." },
   { when: "Bis 48 Stunden danach", what: "Wer meldet, dass die Fahrt nicht stattgefunden hat, hält die Auszahlung an, bis wir entschieden haben." },
-  { when: "48 Stunden nach der Abfahrt", what: "Wir zahlen die Anteile an den Initiator aus." },
+  { when: "Frühestens 48 Stunden nach der Abfahrt", what: "Wir zahlen die Anteile an den Initiator aus, wenn keine solche Meldung offen ist." },
 ];
 
 /** /so-funktionierts: roles, price formula with the 2/3/4-seat table, deadlines, cancellation and payout. */

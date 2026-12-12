@@ -204,11 +204,13 @@ const berlin: AirportContent = {
       },
       {
         mode: "S9",
+        travelTime: "etwa 40 bis 45 Minuten bis Alexanderplatz",
         night: "{fact:s9}; in den Nächten auf Sa und So durchgehend",
         sourceIds: ["S3", "S4"],
       },
       {
         mode: "Nachtbusse N60 und N7",
+        travelTime: "N60 knapp eine Stunde bis Alexanderplatz",
         night: "N60 {fact:n60} zum Alexanderplatz, N7 {fact:n7}",
         sourceIds: ["S1", "S6"],
       },
@@ -300,25 +302,25 @@ const berlin: AirportContent = {
     {
       id: "S2",
       title: "VBB-Fahrplandaten, Abfahrten Flughafen BER, Nacht 14./15.12.2026",
-      url: "https://v6.vbb.transport.rest/stops/900260009/departures?when=2026-12-14T23:30:00%2B01:00&duration=330&results=1000",
+      url: "https://www.vbb.de/fahrinfo/",
       accessed: "2026-12-12",
     },
     {
       id: "S3",
       title: "VBB-Fahrplandaten, Abfahrten Flughafen BER, 15.12.2026 ab 21 Uhr (Nacht 15./16.12.2026)",
-      url: "https://v6.vbb.transport.rest/stops/900260009/departures?when=2026-12-15T21:00:00%2B01:00&duration=600&results=1000",
+      url: "https://www.vbb.de/fahrinfo/",
       accessed: "2026-12-12",
     },
     {
       id: "S4",
       title: "VBB-Fahrplandaten, Abfahrten Flughafen BER, Nacht 18./19.12.2026",
-      url: "https://v6.vbb.transport.rest/stops/900260009/departures?when=2026-12-18T23:30:00%2B01:00&duration=360&results=1000",
+      url: "https://www.vbb.de/fahrinfo/",
       accessed: "2026-12-12",
     },
     {
       id: "S5",
       title: "VBB-Fahrplandaten, Abfahrten Flughafen BER, Nacht 19./20.12.2026",
-      url: "https://v6.vbb.transport.rest/stops/900260009/departures?when=2026-12-19T23:30:00%2B01:00&duration=480&results=1000",
+      url: "https://www.vbb.de/fahrinfo/",
       accessed: "2026-12-12",
     },
     {
@@ -360,19 +362,19 @@ const berlin: AirportContent = {
     {
       id: "S12",
       title: "VBB-Fahrplandaten, Verbindungen BER → Potsdam Hbf, Nacht 14./15.12.2026",
-      url: "https://v6.vbb.transport.rest/journeys?from=900260009&to=900230999&departure=2026-12-15T00:00:00%2B01:00",
+      url: "https://www.vbb.de/fahrinfo/",
       accessed: "2026-12-12",
     },
     {
       id: "S13",
       title: "VBB-Fahrplandaten, Verbindungen BER → Potsdam Hbf, Nacht 15./16.12.2026",
-      url: "https://v6.vbb.transport.rest/journeys?from=900260009&to=900230999&departure=2026-12-16T00:00:00%2B01:00",
+      url: "https://www.vbb.de/fahrinfo/",
       accessed: "2026-12-12",
     },
     {
       id: "S14",
       title: "VBB-Fahrplandaten, Verbindungen BER → Potsdam Hbf, Nacht 18./19.12.2026",
-      url: "https://v6.vbb.transport.rest/journeys?from=900260009&to=900230999&departure=2026-12-19T00:45:00%2B01:00",
+      url: "https://www.vbb.de/fahrinfo/",
       accessed: "2026-12-12",
     },
     {

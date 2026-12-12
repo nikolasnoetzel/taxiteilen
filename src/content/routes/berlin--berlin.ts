@@ -162,8 +162,8 @@ const route: RouteContent = {
       sourceIds: ["S7"],
     },
     {
-      q: "Was zahle ich als Initiator?",
-      a: "Du zahlst den Fahrer und bekommst die Anteile der Mitfahrer 48 Stunden nach der Abfahrt ausgezahlt. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zeigt der Taxameter ab BER mehr als den Festpreis, trägst du auch die Differenz.",
+      q: "Was zahle ich als Initiator auf der Strecke nach {city_name}?",
+      a: "Du zahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zeigt der Taxameter ab BER mehr als den Festpreis, trägst du auch die Differenz.",
     },
     {
       q: "Fährt nachts eine Bahn vom BER nach Berlin?",
@@ -187,25 +187,25 @@ const route: RouteContent = {
     {
       id: "S2",
       title: "VBB-Fahrplandaten, Abfahrten Flughafen BER, Nacht 14./15.12.2026",
-      url: "https://v6.vbb.transport.rest/stops/900260009/departures?when=2026-12-14T23:30:00%2B01:00&duration=330&results=1000",
+      url: "https://www.vbb.de/fahrinfo/",
       accessed: "2026-12-12",
     },
     {
       id: "S3",
       title: "VBB-Fahrplandaten, Abfahrten Flughafen BER, 15.12.2026 ab 21 Uhr (Nacht 15./16.12.2026)",
-      url: "https://v6.vbb.transport.rest/stops/900260009/departures?when=2026-12-15T21:00:00%2B01:00&duration=600&results=1000",
+      url: "https://www.vbb.de/fahrinfo/",
       accessed: "2026-12-12",
     },
     {
       id: "S4",
       title: "VBB-Fahrplandaten, Abfahrten Flughafen BER, Nacht 18./19.12.2026",
-      url: "https://v6.vbb.transport.rest/stops/900260009/departures?when=2026-12-18T23:30:00%2B01:00&duration=360&results=1000",
+      url: "https://www.vbb.de/fahrinfo/",
       accessed: "2026-12-12",
     },
     {
       id: "S5",
       title: "VBB-Fahrplandaten, Abfahrten Flughafen BER, Nacht 19./20.12.2026",
-      url: "https://v6.vbb.transport.rest/stops/900260009/departures?when=2026-12-19T23:30:00%2B01:00&duration=480&results=1000",
+      url: "https://www.vbb.de/fahrinfo/",
       accessed: "2026-12-12",
     },
     {

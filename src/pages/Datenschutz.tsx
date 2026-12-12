@@ -17,7 +17,7 @@ const Datenschutz = () => {
               Datenschutzerklärung
             </h1>
             <Badge variant="outline" className="text-muted-foreground">
-              Zuletzt aktualisiert: 11. Dezember 2026
+              Zuletzt aktualisiert: 12. Dezember 2026
             </Badge>
           </header>
 
@@ -61,8 +61,8 @@ const Datenschutz = () => {
                 Auftragsverarbeitung nach Art. 28 DSGVO; Übermittlung in die USA auf Grundlage der EU-Standardvertragsklauseln bzw. des EU-US Data Privacy Framework.</p>
                 <p><strong>Resend (Plus Five Five, Inc.)</strong> (Versand von E-Mails, z. B. Bestätigungen und Fahrt-Benachrichtigungen)<br />
                 Verarbeitet E-Mail-Adresse und Nachrichteninhalt. Auftragsverarbeitung nach Art. 28 DSGVO; Übermittlung in die USA auf Grundlage der EU-Standardvertragsklauseln.</p>
-                <p><strong>Flugdaten-Dienst</strong> (nur wenn du freiwillig eine Flugnummer hinterlegst)<br />
-                Wir übermitteln ausschließlich Flugnummer und Datum, um Verspätungen abzufragen, aber keine Namen oder Kontaktdaten.</p>
+                <p><strong>Flugdaten-Dienst</strong> (derzeit nicht aktiv)<br />
+                Eine Flugnummer, die du freiwillig hinterlegst, sehen nur die Teilnehmenden deiner Fahrt. Eine automatische Abfrage von Flugdaten bei einem Flugdaten-Dienst findet derzeit nicht statt; dafür übermitteln wir keine Daten. Bevor wir eine solche Abfrage einschalten, ergänzen wir diese Erklärung um den Dienst. Übermittelt würden dann ausschließlich Flugnummer und Datum, keine Namen oder Kontaktdaten.</p>
                 <p>Keine Datenweitergabe an Taxiunternehmen. TaxiTeilen ist kein Vertragspartner der Taxiunternehmen und übermittelt diesen keine personenbezogenen Nutzerdaten.</p>
                 <p>Keine Datenweitergabe zu Werbezwecken.</p>
               </div>
@@ -77,9 +77,9 @@ const Datenschutz = () => {
             </section>
 
             <section className="space-y-4">
-              <h2 className="font-display text-xl font-bold text-foreground">5. Ihre Rechte (Art. 15–22 DSGVO)</h2>
-              <p>Sie haben das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit und Widerspruch. Anfragen bitte an: <Placeholder>[EMAIL]</Placeholder></p>
-              <p>Beschwerderecht bei der zuständigen Datenschutzaufsichtsbehörde. Zuständig für den Betreiber (Sitz in München): Bayerisches Landesamt für Datenschutzaufsicht (BayLDA), Promenade 18, 91522 Ansbach, <a href="https://www.lda.bayern.de" target="_blank" rel="noopener noreferrer" className="py-2.5 text-primary underline [overflow-wrap:anywhere] [hyphens:none] hover:text-primary/80">https://www.lda.bayern.de</a></p>
+              <h2 className="font-display text-xl font-bold text-foreground">5. Deine Rechte (Art. 15–22 DSGVO)</h2>
+              <p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit und Widerspruch. Anfragen bitte an: <Placeholder>[EMAIL]</Placeholder></p>
+              <p>Außerdem kannst du dich bei der zuständigen Datenschutzaufsichtsbehörde beschweren. Zuständig für den Betreiber (Sitz in München): Bayerisches Landesamt für Datenschutzaufsicht (BayLDA), Promenade 18, 91522 Ansbach, <a href="https://www.lda.bayern.de" target="_blank" rel="noopener noreferrer" className="py-2.5 text-primary underline [overflow-wrap:anywhere] [hyphens:none] hover:text-primary/80">https://www.lda.bayern.de</a></p>
             </section>
 
             <section className="space-y-4">
@@ -89,7 +89,7 @@ const Datenschutz = () => {
 
             <section className="space-y-4">
               <h2 className="font-display text-xl font-bold text-foreground">7. Änderungen</h2>
-              <p>Bei wesentlichen Änderungen werden registrierte Nutzer per E-Mail mit 30 Tagen Vorlauf informiert. Stand: 11. Dezember 2026</p>
+              <p>Bei wesentlichen Änderungen werden registrierte Nutzer per E-Mail mit 30 Tagen Vorlauf informiert. Stand: 12. Dezember 2026</p>
             </section>
           </div>
         </article>

@@ -154,6 +154,7 @@ const bremen: AirportContent = {
       },
       {
         mode: "Luftibus-Transfer nach Oldenburg",
+        travelTime: "von uns nicht geprüft",
         night: "vom Flughafen genannt, Buchung unter Telefon 0441 81114",
         sourceIds: ["S1"],
       },

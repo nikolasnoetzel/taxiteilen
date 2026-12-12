@@ -48,7 +48,7 @@ const route: RouteContent = {
     heading: "Nachts vom Flughafen Frankfurt nach Mainz: S8 auch nach Mitternacht",
     hasHardNightGap: false,
     paragraphs: [
-      "Die S8 fährt vom Flughafen direkt zum Mainzer Hauptbahnhof, in etwa 22 bis 25 Minuten. In der Nacht auf Mittwoch fuhr sie um {fact:s8-mainz-mi}. Nach etwa 1:30 Uhr fährt sie in Nächten unter der Woche stündlich.",
+      "Die S8 fährt vom Flughafen direkt zum Mainzer Hauptbahnhof, in etwa 22 bis 25 Minuten. In der Nacht auf Mittwoch fährt sie um {fact:s8-mainz-mi}. Nach etwa 1:30 Uhr fährt sie in Nächten unter der Woche stündlich.",
       "In der Nacht auf Samstag fährt sie etwa alle 30 Minuten. Eine Lücke, in der gar nichts fährt, gibt es nach Mainz also nicht; unter der Woche wartest du nachts aber bis zu einer Stunde.",
     ],
     facts: [
@@ -149,12 +149,12 @@ const route: RouteContent = {
     },
     {
       q: "Fährt nachts eine Bahn vom Flughafen Frankfurt nach Mainz?",
-      a: "Ja, die S8. In der Nacht auf Mittwoch fuhr sie um {fact:s8-mainz-mi}, in der Nacht auf Samstag fährt sie etwa alle 30 Minuten. Die Fahrt dauert etwa 22 bis 25 Minuten. Stand {stand}.",
+      a: "Ja, die S8. In der Nacht auf Mittwoch fährt sie um {fact:s8-mainz-mi}, in der Nacht auf Samstag fährt sie etwa alle 30 Minuten. Die Fahrt dauert etwa 22 bis 25 Minuten. Stand {stand}.",
       sourceIds: ["S3", "S4"],
     },
     {
-      q: "Was zahle ich als Initiator?",
-      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer 48 Stunden nach der Abfahrt ausgezahlt. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zahlst du dem Fahrer mehr als {fixed_price}, trägst du auch die Differenz. Frag deshalb bei der Bestellung nach einem Festpreis.",
+      q: "Was zahle ich als Initiator auf der Strecke nach {city_name}?",
+      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zahlst du dem Fahrer mehr als {fixed_price}, trägst du auch die Differenz. Frag deshalb bei der Bestellung nach einem Festpreis.",
     },
   ],
   doNotClaim: ["bis zu 75", "Am Flughafen Frankfurt gibt es nachts keine Taxis.", "keine Taxis"],

@@ -18,7 +18,7 @@ const route: RouteContent = {
   seo: {
     title: "Taxi Flughafen Hamburg ↔ Kiel: {p4_rider} pro Person",
     description:
-      "Hamburg Airport nach Kiel im geteilten Taxi: {fixed_price} Festpreis, zu viert {p4_rider} pro Mitfahrer. Letzter Kielius {fact:kielius-letzter}, letzte S1 {fact:letzte-s1}.",
+      "Hamburg Airport nach Kiel im geteilten Taxi: {fixed_price} Festpreis, zu viert {p4_rider} pro Mitfahrer. Letzter Kielius {fact:kielius-letzter}, letzte S1 {fact:letzte-s1} (Fr/Sa {fact:letzte-s1-fr}).",
     h1: "Taxi teilen: Hamburg Airport ↔ Kiel",
     primaryQueries: ["taxi flughafen hamburg kiel", "taxi kiel hamburg flughafen kosten", "sammeltaxi kiel hamburg flughafen"],
   },
@@ -184,7 +184,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich, wenn wir zu viert fahren?",
-      a: "Als Mitfahrer {p4_rider}, inklusive {fee_percent} Servicegebühr. Der Initiator trägt netto {p4_initiator_net}.",
+      a: "Als Mitfahrer {p4_rider}, inklusive {fee_percent} Servicegebühr. Der Initiator trägt netto {p4_initiator_net}, wenn der Fahrer nicht mehr als {fixed_price} verlangt; sonst trägt er auch die Differenz.",
     },
     {
       q: "Wann fährt der letzte Bus von Hamburg Airport nach Kiel?",

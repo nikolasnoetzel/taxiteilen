@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   AlertTriangle, ArrowLeft, CalendarDays, Clock, Crown, Loader2,
-  MapPin, Minus, PhoneCall, Plus, ShieldCheck, Users, UserX,
+  MapPin, Minus, PhoneCall, Plus, RotateCw, ShieldCheck, Users, UserX,
 } from "lucide-react";
 import { toast } from "sonner";
 import Navbar from "@/components/Navbar";
@@ -50,13 +50,27 @@ const PAYOUT_GRACE_MS = 60 * 60_000;
 const SEAT_CONFIRM_MIN_MS = 2500;
 /** Phones: the sticky bar steps aside this long after "Du bist dabei" (the booking card keeps it). */
 const SEAT_CONFIRMED_BAR_MS = 6000;
+/** Tab title while the ride cannot be found (the app routes otherwise keep "TaxiTeilen"). */
+const MISSING_TITLE = "Fahrt nicht gefunden | TaxiTeilen";
+
+/**
+ * Not found / could not load: its own <main> with a heading, and enough
+ * height that the (tall) footer does not sit right under the navbar.
+ */
+const RideMessage = ({ title, text, children }: { title: string; text: string; children: React.ReactNode }) => (
+  <main className="container flex min-h-[50vh] flex-1 flex-col items-center justify-center gap-4 py-16 text-center md:py-24">
+    <h1 className="text-2xl font-bold md:text-3xl">{title}</h1>
+    <p className="max-w-sm text-muted-foreground">{text}</p>
+    <div className="flex w-full max-w-xs flex-col gap-3 sm:w-auto sm:max-w-none sm:flex-row">{children}</div>
+  </main>
+);
 
 const RideDetail = () => {
   const { id } = useParams<{ id: string }>();
   const [params, setParams] = useSearchParams();
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const { data: detail, isLoading } = useRideDetail(id);
+  const { data: detail, isLoading, isError, isFetching, refetch } = useRideDetail(id);
   const { data: routes } = useRoutes();
   const route = useMemo(
     () => routes?.find((r) => r.id === detail?.group.route_id),
@@ -108,7 +122,7 @@ const RideDetail = () => {
       pollUntil.current = Date.now() + 20_000;
       queryClient.invalidateQueries({ queryKey: ["ride-detail", id] });
     } else if (payment === "cancelled") {
-      toast.info("Zahlung abgebrochen. Dein Platz bleibt noch kurze Zeit reserviert — du kannst die Zahlung direkt erneut starten.");
+      toast.info("Zahlung abgebrochen. Dein Platz bleibt noch kurze Zeit reserviert, du kannst die Zahlung direkt erneut starten.");
     }
     if (payment) {
       params.delete("payment");
@@ -188,25 +202,67 @@ const RideDetail = () => {
     },
   });
 
-  if (isLoading || !routes) {
+  // A failed request is not a missing ride: only "missing" says the ride does
+  // not exist. (A failed refresh keeps the ride on screen: detail stays set.)
+  const loadState: "loading" | "error" | "missing" | "ready" =
+    isLoading || !routes ? "loading"
+    : detail && route ? "ready"
+    : !detail && isError ? "error"
+    : "missing";
+
+  useEffect(() => {
+    if (loadState !== "missing") return;
+    const previous = document.title;
+    document.title = MISSING_TITLE;
+    // DocumentHead sets the next page's title after this cleanup
+    return () => {
+      document.title = previous;
+    };
+  }, [loadState]);
+
+  if (loadState === "loading") {
     return (
       <div className="min-h-screen flex flex-col">
         <Navbar />
-        <div className="flex flex-1 items-center justify-center text-muted-foreground">
+        <main className="flex flex-1 items-center justify-center text-muted-foreground" aria-busy="true">
           <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Fahrt wird geladen …
-        </div>
+        </main>
       </div>
     );
   }
 
-  if (!detail || !route) {
+  if (loadState === "error") {
     return (
       <div className="min-h-screen flex flex-col">
         <Navbar />
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
-          <p className="text-muted-foreground">Diese Fahrt existiert nicht (mehr).</p>
-          <Button asChild><Link to="/suche">Zur Suche</Link></Button>
-        </div>
+        <RideMessage
+          title="Fahrt konnte nicht geladen werden"
+          text="Gerade klappt die Verbindung nicht. Prüf dein Netz und versuch es noch einmal."
+        >
+          <Button className="w-full sm:w-auto" onClick={() => void refetch()} disabled={isFetching}>
+            {isFetching ? <Loader2 className="animate-spin" /> : <RotateCw />} Erneut versuchen
+          </Button>
+          <Button variant="outline" className="w-full sm:w-auto" asChild>
+            <Link to="/suche">Zur Suche</Link>
+          </Button>
+        </RideMessage>
+        <Footer />
+      </div>
+    );
+  }
+
+  if (loadState === "missing" || !detail || !route) {
+    return (
+      <div className="min-h-screen flex flex-col">
+        <Navbar />
+        <RideMessage
+          title="Fahrt nicht gefunden"
+          text="Diese Fahrt gibt es nicht (mehr), oder der Link ist unvollständig."
+        >
+          <Button className="w-full sm:w-auto" asChild>
+            <Link to="/suche">Zur Suche</Link>
+          </Button>
+        </RideMessage>
         <Footer />
       </div>
     );
@@ -255,12 +311,12 @@ const RideDetail = () => {
     // Checkout (confirmingSeat) the row may still read "not paid" although the
     // card was charged. Both keep the P1/P2 text (never a promise we can't keep).
     if (outcome === "none" && myMembership?.status === "pending_payment" && !confirmingSeat) {
-      return "Deine Zahlung ist noch nicht abgeschlossen — dir wird nichts berechnet.";
+      return "Deine Zahlung ist noch nicht abgeschlossen, dir wird nichts berechnet.";
     }
-    if (outcome === "refunded") return "Deine Zahlung wurde dir bereits erstattet — dir wird nichts mehr berechnet.";
+    if (outcome === "refunded") return "Deine Zahlung wurde dir bereits erstattet, dir wird nichts mehr berechnet.";
     // 'kept' on a live seat: a late cancel whose retain step already ran (P2 stays P2)
     if (outcome !== "kept" && hoursUntil(group.departure_at) >= 24) return "Du bekommst den vollen Betrag zurückerstattet.";
-    return "Achtung: Weniger als 24 Stunden bis zur Abfahrt — der Betrag wird einbehalten und geht an den Initiator.";
+    return "Achtung: Weniger als 24 Stunden bis zur Abfahrt. Der Betrag wird einbehalten und geht an den Initiator.";
   };
   const cancelDialogText = cancelDialogTextNow();
 
@@ -384,7 +440,7 @@ const RideDetail = () => {
               <div className="flex items-start gap-3">
                 <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
                 <div className="min-w-0 flex-1">
-                  <p className="font-semibold">Der Initiator hat abgesagt — die Fahrt braucht dich.</p>
+                  <p className="font-semibold">Der Initiator hat abgesagt. Die Fahrt braucht dich.</p>
                   <p className="mt-1 text-sm text-muted-foreground">
                     Übernimm die Fahrt: Du bestellst das Taxi, zahlst den Fahrer und
                     erhältst die Anteile aller Mitfahrer. Dein eigener Beitrag wird
@@ -403,7 +459,7 @@ const RideDetail = () => {
                   )}
                   {myMembership?.status === "active" && myMembership.role === "rider" && (
                     <p className="mt-2 text-xs text-muted-foreground">
-                      Zum Übernehmen brauchst du ein Auszahlungskonto —{" "}
+                      Zum Übernehmen brauchst du ein Auszahlungskonto:{" "}
                       <Link
                         to={`/stripe-onboarding?next=${encodeURIComponent(`/fahrt/${group.id}`)}`}
                         className="font-semibold text-foreground underline underline-offset-2"
@@ -507,7 +563,7 @@ const RideDetail = () => {
                   <p className="mb-4 text-sm text-muted-foreground">
                     {isInitiator
                       ? "Ruf am besten 1–2 Tage vorher an und nenne Abfahrtszeit und Treffpunkt."
-                      : "Diese Zentralen empfehlen wir — der Initiator übernimmt die Bestellung."}
+                      : "Diese Zentralen empfehlen wir. Der Initiator übernimmt die Bestellung."}
                   </p>
                   <ul className="space-y-3">
                     {taxiCompanies!.map((c) => (
@@ -588,7 +644,7 @@ const RideDetail = () => {
                   </div>
                   {!user && (
                     <p className="mt-2 text-center text-xs text-muted-foreground">
-                      Kostenlos registrieren oder anmelden — danach geht's hier direkt weiter zur Zahlung.
+                      Kostenlos registrieren oder anmelden, danach geht's hier direkt weiter zur Zahlung.
                     </p>
                   )}
                   <div className="mt-4">
@@ -617,7 +673,7 @@ const RideDetail = () => {
                     </div>
                   ) : myMembership && myPayment && moneyOutcome(myMembership.status, myPayment) === "paid" ? (
                     <p className="flex items-center gap-2 text-sm text-success">
-                      <ShieldCheck className="h-4 w-4" /> Bezahlt — {formatEuro(myPayment.amount_cents)}
+                      <ShieldCheck className="h-4 w-4" /> Bezahlt: {formatEuro(myPayment.amount_cents)}
                     </p>
                   ) : myPayment?.status === "refunded" ? (
                     // e.g. a reported problem decided in the rider's favour; the seat itself stays
@@ -635,7 +691,7 @@ const RideDetail = () => {
                     {departed ? (
                       <p className="text-sm text-muted-foreground">
                         {group.status === "completed"
-                          ? "Fahrt abgeschlossen — danke fürs Teilen!"
+                          ? "Fahrt abgeschlossen. Danke fürs Teilen!"
                           : "Die Fahrt liegt hinter dir. Gab es ein Problem? Melde es unten innerhalb von 48 Stunden."}
                       </p>
                     ) : seatPhase === "confirmed" && freeCancel ? null : (
@@ -697,7 +753,7 @@ const RideDetail = () => {
                       </p>
                       <p className="mt-1 text-sm text-muted-foreground">
                         {payoutState === "paused"
-                          ? "Zu dieser Fahrt wurde ein Problem gemeldet. Die Auszahlung wartet, bis wir den Fall geprüft haben — wir melden uns per E-Mail."
+                          ? "Zu dieser Fahrt wurde ein Problem gemeldet. Die Auszahlung wartet, bis wir den Fall geprüft haben. Wir melden uns per E-Mail."
                           : payoutState === "connect"
                             ? `Dein Auszahlungskonto ist nicht vollständig eingerichtet. Sobald es fertig ist, überweisen wir dir ${formatEuro(payoutCents ?? 0)} automatisch.`
                             : "Die Auszahlung verzögert sich. Wir prüfen gerade die Fahrt und melden uns per E-Mail."}
@@ -714,7 +770,7 @@ const RideDetail = () => {
                         (payoutCents ?? 0) > 0 ? (
                           <>
                             <strong className="text-foreground">{formatEuro(payoutCents ?? 0)}</strong>{" "}
-                            sind an dein Konto überwiesen — Gutschrift meist in 1–3 Werktagen.
+                            sind an dein Konto überwiesen. Die Gutschrift dauert meist 1–3 Werktage.
                           </>
                         ) : (
                           "Für diese Fahrt gab es nichts auszuzahlen."
@@ -750,7 +806,7 @@ const RideDetail = () => {
                     <strong className="text-foreground">
                       {formatEuro(group.seat_price_cents * Math.max(seatsTaken - (myMembership?.num_persons ?? 1), 0))}
                     </strong>{" "}
-                    (aktueller Stand) — 48 h nach Abfahrt.
+                    (aktueller Stand), frühestens 48 Stunden nach Abfahrt.
                   </p>
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
@@ -763,7 +819,7 @@ const RideDetail = () => {
                         <AlertDialogTitle>Fahrt wirklich absagen?</AlertDialogTitle>
                         <AlertDialogDescription>
                           {hoursUntil(group.departure_at) >= 24
-                            ? "Deine Mitfahrer erhalten die Chance, die Fahrt zu übernehmen — sonst wird sie aufgelöst und alle bekommen ihr Geld zurück."
+                            ? "Deine Mitfahrer erhalten die Chance, die Fahrt zu übernehmen. Sonst wird sie aufgelöst und alle bekommen ihr Geld zurück."
                             : "Weniger als 24 Stunden vor Abfahrt: Alle Mitfahrer werden voll erstattet und du erhältst einen Strike (3 Strikes = Konto gesperrt)."}
                         </AlertDialogDescription>
                       </AlertDialogHeader>
@@ -784,7 +840,7 @@ const RideDetail = () => {
                   <h2 className="mb-2 font-display text-lg font-bold">Gab es ein Problem?</h2>
                   <p className="mb-3 text-sm text-muted-foreground">
                     Fahrt nicht stattgefunden oder zu Unrecht als No-Show markiert?
-                    Melde es innerhalb von 48 h nach Abfahrt — die Auszahlung wird pausiert.
+                    Melde es innerhalb von 48 Stunden nach Abfahrt. Bis wir den Fall geprüft haben, ist die Auszahlung pausiert.
                   </p>
                   <Dialog>
                     <DialogTrigger asChild>
@@ -803,7 +859,7 @@ const RideDetail = () => {
                       />
                       <Button
                         disabled={busy || disputeReason.trim().length < 10}
-                        onClick={() => run(() => api.openDispute(group.id, disputeReason), "Gemeldet — wir prüfen den Fall.")}
+                        onClick={() => run(() => api.openDispute(group.id, disputeReason), "Gemeldet. Wir prüfen den Fall.")}
                       >
                         Absenden
                       </Button>

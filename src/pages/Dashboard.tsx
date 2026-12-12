@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2, CreditCard, Crown, Loader2, Plus } from "lucide-react";
@@ -30,7 +30,6 @@ const membershipLabel: Record<string, { label: string; cls: string }> = {
 
 const Dashboard = () => {
   const { user, loading } = useAuth();
-  const navigate = useNavigate();
   const { data: profile } = useProfile();
   const { data: rides, isLoading } = useMyRides();
   const { data: routes } = useRoutes();
@@ -47,9 +46,12 @@ const Dashboard = () => {
     queryFn: api.connectStatus,
   });
 
+  // Signed out: on to the login. <Navigate> navigates in an effect (a
+  // navigate() call during render is ignored on the first render, which left
+  // a blank page), and replace keeps /dashboard out of the history, so Back
+  // from the login returns to the page before instead of to a blank one.
   if (!loading && !user) {
-    navigate("/auth?redirect=/dashboard");
-    return null;
+    return <Navigate to={`/auth?redirect=${encodeURIComponent("/dashboard")}`} replace />;
   }
 
   /** Not set up yet: Stripe onboarding runs in this tab. */

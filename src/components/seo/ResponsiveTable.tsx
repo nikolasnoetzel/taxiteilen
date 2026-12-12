@@ -84,21 +84,30 @@ export function ResponsiveTable({
                   {r.span}
                 </td>
               ) : (
-                r.cells.map((cell, i) => (
-                  <td
-                    role="cell"
-                    key={columns[i]?.label ?? i}
-                    data-label={columns[i]?.label}
-                    className={cn(
-                      "max-md:mt-3 max-md:block max-md:border-t max-md:border-border/60 max-md:pt-3",
-                      "max-md:before:mb-0.5 max-md:before:block max-md:before:text-[13px] max-md:before:font-medium max-md:before:text-muted-foreground max-md:before:content-[attr(data-label)]",
-                      "md:px-5 md:py-4",
-                      columns[i]?.className,
-                    )}
-                  >
-                    {cell}
-                  </td>
-                ))
+                r.cells.map((cell, i) => {
+                  // An empty cell gets no phone label and no divider: a bare
+                  // "Fahrzeit" heading over nothing reads like missing data.
+                  const empty = cell === null || cell === undefined || cell === "" || cell === false;
+                  return (
+                    <td
+                      role="cell"
+                      key={columns[i]?.label ?? i}
+                      data-label={empty ? undefined : columns[i]?.label}
+                      className={cn(
+                        "max-md:block md:px-5 md:py-4",
+                        empty
+                          ? "max-md:hidden"
+                          : [
+                              "max-md:mt-3 max-md:border-t max-md:border-border/60 max-md:pt-3",
+                              "max-md:before:mb-0.5 max-md:before:block max-md:before:text-[13px] max-md:before:font-medium max-md:before:text-muted-foreground max-md:before:content-[attr(data-label)]",
+                            ],
+                        columns[i]?.className,
+                      )}
+                    >
+                      {cell}
+                    </td>
+                  );
+                })
               )}
             </tr>
           ))}

@@ -1,5 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 // Marketing pages: prerendered and hydrated (src/prerender/entries.ts).
+// Imported eagerly: a prerendered page must hydrate in one pass, and a lazy
+// component would suspend during hydration.
 import Index from "./pages/Index.tsx";
 import Datenschutz from "./pages/Datenschutz.tsx";
 import Impressum from "./pages/Impressum.tsx";
@@ -16,20 +18,25 @@ import NightGuide from "./pages/seo/NightGuide.tsx";
 import PhotoCredits from "./pages/seo/PhotoCredits.tsx";
 import DocumentHead from "./seo/DocumentHead.tsx";
 import ScrollToTop from "./components/ScrollToTop.tsx";
-// App pages: only rendered client-side (dist/spa.html). Imported eagerly on
-// purpose: with React.lazy a page can mount after the auth state has already
-// resolved, and Dashboard calls navigate() during its first render (a no-op in
-// React Router), so a signed-out /dashboard stayed blank instead of going to
-// /auth. Split them into chunks only after such pages navigate in an effect.
-import SearchResults from "./pages/SearchResults.tsx";
-import CreateRide from "./pages/CreateRide.tsx";
-import RideDetail from "./pages/RideDetail.tsx";
-import Dashboard from "./pages/Dashboard.tsx";
-import Admin from "./pages/Admin.tsx";
-import Auth from "./pages/Auth.tsx";
-import AuthConfirm from "./pages/AuthConfirm.tsx";
-import StripeOnboarding from "./pages/StripeOnboarding.tsx";
-import ResetPassword from "./pages/ResetPassword.tsx";
+import { AppPage } from "./components/AppPage.tsx";
+import { lazyPage } from "./lib/lazy-page.ts";
+
+// App pages: only rendered client-side (dist/spa.html), so they are split into
+// their own chunks and the prerendered pages do not download them. They are
+// never part of a hydration: spa.html has an empty #root (createRoot), and a
+// client-side navigation from a prerendered page mounts them later. Each one
+// is wrapped in <AppPage> (Suspense with a page-shaped fallback). Pages that
+// redirect must do it in an effect or with <Navigate> (Dashboard, Admin, Auth
+// already do): a lazy page mounts after the auth state may have resolved.
+const SearchResults = lazyPage(() => import("./pages/SearchResults.tsx"));
+const CreateRide = lazyPage(() => import("./pages/CreateRide.tsx"));
+const RideDetail = lazyPage(() => import("./pages/RideDetail.tsx"));
+const Dashboard = lazyPage(() => import("./pages/Dashboard.tsx"));
+const Admin = lazyPage(() => import("./pages/Admin.tsx"));
+const Auth = lazyPage(() => import("./pages/Auth.tsx"));
+const AuthConfirm = lazyPage(() => import("./pages/AuthConfirm.tsx"));
+const StripeOnboarding = lazyPage(() => import("./pages/StripeOnboarding.tsx"));
+const ResetPassword = lazyPage(() => import("./pages/ResetPassword.tsx"));
 
 // Client-only app routes; the list lives in src/app-paths.ts (also used by DocumentHead and main.tsx).
 export { APP_ROUTE_PATHS } from "./app-paths";
@@ -55,17 +62,17 @@ const AppRoutes = () => (
     <Route caseSensitive path="/ratgeber/nachts-gelandet-kein-anschluss" element={<NightGuide />} />
     <Route caseSensitive path="/bildnachweise" element={<PhotoCredits />} />
 
-    {/* Client-only app pages (served from dist/spa.html) */}
-    <Route path="/suche" element={<SearchResults />} />
+    {/* Client-only app pages (served from dist/spa.html), loaded on demand */}
+    <Route path="/suche" element={<AppPage><SearchResults /></AppPage>} />
     <Route path="/search" element={<Navigate to="/suche" replace />} />
-    <Route path="/fahrt-erstellen" element={<CreateRide />} />
-    <Route path="/fahrt/:id" element={<RideDetail />} />
-    <Route path="/dashboard" element={<Dashboard />} />
-    <Route path="/admin" element={<Admin />} />
-    <Route path="/auth" element={<Auth />} />
-    <Route path="/auth/confirm" element={<AuthConfirm />} />
-    <Route path="/stripe-onboarding" element={<StripeOnboarding />} />
-    <Route path="/reset-password" element={<ResetPassword />} />
+    <Route path="/fahrt-erstellen" element={<AppPage><CreateRide /></AppPage>} />
+    <Route path="/fahrt/:id" element={<AppPage><RideDetail /></AppPage>} />
+    <Route path="/dashboard" element={<AppPage><Dashboard /></AppPage>} />
+    <Route path="/admin" element={<AppPage><Admin /></AppPage>} />
+    <Route path="/auth" element={<AppPage><Auth /></AppPage>} />
+    <Route path="/auth/confirm" element={<AppPage><AuthConfirm /></AppPage>} />
+    <Route path="/stripe-onboarding" element={<AppPage><StripeOnboarding /></AppPage>} />
+    <Route path="/reset-password" element={<AppPage><ResetPassword /></AppPage>} />
 
     <Route path="*" element={<NotFound />} />
   </Routes>

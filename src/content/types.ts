@@ -187,7 +187,11 @@ export interface AirportContent extends PageContentBase {
   /** "Alle Wege in die Stadt" table. Ride-hailing/car sharing only as one generic row, no brands. */
   waysIntoTown?: {
     heading?: string;
-    rows: { mode: string; travelTime?: Copy; night: Copy; sourceIds?: string[] }[];
+    /**
+     * travelTime is required: an empty cell shows a lone "Fahrzeit" label on
+     * phones (live audit F10). Write "von uns nicht geprüft" when it is unknown.
+     */
+    rows: { mode: string; travelTime: Copy; night: Copy; sourceIds?: string[] }[];
     paragraphs?: Copy[];
   };
 }

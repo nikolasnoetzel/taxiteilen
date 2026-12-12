@@ -19,13 +19,13 @@ const route: RouteContent = {
   seo: {
     title: "Taxi Flughafen München ↔ Hauptbahnhof: {p4_rider} pro Person | TaxiTeilen",
     description:
-      "Flughafen München zum Hauptbahnhof im geteilten Taxi: {fact:festpreis-hbf} amtlicher Festpreis, zu viert {p4_rider} pro Mitfahrer. Letzte S8 um {fact:letzte-s8}, erste um {fact:erste-s8}.",
+      "Flughafen München zum Hauptbahnhof im geteilten Taxi: {fact:festpreis-hbf} amtlicher Festpreis, zu viert {p4_rider} pro Mitfahrer. Letzte S8 {fact:letzte-s8}, am Wochenende {fact:letzte-s8-we}.",
     h1: "Taxi teilen: Flughafen München ↔ München",
     primaryQueries: ["taxi flughafen münchen innenstadt kosten"],
   },
   intro: [
     "TaxiTeilen rechnet die Taxifahrt vom Flughafen München nach München mit {fixed_price} Festpreis, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr.",
-    "Das ist der amtliche Festpreis der Münchner Taxitarifordnung zwischen Flughafen und Zone Hauptbahnhof, der zu jeder Uhrzeit gilt. Nachts fährt die letzte S8 um {fact:letzte-s8}, die nächste erst um {fact:erste-s8}.",
+    "Das ist der amtliche Festpreis der Münchner Taxitarifordnung zwischen Flughafen und Zone Hauptbahnhof, der zu jeder Uhrzeit gilt. Nachts fährt die letzte S8 unter der Woche um {fact:letzte-s8}, in den Nächten auf Samstag und Sonntag um {fact:letzte-s8-we}, die nächste erst um {fact:erste-s8}.",
   ],
   facts: [
     {
@@ -56,7 +56,7 @@ const route: RouteContent = {
     facts: [
       {
         id: "letzte-s8",
-        label: "Letzte S8 zum Hauptbahnhof, jede Nacht",
+        label: "Letzte S8 zum Hauptbahnhof unter der Woche",
         value: "1:24 Uhr",
         note: "an München Hbf 2:04 Uhr",
         stand: "2026-12-12",
@@ -114,8 +114,8 @@ const route: RouteContent = {
     sourceIds: ["S7"],
   },
   localTips: [
-    "Laut Stadt München sind die Taxizentralen in der Regel rund um die Uhr besetzt. Der Initiator ruft an, sobald alle gelandet sind und ihr Gepäck habt.",
-    "Der Lufthansa Express Bus fährt ab Terminal 2 zuletzt um 22:25 Uhr zum Hauptbahnhof. Wer später landet, hat bis {fact:letzte-s8} die S8 und danach das Taxi.",
+    "Laut Stadt München sind die Taxizentralen in der Regel rund um die Uhr besetzt. Der Initiator ruft an, sobald alle gelandet sind und ihr euer Gepäck habt.",
+    "Der Lufthansa Express Bus fährt ab Terminal 2 zuletzt um 22:25 Uhr zum Hauptbahnhof. Wer später landet, hat unter der Woche bis {fact:letzte-s8} die S8, in den Nächten auf Samstag und Sonntag bis {fact:letzte-s8-we}, und danach das Taxi.",
   ],
   faq: [
     {
@@ -125,11 +125,11 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich, wenn wir zu viert fahren?",
-      a: "Als Mitfahrer {p4_rider}, inklusive {fee_percent} Servicegebühr. Der Initiator trägt netto {p4_initiator_net}.",
+      a: "Als Mitfahrer {p4_rider}, inklusive {fee_percent} Servicegebühr. Der Initiator trägt netto {p4_initiator_net}, solange der Fahrer nicht mehr als {fixed_price} verlangt.",
     },
     {
       q: "Wann fährt die letzte S-Bahn vom Flughafen München in die Stadt?",
-      a: "Die letzte S8 fährt jede Nacht um {fact:letzte-s8}, in den Nächten auf Samstag und Sonntag zusätzlich um {fact:letzte-s8-we}. Die nächste S8 fährt um {fact:erste-s8}. Stand: {stand}.",
+      a: "Unter der Woche fährt die letzte S8 um {fact:letzte-s8}, in den Nächten auf Samstag und Sonntag um {fact:letzte-s8-we}. Die nächste S8 fährt um {fact:erste-s8}. Stand: {stand}.",
       sourceIds: ["S1", "S2"],
     },
     {

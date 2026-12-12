@@ -12,19 +12,22 @@ import type { NightGuideContent } from "../types";
  * Status: ready. All 13 airport files exist and rows[0] of every airport is
  * its main city (checked 12.12.2026); rows with a recheck show "wird geprüft"
  * (content-strategy §3.1). Set back to "draft" to take the guide offline.
+ * Title, description and h1 name no airport count: not every airport has
+ * verified times yet (live audit F22), so "an allen 13 Flughäfen" would
+ * promise more than the table shows.
  */
 const nightGuide: NightGuideContent = {
   status: "ready",
   updated: "2026-12-12",
   datePublished: "2026-12-12",
   seo: {
-    title: "Nachts gelandet, keine Bahn mehr: letzte Abfahrten an {airports_count} Flughäfen",
+    title: "Nachts gelandet, keine Bahn mehr: letzte Abfahrten am Flughafen",
     description:
-      "Letzte und erste Bahn an {airports_count} deutschen Flughäfen, mit Stand und Quelle. Was du tun kannst, wenn du nach Mitternacht landest.",
-    h1: "Nachts gelandet, keine Bahn mehr: letzte Abfahrten an {airports_count} Flughäfen",
+      "Letzte und erste Bahn an deutschen Flughäfen, mit Stand und Quelle. Was du tun kannst, wenn du nach Mitternacht landest und keine Bahn mehr fährt.",
+    h1: "Nachts gelandet, keine Bahn mehr: letzte Abfahrten an deutschen Flughäfen",
   },
   intro: [
-    "Die Tabelle zeigt für jeden der {airports_count} Flughäfen die letzte und die erste Verbindung in die Stadt, mit Stand und Quelle. Wo die Bahn die ganze Nacht fährt, steht das dort auch. Wo wir den neuen Fahrplan noch prüfen, steht „wird geprüft“.",
+    "Die Tabelle listet {airports_count} Flughäfen. Wo wir die Zeiten geprüft haben, stehen dort die letzte und die erste Verbindung in die Stadt, mit Stand und Quelle. Wo die Bahn die ganze Nacht fährt, steht das dort auch. Wo wir den neuen Fahrplan noch prüfen, steht „wird geprüft“.",
   ],
   before: [
     {

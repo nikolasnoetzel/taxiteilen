@@ -20,7 +20,9 @@ const AirportsIndex = () => {
   const stats: [string, string][] = [
     [String(SNAP_AIRPORTS.length), "Flughäfen"],
     [String(SNAP_ROUTES.length), "Strecken, jede in beide Richtungen"],
-    [`${FEE_PERCENT} %`, "Servicegebühr für Mitfahrer"],
+    // Soft hyphen: the tile is 68px wide on a 320px phone, and without it the
+    // word broke as "Servicegeb / ühr" (hyphens:auto depends on the browser's dictionaries).
+    [`${FEE_PERCENT} %`, "Service\u00ADgebühr für Mitfahrer"],
   ];
 
   return (
@@ -35,7 +37,9 @@ const AirportsIndex = () => {
         />
         <dl className="grid max-w-2xl grid-cols-3 gap-px overflow-hidden rounded-2xl border border-border/70 bg-border/70">
           {stats.map(([v, k]) => (
-            <div key={k} className="flex flex-col-reverse bg-card px-3 py-3 sm:px-4">
+            // justify-end: with column-reverse it packs the tile at the top, so the
+            // three numbers line up however many lines their labels take
+            <div key={k} className="flex flex-col-reverse justify-end bg-card px-3 py-3 sm:px-4">
               <dt className="mt-0.5 text-xs leading-snug text-muted-foreground sm:text-[13px]">{k}</dt>
               <dd className="text-2xl font-bold tracking-tight">{v}</dd>
             </div>
@@ -153,7 +157,7 @@ const AirportsIndex = () => {
             { to: "/so-funktionierts", label: "So funktioniert TaxiTeilen", meta: "Wie der Festpreis geteilt wird und wer was zahlt" },
             {
               to: NIGHT_GUIDE_PATH,
-              label: `Nachts gelandet: letzte Abfahrten an ${SNAP_AIRPORTS.length} Flughäfen`,
+              label: "Nachts gelandet: letzte Abfahrten an deutschen Flughäfen",
             },
             { to: "/faq", label: "Häufige Fragen zu Preis, Bezahlung und Stornierung" },
           ]}

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
-import { CalendarX2, Loader2, Plus, Search } from "lucide-react";
+import { CalendarX2, Loader2, Plus, RotateCw, Search, WifiOff } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { SearchBar } from "@/components/SearchBar";
@@ -9,7 +9,7 @@ import { RideCard } from "@/components/RideCard";
 import { Button } from "@/components/ui/button";
 import { useRideSearch } from "@/hooks/use-rides";
 import { useRoutes } from "@/hooks/use-routes";
-import type { RideDirection } from "@/integrations/supabase/types";
+import { createRideHref, isIsoDay, isUuid, parseDirection, searchHref } from "@/lib/ride-params";
 import { cn } from "@/lib/utils";
 
 /** "2026-12-12" → "Sa., 12. Dez." for the compact search summary. */
@@ -23,12 +23,17 @@ function formatSearchDate(value: string | undefined): string | null {
 
 const SearchResults = () => {
   const [params] = useSearchParams();
-  const routeId = params.get("route") ?? undefined;
-  const direction = (params.get("richtung") as RideDirection) ?? undefined;
-  const date = params.get("datum") ?? undefined;
+  // Malformed values are left out instead of sent: PostgREST would answer a
+  // bad uuid with a 400 (three retries, ~9 s spinner), a bad day cannot be
+  // turned into a time range at all
+  const rawRoute = params.get("route");
+  const routeId = isUuid(rawRoute) ? rawRoute : undefined;
+  const direction = parseDirection(params.get("richtung"));
+  const rawDate = params.get("datum");
+  const date = isIsoDay(rawDate) ? rawDate : undefined;
 
   const { data: routes } = useRoutes();
-  const { data: rides, isLoading } = useRideSearch({ routeId, direction, date });
+  const { data: rides, isLoading, isError, isFetching, refetch } = useRideSearch({ routeId, direction, date });
 
   const routeMap = new Map((routes ?? []).map((r) => [r.id, r]));
   const results = (rides ?? []).filter((r) => routeMap.has(r.route_id));
@@ -48,6 +53,8 @@ const SearchResults = () => {
       : null;
   const showSummary = Boolean(summary) && !editing;
   const dateLabel = formatSearchDate(date);
+  // "Fahrt anbieten" keeps everything that was searched for, the day included
+  const offerHref = createRideHref({ routeId, direction, date });
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -93,6 +100,20 @@ const SearchResults = () => {
             <div className="flex items-center justify-center py-24 text-muted-foreground">
               <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Fahrten werden geladen …
             </div>
+          ) : isError && !rides ? (
+            // The request failed: that says nothing about whether rides exist
+            <div className="mx-auto max-w-md py-12 text-center md:py-20" role="alert">
+              <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-secondary">
+                <WifiOff className="h-6 w-6 text-muted-foreground" />
+              </div>
+              <h2 className="font-display text-xl font-bold">Fahrten konnten nicht geladen werden</h2>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                Gerade klappt die Verbindung nicht. Prüf dein Netz und versuch es noch einmal.
+              </p>
+              <Button className="mt-6 w-full sm:w-auto" onClick={() => void refetch()} disabled={isFetching}>
+                {isFetching ? <Loader2 className="animate-spin" /> : <RotateCw />} Erneut versuchen
+              </Button>
+            </div>
           ) : results.length === 0 ? (
             <motion.div
               initial={{ opacity: 0, y: 16 }}
@@ -102,16 +123,41 @@ const SearchResults = () => {
               <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-secondary">
                 <CalendarX2 className="h-6 w-6 text-muted-foreground" />
               </div>
-              <h2 className="font-display text-xl font-bold">Noch keine Fahrt auf dieser Strecke</h2>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                Sei die erste Person: Biete die Fahrt an und andere schließen sich
-                dir an — jede Mitfahrt senkt deine Kosten.
-              </p>
-              <Button className="mt-6 w-full sm:w-auto" asChild>
-                <Link to={`/fahrt-erstellen${routeId ? `?route=${routeId}&richtung=${direction ?? "to_hub"}${date ? `&datum=${date}` : ""}` : ""}`}>
-                  <Plus /> Fahrt anbieten
-                </Link>
-              </Button>
+              {date && dateLabel ? (
+                // A day was picked: only that day is empty, other days may have rides
+                <>
+                  <h2 className="font-display text-xl font-bold">Keine Fahrt am {dateLabel}</h2>
+                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                    An diesem Tag ist {routeId ? "auf dieser Strecke " : ""}noch keine Fahrt eingestellt.
+                    Schau dir alle Termine an oder biete die Fahrt an diesem Tag selbst an.
+                  </p>
+                  <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
+                    <Button className="w-full sm:w-auto" asChild>
+                      <Link to={offerHref}>
+                        <Plus /> Fahrt anbieten
+                      </Link>
+                    </Button>
+                    <Button variant="outline" className="w-full sm:w-auto" asChild>
+                      <Link to={searchHref({ routeId, direction })}>Alle Termine ansehen</Link>
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h2 className="font-display text-xl font-bold">
+                    {routeId ? "Noch keine Fahrt auf dieser Strecke" : "Gerade keine offene Fahrt"}
+                  </h2>
+                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                    Sei die erste Person: Biete die Fahrt an und andere schließen sich
+                    dir an. Jede Mitfahrt senkt deine Kosten.
+                  </p>
+                  <Button className="mt-6 w-full sm:w-auto" asChild>
+                    <Link to={offerHref}>
+                      <Plus /> Fahrt anbieten
+                    </Link>
+                  </Button>
+                </>
+              )}
             </motion.div>
           ) : (
             <>
@@ -135,7 +181,7 @@ const SearchResults = () => {
                 <p className="text-sm text-muted-foreground">
                   Keine passende Zeit dabei?{" "}
                   <Link
-                    to={`/fahrt-erstellen${routeId ? `?route=${routeId}&richtung=${direction ?? "to_hub"}` : ""}`}
+                    to={offerHref}
                     className="-my-3 inline-block py-3 font-semibold text-foreground underline underline-offset-4 hover:no-underline"
                   >
                     Biete deine eigene Fahrt an

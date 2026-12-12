@@ -15,7 +15,7 @@ const route: RouteContent = {
   seo: {
     title: "Taxi Flughafen Hamburg ↔ Hauptbahnhof: {p4_rider} pro Person",
     description:
-      "Hamburg Airport in die Stadt im geteilten Taxi: {fixed_price} fürs ganze Taxi, zu viert {p4_rider} pro Mitfahrer. Letzte S1 um {fact:letzte-s1}, erste um {fact:erste-s1}.",
+      "Hamburg Airport in die Stadt im geteilten Taxi: {fixed_price} fürs ganze Taxi, zu viert {p4_rider} pro Mitfahrer. Letzte S1 {fact:letzte-s1} (Fr/Sa {fact:letzte-s1-fr}), erste {fact:erste-s1}.",
     h1: "Taxi teilen: Hamburg Airport ↔ Hamburg",
     primaryQueries: ["taxi flughafen hamburg zum hauptbahnhof", "kosten taxi hamburg flughafen innenstadt"],
   },
@@ -122,7 +122,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahlt der Initiator?",
-      a: "Er zahlt keine Servicegebühr. Bietet er vier Plätze an und alle sind gebucht, trägt er netto {p4_initiator_net}. Jeder Platz, der frei bleibt, kommt dazu.",
+      a: "Er zahlt keine Servicegebühr. Bietet er vier Plätze an und alle sind gebucht, trägt er netto {p4_initiator_net}. Jeder Platz, der frei bleibt, kommt dazu. Zeigt der Taxameter mehr als {fixed_price}, trägt er auch die Differenz.",
     },
     {
       q: "Wann fährt die letzte S1 vom Flughafen in die Stadt?",

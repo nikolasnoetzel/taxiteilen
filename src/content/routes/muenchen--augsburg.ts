@@ -48,9 +48,9 @@ const route: RouteContent = {
     },
     {
       id: "letzte-s8",
-      label: "Letzte S8 ab Flughafen, jede Nacht",
+      label: "Letzte S8 ab Flughafen unter der Woche",
       value: "1:24 Uhr",
-      note: "in den Nächten auf Samstag und Sonntag zusätzlich 1:44 Uhr; erste S8 am Morgen 4:04 Uhr",
+      note: "in den Nächten auf Samstag und Sonntag 1:44 Uhr; erste S8 am Morgen 4:04 Uhr",
       stand: "2026-12-12",
       sourceIds: ["S8"],
       needsRecheck: false,
@@ -118,7 +118,7 @@ const route: RouteContent = {
     },
     {
       q: "Wann fährt die letzte S-Bahn vom Flughafen München?",
-      a: "Die letzte S8 fährt jede Nacht um {fact:letzte-s8}, in den Nächten auf Samstag und Sonntag zusätzlich um 1:44 Uhr. Die erste S8 am Morgen fährt um 4:04 Uhr. Stand: {stand}.",
+      a: "Unter der Woche fährt die letzte S8 um {fact:letzte-s8}, in den Nächten auf Samstag und Sonntag um 1:44 Uhr. Die erste S8 am Morgen fährt um 4:04 Uhr. Stand: {stand}.",
       sourceIds: ["S8"],
     },
     {

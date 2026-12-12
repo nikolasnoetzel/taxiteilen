@@ -22,7 +22,7 @@ const hamburg: AirportContent = {
   seo: {
     title: "Taxi Flughafen Hamburg: Kosten, Festpreis, letzte S-Bahn",
     description:
-      "Taxi vom Flughafen Hamburg in die Stadt: {fixed_price} Festpreis bei TaxiTeilen, zu viert {p4_rider} pro Mitfahrer. Letzte S1 um {fact:letzte-s1}, erste um {fact:erste-s1}.",
+      "Taxi vom Flughafen Hamburg in die Stadt: {fixed_price} Festpreis bei TaxiTeilen, zu viert {p4_rider} pro Mitfahrer. Letzte S1 {fact:letzte-s1} (Fr/Sa {fact:letzte-s1-fr}), erste {fact:erste-s1}.",
     h1: "Taxi vom Flughafen Hamburg: Kosten, letzte S-Bahn und Taxi teilen",
     primaryQueries: [
       "taxi flughafen hamburg kosten",
@@ -79,7 +79,7 @@ const hamburg: AirportContent = {
         label: "Hamburger Taxenordnung",
         value: "gültig ab 01.02.2025",
         stand: "2026-12-12",
-        sourceIds: ["S8"],
+        sourceIds: ["S7"],
         needsRecheck: false,
       },
       {
@@ -88,7 +88,7 @@ const hamburg: AirportContent = {
         value: "seit Februar 2025",
         note: "laut Stadt Hamburg",
         stand: "2026-12-12",
-        sourceIds: ["S7"],
+        sourceIds: ["S6"],
         needsRecheck: false,
       },
     ],
@@ -135,7 +135,7 @@ const hamburg: AirportContent = {
         value: "23:45 Uhr",
         note: "an Kiel ZOB 1:14 Uhr; Winterfahrplan November bis Februar; nicht am 24. und 31.12.",
         stand: "2026-12-12",
-        sourceIds: ["S9", "S10"],
+        sourceIds: ["S8", "S9"],
         needsRecheck: false,
       },
     ],
@@ -155,7 +155,7 @@ const hamburg: AirportContent = {
         first: "Bahn: S1 um 4:52 Uhr, an Kiel Hbf 6:55 Uhr. Kielius um 7:15 Uhr, an 8:49 Uhr",
         gap: "Bahn ca. 0:15 bis 4:52 Uhr",
         stand: "2026-12-12",
-        sourceIds: ["S9", "S10", "S11", "S12"],
+        sourceIds: ["S8", "S9", "S10", "S11"],
         needsRecheck: false,
       },
       {
@@ -163,7 +163,7 @@ const hamburg: AirportContent = {
         last: "Keine Direktverbindung; S1 zum Hauptbahnhof, dort RE8 oder RE80",
         first: "Zeiten für den neuen Fahrplan noch nicht geprüft",
         stand: "2026-12-12",
-        sourceIds: ["S13", "S4"],
+        sourceIds: ["S12", "S4"],
         needsRecheck: true,
       },
     ],
@@ -174,7 +174,7 @@ const hamburg: AirportContent = {
     timetableBasis:
       "Fahrplan ab 13.12.2026 (bundesweite Fahrplandaten für die Nächte 15./16. und 18./19.12.2026); Kielius-Winterfahrplan November bis Februar",
     stand: "2026-12-12",
-    sourceIds: ["S1", "S2", "S3", "S4", "S9", "S10", "S11", "S12"],
+    sourceIds: ["S1", "S2", "S3", "S4", "S8", "S9", "S10", "S11"],
     needsRecheck: false,
   },
   waysIntoTown: {
@@ -188,6 +188,7 @@ const hamburg: AirportContent = {
       },
       {
         mode: "Nachtbus 606",
+        travelTime: "von uns nicht geprüft",
         night: "vom Flughafen genannt; Abfahrtszeiten von uns nicht geprüft",
         sourceIds: ["S5"],
       },
@@ -195,7 +196,7 @@ const hamburg: AirportContent = {
         mode: "Taxi",
         travelTime: "je nach Verkehr",
         night: "an den Taxiständen vor Terminal 1 und 2; Taxameter nach Hamburger Taxenordnung",
-        sourceIds: ["S5", "S8"],
+        sourceIds: ["S5", "S7"],
       },
       {
         mode: "Taxi teilen mit TaxiTeilen",
@@ -223,7 +224,7 @@ const hamburg: AirportContent = {
     {
       q: "Was kostet ein Taxi vom Hamburger Flughafen in die Stadt?",
       a: "Bei TaxiTeilen {fixed_price} Festpreis für das ganze Taxi bis zum Hauptbahnhof, berechnet nach der Hamburger Taxenordnung. Zu viert zahlt jeder Mitfahrer {p4_rider}, zu dritt {p3_rider}. Ein Taxi, das du allein am Stand nimmst, fährt nach Taxameter.",
-      sourceIds: ["S8"],
+      sourceIds: ["S7"],
     },
     {
       q: "Wann fährt die letzte S-Bahn vom Flughafen Hamburg?",
@@ -237,7 +238,7 @@ const hamburg: AirportContent = {
     },
     {
       q: "Gibt es einen Festpreis für das Taxi nach Kiel oder Lübeck?",
-      a: "Laut Hamburg Airport kannst du für Ziele außerhalb Hamburgs einen Festpreis mit dem Taxi vereinbaren. Bei TaxiTeilen gelten {kiel.fixed_price} nach Kiel und {luebeck.fixed_price} nach Lübeck für das ganze Taxi; zu viert zahlt jeder Mitfahrer {kiel.p4_rider} beziehungsweise {luebeck.p4_rider}.",
+      a: "Laut Hamburg Airport kannst du für Ziele außerhalb Hamburgs einen Festpreis mit dem Taxi vereinbaren. Bei TaxiTeilen gelten nach Kiel und nach Lübeck je {kiel.fixed_price} für das ganze Taxi; zu viert zahlt jeder Mitfahrer {kiel.p4_rider}.",
       sourceIds: ["S5"],
     },
     {
@@ -283,43 +284,43 @@ const hamburg: AirportContent = {
       accessed: "2026-12-12",
     },
     {
-      id: "S7",
+      id: "S6",
       title: "Stadt Hamburg, Taxifahren in Hamburg",
       url: "https://www.hamburg.de/politik-und-verwaltung/behoerden/bvm/die-themen-der-behoerde/fuer-taxi-fahrgaeste/taxifahren-in-hamburg-414852",
       accessed: "2026-12-12",
     },
     {
-      id: "S8",
+      id: "S7",
       title: "Hamburger Taxenordnung, gültig ab 01.02.2025",
       url: "https://www.hamburg.de/resource/blob/1012264/a78519b486f2ab00dfe2b72411cbe683/taxi-taxenordnung-download-02-2025-data.pdf",
       accessed: "2026-12-12",
     },
     {
-      id: "S9",
+      id: "S8",
       title: "Kielius, Winterfahrplan „Gültig von November bis Februar“",
       url: "https://kielius-onlinebuchung.de/media/Sol/pdf/2026/KIELIUS_Aktualisierung_Winterfahrplan_2026.pdf",
       accessed: "2026-12-12",
     },
     {
-      id: "S10",
+      id: "S9",
       title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim hvv), Abfahrten Bushaltestelle Hamburg Airport, 15.12.2026 (Kielius 23:45 Uhr)",
       url: "https://www.hvv.de/de/fahrplaene/abruf-fahrplaninfos/fahrplanauskunft-webseite",
       accessed: "2026-12-12",
     },
     {
-      id: "S11",
+      id: "S10",
       title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim hvv), Hamburg Airport → Kiel Hbf, Nacht 15./16.12.2026",
       url: "https://www.hvv.de/de/fahrplaene/abruf-fahrplaninfos/fahrplanauskunft-webseite",
       accessed: "2026-12-12",
     },
     {
-      id: "S12",
+      id: "S11",
       title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim hvv), Hamburg Airport → Kiel Hbf, erste Verbindungen 16.12.2026",
       url: "https://www.hvv.de/de/fahrplaene/abruf-fahrplaninfos/fahrplanauskunft-webseite",
       accessed: "2026-12-12",
     },
     {
-      id: "S13",
+      id: "S12",
       title: "DB-Aushang Abfahrt Hamburg Hbf, Fahrplan 2026 (für Lübeck, wird für 2027 geprüft)",
       url: "https://www.bahnhof.de/downloads/schedule/Regeltafel_2514.pdf",
       accessed: "2026-12-12",

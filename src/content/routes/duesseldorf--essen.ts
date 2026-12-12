@@ -52,7 +52,7 @@ const route: RouteContent = {
     hasHardNightGap: true,
     paragraphs: [
       "In allen geprüften Nächten fährt die letzte Verbindung um {fact:s11-s6}: mit der S11 vom Terminal und Umstieg in die S6. In der Nacht auf Samstag fahren zusätzlich Bus 721 und RE1 (an Essen Hbf 2:50 Uhr).",
-      "Am Bahnhof Düsseldorf Flughafen fährt die S1 nach Essen die ganze Nacht stündlich: {fact:s1-fernbahnhof}. Erreichen kannst du sie nachts aber nicht, denn der SkyTrain fährt {fact:skytrain}.",
+      "Am Bahnhof Düsseldorf Flughafen fährt die S1 nach Essen die ganze Nacht stündlich: {fact:s1-fernbahnhof}. Die Fahrten ab 1:48 Uhr erreichst du aber nicht, denn der SkyTrain fährt {fact:skytrain}.",
       "Die erste Verbindung am Morgen fährt {fact:erste}. Mit dem Taxi bist du in etwa {duration_min} Minuten in Essen.",
     ],
     facts: [
@@ -164,8 +164,8 @@ const route: RouteContent = {
       sourceIds: ["S2", "S4"],
     },
     {
-      q: "Was zahle ich als Initiator?",
-      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer 48 Stunden nach der Abfahrt ausgezahlt. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu.",
+      q: "Was zahle ich als Initiator auf der Strecke nach {city_name}?",
+      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zeigt der Taxameter mehr als {fixed_price}, trägst du auch die Differenz.",
     },
   ],
   doNotClaim: ["bis zu 75", "Am Flughafen Düsseldorf gibt es nachts keine Taxis.", "keine Taxis"],

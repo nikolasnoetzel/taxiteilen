@@ -259,6 +259,26 @@ describe("head and JSON-LD", () => {
     const guide = JSON.stringify(jsonLdOf(renderPageHead(getCatalogEntry("/ratgeber/nachts-gelandet-kein-anschluss")!)));
     expect(guide).toContain("Article");
   });
+
+  it("marks up each FAQ question+answer pair on one page only; the home FAQ repeats /faq and carries none (live audit F02)", () => {
+    expect(JSON.stringify(jsonLdOf(renderPageHead(getCatalogEntry("/")!)))).not.toContain("FAQPage");
+    type Q = { name: string; acceptedAnswer?: { text: string } };
+    type LdNode = { "@type"?: string | string[]; "@graph"?: LdNode[]; mainEntity?: Q[] };
+    const seen = new Map<string, string>();
+    for (const e of catalog) {
+      for (const ld of jsonLdOf(renderPageHead(e)) as LdNode[]) {
+        for (const n of [ld, ...(ld["@graph"] ?? [])]) {
+          if (![n["@type"]].flat().includes("FAQPage")) continue;
+          for (const q of n.mainEntity ?? []) {
+            const key = `${q.name}\u0000${q.acceptedAnswer?.text ?? ""}`;
+            const first = seen.get(key) ?? e.path;
+            expect(first, `${e.path} repeats "${q.name}"`).toBe(e.path);
+            seen.set(key, first);
+          }
+        }
+      }
+    }
+  });
 });
 
 // ---------------------------------------------------------------- static files
@@ -413,6 +433,69 @@ describe("content lint", () => {
         }
       }
     }
+  });
+
+  // Live audit 12.12.2026: guards so these errors cannot come back.
+
+  it("numbers sources S1 to Sn without gaps and links readable https pages, no API endpoints (F01, F31)", () => {
+    for (const { name, c } of [...all, ...pageModules]) {
+      const sources = (c as { sources?: { id: string; url: string }[] }).sources ?? [];
+      expect(sources.map((s) => s.id), name).toEqual(sources.map((_, i) => `S${i + 1}`));
+      for (const s of sources) {
+        const u = new URL(s.url);
+        expect(u.protocol, `${name} ${s.id}`).toBe("https:");
+        expect(u.hostname, `${name} ${s.id}: API host`).not.toMatch(/^(api|webapi|rest)\.|\.transport\.rest$/i);
+        expect(u.pathname, `${name} ${s.id}: API path`).not.toMatch(/(^|\/)(api|webapi|rest)(\/|$)|\.json$/i);
+      }
+    }
+  });
+
+  it("gives every way into town a travel time (F10, F31)", () => {
+    for (const c of allAirportContent()) {
+      for (const row of c.waysIntoTown?.rows ?? []) expect(row.travelTime.trim(), `${c.airportSlug} ${row.mode}`).not.toBe("");
+    }
+  });
+
+  it("states payout timing as \"frühestens 48 Stunden\" (F03)", () => {
+    const payout = /48 Stunden nach (der |dem )?(Abfahrt|Fahrt|Abflug)|nach 48 Stunden/g;
+    const texts = [
+      ...all.flatMap(({ name, c, t }) => copyStrings(c).map(({ s }) => ({ name, s: t(s) }))),
+      ...pageModules.flatMap(({ name, c }) => copyStrings(c).map(({ s }) => ({ name, s: fill(s, { where: name }) }))),
+    ];
+    for (const { name, s } of texts) {
+      for (const m of s.matchAll(payout)) {
+        const before = s.slice(Math.max(0, m.index! - 80), m.index);
+        if (/\b(bis|innerhalb von|spätestens)\s*$/i.test(before)) continue; // a deadline, not a payout date
+        expect(before, `${name}: ${s}`).toMatch(/frühestens|nicht vor/i);
+      }
+    }
+  });
+
+  it("addresses the reader with du, never with Sie/Ihr (quotes in „…“ excepted) (F32)", () => {
+    const formal = /(?<=[a-zäöüß,;)]\s+)(Sie|Ihnen|Ihr|Ihre|Ihrem|Ihren|Ihrer|Ihres)\b/;
+    const quotes = /„[^“”]*[“”]|“[^”]*”|"[^"]*"|»[^«]*«/g;
+    for (const { name, c } of [...all, ...pageModules]) {
+      for (const { key, s } of copyStrings(c)) expect(s.replace(quotes, " "), `${name} ${key}`).not.toMatch(formal);
+      // Fact notes can be reader-facing too.
+      for (const f of JSON.stringify(c).match(/"note":"(?:[^"\\]|\\.)*"/g) ?? []) {
+        expect(JSON.parse(`{${f}}`).note.replace(quotes, " "), `${name} note`).not.toMatch(formal);
+      }
+    }
+  });
+
+  it("never prints the same amount twice in \"X beziehungsweise X\" (F30)", () => {
+    const pair = /(\d[\d.]*(?:,\d{2})?\s?€)\s+(?:beziehungsweise|bzw\.|oder|und)\s+(\d[\d.]*(?:,\d{2})?\s?€)/g;
+    for (const { name, c, t } of all) {
+      for (const { s } of copyStrings(c)) {
+        for (const m of t(s).matchAll(pair)) expect(m[2], `${name}: ${t(s)}`).not.toBe(m[1]);
+      }
+    }
+  });
+
+  it("keeps Kiel and Lübeck at one price while the Hamburg FAQ says \"je\" (F30)", () => {
+    // src/content/airports/hamburg.ts: "nach Kiel und nach Lübeck je {kiel.fixed_price}".
+    // If the prices ever differ, rewrite that answer with {luebeck.fixed_price} and {luebeck.p4_rider}.
+    expect(getSnapRoute("HAM:luebeck")!.fixedPriceCents).toBe(getSnapRoute("HAM:kiel")!.fixedPriceCents);
   });
 
   it("lists placeholders that exist (sanity check of the template helper)", () => {

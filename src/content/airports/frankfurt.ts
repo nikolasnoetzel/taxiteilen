@@ -112,7 +112,7 @@ const frankfurt: AirportContent = {
     hasHardNightGap: false,
     paragraphs: [
       "Vom Flughafen Frankfurt kommst du auch nachts mit der S-Bahn weg. Laut RMV fährt die S8 von Montag bis Freitag jede Nacht, stündlich oder halbstündlich. In den Nächten auf Samstag und Sonntag und vor Feiertagen fahren S1 bis S6 und S8 durchgehend.",
-      "In der Nacht auf Mittwoch fuhr die S8 zum Hauptbahnhof unter anderem um {fact:s8-hbf-mi}. Einige dieser Fahrten starteten in dieser Woche am Fernbahnhof, etwa 5 Minuten zu Fuß. In der Nacht auf Samstag fährt sie {fact:s8-hbf-sa}.",
+      "In der Nacht auf Mittwoch fährt die S8 zum Hauptbahnhof unter anderem um {fact:s8-hbf-mi}. Einige dieser Fahrten starten am Fernbahnhof, etwa 5 Minuten zu Fuß. In der Nacht auf Samstag fährt sie {fact:s8-hbf-sa}.",
       "Nach Mainz und Wiesbaden fährt die S8 in Nächten unter der Woche nach etwa 1:30 Uhr stündlich. Nach Darmstadt steigst du in Frankfurt um, und in den Nächten Montag bis Donnerstag gibt es dabei eine Lücke. Deren Zeiten prüfen wir für den neuen Fahrplan noch.",
     ],
     facts: [
@@ -120,7 +120,7 @@ const frankfurt: AirportContent = {
         id: "s8-hbf-mi",
         label: "S8 zum Hauptbahnhof, Nacht auf Mittwoch (Auswahl)",
         value: "0:01, 1:01, 1:29, 2:00, 2:29, 3:00 und 3:29 Uhr",
-        note: "einige Abfahrten in dieser Woche ab Fernbahnhof, etwa 5 Minuten Fußweg",
+        note: "einige dieser Abfahrten ab Fernbahnhof, etwa 5 Minuten Fußweg",
         stand: "2026-12-12",
         sourceIds: ["S4"],
         needsRecheck: false,
@@ -191,6 +191,7 @@ const frankfurt: AirportContent = {
     rows: [
       {
         mode: "S8 zum Hauptbahnhof",
+        travelTime: "etwa 13 bis 16 Minuten",
         night: "auch nachts, unter der Woche stündlich oder halbstündlich, am Wochenende durchgehend",
         sourceIds: ["S3", "S4"],
       },
@@ -220,6 +221,7 @@ const frankfurt: AirportContent = {
       },
       {
         mode: "Fahrdienst-App",
+        travelTime: "wie Taxi",
         night: "eigene Abholzonen an Terminal 1 (P31) und Terminal 3 (P62)",
         sourceIds: ["S1"],
       },
@@ -266,7 +268,7 @@ const frankfurt: AirportContent = {
     },
     {
       q: "Wie komme ich nach 23 Uhr vom Flughafen Frankfurt in die Stadt?",
-      a: "Mit der S8, sie fährt auch nachts. In der Nacht auf Mittwoch fuhr sie zum Hauptbahnhof unter anderem um {fact:s8-hbf-mi}, in der Nacht auf Samstag {fact:s8-hbf-sa}. Taxis stehen laut Flughafen rund um die Uhr bereit. Stand {stand}.",
+      a: "Mit der S8, sie fährt auch nachts. In der Nacht auf Mittwoch fährt sie zum Hauptbahnhof unter anderem um {fact:s8-hbf-mi}, in der Nacht auf Samstag {fact:s8-hbf-sa}. Taxis stehen laut Flughafen rund um die Uhr bereit. Stand {stand}.",
       sourceIds: ["S1", "S4", "S5"],
     },
     {

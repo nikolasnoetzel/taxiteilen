@@ -91,8 +91,11 @@ export const OG_IMAGE_HEIGHT = 630;
 
 /**
  * The home page renders the home-faq.ts items (src/components/home/
- * HomeFaqSection.tsx), so its FAQPage markup matches the visible FAQ. Set to
- * false if the home page ever stops rendering them.
+ * HomeFaqSection.tsx), but its JSON-LD carries no FAQPage: most of those
+ * questions are also on /faq, and Google wants an FAQ that repeats across a
+ * site marked up only once. /faq holds the FAQPage for them
+ * (scripts/check-content.mjs fails on a question + answer pair that appears
+ * in the FAQPage markup of two pages).
  */
 export const HOME_RENDERS_CONTENT_FAQ = true;
 
@@ -113,7 +116,7 @@ const LEGAL_PAGES = [
     description:
       "Allgemeine Geschäftsbedingungen von TaxiTeilen: Buchung, Bezahlung, Stornierung und Auszahlung bei geteilten Taxifahrten.",
     h1: "Allgemeine Geschäftsbedingungen",
-    lastmod: "2026-12-11",
+    lastmod: "2026-12-12",
     placeholders: true,
   },
   {
@@ -122,7 +125,7 @@ const LEGAL_PAGES = [
     title: "Datenschutzerklärung | TaxiTeilen",
     description: "Welche Daten TaxiTeilen verarbeitet, wofür und wie lange, und welche Rechte du hast.",
     h1: "Datenschutzerklärung",
-    lastmod: "2026-12-11",
+    lastmod: "2026-12-12",
     placeholders: true,
   },
   {
@@ -365,7 +368,6 @@ function buildCatalog(): PageEntry[] {
         websiteNode(),
         webPageNode({ path: "/", name: SITE_NAME, description: homeDescription, dateModified: homeLastmod, hasBreadcrumb: false }),
       ];
-      if (HOME_RENDERS_CONTENT_FAQ) nodes.push(faqNode("/", filledFaq(homeFaq.items, (s) => g(s))));
       return graph(nodes);
     },
     markdown: () => routesIndexMarkdown("TaxiTeilen", airports),
@@ -462,7 +464,7 @@ function buildCatalog(): PageEntry[] {
       }),
     ],
     markdown: () => globalMarkdown("guide"),
-    llmsSummary: "Letzte und erste Bahn an allen Flughäfen, mit Stand und Quelle",
+    llmsSummary: "Letzte und erste Bahn an deutschen Flughäfen, mit Stand und Quelle",
   });
 
   const credits = globalEntry({

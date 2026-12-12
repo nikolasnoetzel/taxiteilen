@@ -131,7 +131,7 @@ const route: RouteContent = {
     },
     {
       q: "Wer bestellt und bezahlt das Taxi?",
-      a: "Der Initiator. Er bestellt das Taxi, zum Beispiel bei Taxi-Ruf Bremen, und bezahlt den Fahrer. Die Mitfahrer zahlen ihren Anteil vorab bei TaxiTeilen; der Initiator bekommt ihn 48 Stunden nach der Abfahrt ausgezahlt.",
+      a: "Der Initiator. Er bestellt das Taxi, zum Beispiel bei Taxi-Ruf Bremen, und bezahlt den Fahrer. Die Mitfahrer zahlen ihren Anteil vorab bei TaxiTeilen; der Initiator bekommt ihn frühestens 48 Stunden nach der Abfahrt ausgezahlt.",
     },
     {
       q: "Gilt der Preis auch vom Hauptbahnhof zum Flughafen?",

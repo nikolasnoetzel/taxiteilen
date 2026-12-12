@@ -2,9 +2,9 @@ import type { HomeFaqContent } from "../types";
 
 /**
  * FAQ on the home page. Numbers come from placeholders ({HAM:kiel.p4_rider} …),
- * never typed. Rendered by HomeFaqSection (src/components/home); the home
- * JSON-LD FAQPage uses the same items (HOME_RENDERS_CONTENT_FAQ in
- * src/content/catalog.ts).
+ * never typed. Rendered by HomeFaqSection (src/components/home). Most items
+ * repeat /faq, so the home page has no FAQPage JSON-LD; /faq carries it
+ * (HOME_RENDERS_CONTENT_FAQ in src/content/catalog.ts).
  */
 const homeFaq: HomeFaqContent = {
   updated: "2026-12-12",
@@ -28,7 +28,7 @@ const homeFaq: HomeFaqContent = {
     },
     {
       q: "Was zahlt der Initiator?",
-      a: "Er zahlt das Taxi direkt beim Fahrer und bekommt 48 Stunden nach der Abfahrt die Anteile der Mitfahrer. Eine Servicegebühr zahlt er nicht. Bei vier Plätzen nach Kiel trägt er netto {HAM:kiel.p4_initiator_net}. Um eine Fahrt anzulegen, richtest du einmal ein Auszahlungskonto bei unserem Zahlungsdienstleister Stripe ein.",
+      a: "Er zahlt das Taxi direkt beim Fahrer und bekommt frühestens 48 Stunden nach der Abfahrt die Anteile der Mitfahrer. Eine Servicegebühr zahlt er nicht. Bei vier Plätzen nach Kiel trägt er netto {HAM:kiel.p4_initiator_net}. Um eine Fahrt anzulegen, richtest du einmal ein Auszahlungskonto bei unserem Zahlungsdienstleister Stripe ein.",
     },
     {
       q: "Wie bezahle ich?",

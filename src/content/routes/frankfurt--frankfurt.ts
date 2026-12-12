@@ -47,7 +47,7 @@ const route: RouteContent = {
     hasHardNightGap: false,
     paragraphs: [
       "Die S8 fährt vom Flughafen auch nachts zum Hauptbahnhof. Laut RMV fährt sie von Montag bis Freitag jede Nacht, stündlich oder halbstündlich. In den Nächten auf Samstag und Sonntag und vor Feiertagen fahren die S-Bahnen durchgehend.",
-      "In der Nacht auf Mittwoch fuhr die S8 zum Hauptbahnhof unter anderem um {fact:s8-hbf-mi}. Einige dieser Fahrten starteten in dieser Woche am Fernbahnhof, etwa 5 Minuten zu Fuß. In der Nacht auf Samstag fährt sie {fact:s8-hbf-sa}.",
+      "In der Nacht auf Mittwoch fährt die S8 zum Hauptbahnhof unter anderem um {fact:s8-hbf-mi}. Einige dieser Fahrten starten am Fernbahnhof, etwa 5 Minuten zu Fuß. In der Nacht auf Samstag fährt sie {fact:s8-hbf-sa}.",
       "Länger als etwa eine Stunde wartest du in den geprüften Nächten nicht. Mit Gepäck, nach einem langen Flug oder mit einem Ziel abseits der S-Bahn ist das Taxi trotzdem bequemer, und zu viert kostet es pro Kopf {p4_rider}.",
     ],
     facts: [
@@ -55,7 +55,7 @@ const route: RouteContent = {
         id: "s8-hbf-mi",
         label: "S8 zum Hauptbahnhof, Nacht auf Mittwoch (Auswahl)",
         value: "0:01, 1:01, 1:29, 2:00, 2:29, 3:00 und 3:29 Uhr",
-        note: "einige Abfahrten in dieser Woche ab Fernbahnhof, etwa 5 Minuten Fußweg",
+        note: "einige dieser Abfahrten ab Fernbahnhof, etwa 5 Minuten Fußweg",
         stand: "2026-12-12",
         sourceIds: ["S4"],
         needsRecheck: false,
@@ -179,8 +179,8 @@ const route: RouteContent = {
       sourceIds: ["S3", "S4", "S5"],
     },
     {
-      q: "Was zahle ich als Initiator?",
-      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer 48 Stunden nach der Abfahrt ausgezahlt. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zeigt der Taxameter mehr als {fixed_price}, trägst du auch die Differenz.",
+      q: "Was zahle ich als Initiator auf der Strecke nach {city_name}?",
+      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zeigt der Taxameter mehr als {fixed_price}, trägst du auch die Differenz.",
     },
   ],
   doNotClaim: [

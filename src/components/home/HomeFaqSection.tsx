@@ -5,8 +5,9 @@ import { filledFaq } from "@/content/catalog";
 import { fill } from "@/content/template";
 
 /**
- * Home FAQ from src/content/pages/home-faq.ts (numbers from data, same text
- * the home FAQPage JSON-LD uses, see HOME_RENDERS_CONTENT_FAQ).
+ * Home FAQ from src/content/pages/home-faq.ts (numbers from data; see
+ * HOME_RENDERS_CONTENT_FAQ). The home page carries no FAQPage JSON-LD: the
+ * FAQ markup lives on /faq only, so no question is marked up twice.
  * Native <details>: the answers are in the prerendered HTML.
  */
 const ITEMS = filledFaq(homeFaq.items, (s) => fill(s, { where: "home FAQ" }));

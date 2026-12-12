@@ -17,7 +17,7 @@ const AGB = () => {
               Allgemeine Geschäftsbedingungen
             </h1>
             <Badge variant="outline" className="text-muted-foreground">
-              Zuletzt aktualisiert: 11. Dezember 2026
+              Zuletzt aktualisiert: 12. Dezember 2026
             </Badge>
           </header>
 
@@ -43,11 +43,11 @@ const AGB = () => {
               <p>Der Initiator legt eine Fahrt an und ist verpflichtet:</p>
               <ul className="list-disc space-y-2 pl-6">
                 <li>vor Veröffentlichung der Fahrt ein Auszahlungskonto über Stripe einzurichten,</li>
-                <li>das Taxi rechtzeitig (spätestens 60 Minuten vor der geplanten Abfahrt) telefonisch zu bestellen,</li>
+                <li>für die vereinbarte Abfahrt ein Taxi zu bestellen oder am Taxistand zu nehmen,</li>
                 <li>den Taxifahrer direkt zu bezahlen und</li>
                 <li>die Gruppe über Treffpunkt und Details zu informieren.</li>
               </ul>
-              <p>Als Gegenleistung erhält der Initiator die Fahrtanteile aller zahlenden Mitfahrenden automatisch ausgezahlt (ca. 48 Stunden nach Abfahrt). Sagt der Initiator eine Fahrt weniger als 24 Stunden vor Abfahrt ab oder erscheint er nicht, erhalten alle Mitfahrenden ihre Zahlung vollständig zurück; das Konto des Initiators wird verwarnt und nach drei Verwarnungen gesperrt.</p>
+              <p>Als Gegenleistung erhält der Initiator die Fahrtanteile aller zahlenden Mitfahrenden automatisch ausgezahlt, frühestens 48 Stunden nach Abfahrt. Meldet ein Nutzer bis dahin, dass die Fahrt nicht stattgefunden hat, wird die Auszahlung bis zur Klärung ausgesetzt (§ 6). Sagt der Initiator eine Fahrt weniger als 24 Stunden vor Abfahrt ab oder erscheint er nicht, erhalten alle Mitfahrenden ihre Zahlung vollständig zurück; das Konto des Initiators wird verwarnt und nach drei Verwarnungen gesperrt.</p>
             </section>
 
             <section className="space-y-4">
@@ -56,7 +56,7 @@ const AGB = () => {
               <div className="rounded-lg border border-border bg-card p-4">
                 <p className="text-sm"><strong>Beispiel:</strong> Strecke mit Festpreis 120 €, 4 Plätze → Anteil 30 € pro Platz. Ein Mitfahrender zahlt 34,50 € (30 € Anteil + 4,50 € Servicegebühr). Der Initiator zahlt das Taxi (120 €) und erhält je Mitfahrenden 30 € ausgezahlt.</p>
               </div>
-              <p>Der Anteil pro Platz richtet sich nach den angebotenen Plätzen, nicht nach der tatsächlichen Belegung. Weicht der Taxameterpreis vom Festpreis ab, geht dies zu Lasten bzw. zu Gunsten des Initiators.</p>
+              <p>Der Anteil pro Platz richtet sich nach den angebotenen Plätzen, nicht nach der tatsächlichen Belegung. Einen Platz, der frei bleibt, trägt der Initiator. Die Anteile der Mitfahrenden richten sich immer nach dem Festpreis und ändern sich nicht, wenn der Fahrer einen anderen Betrag verlangt. Wo mit dem Taxiunternehmen ein Festpreis vereinbart werden kann, vereinbart der Initiator ihn bei der Bestellung. Verlangt der Fahrer mehr als den Festpreis, trägt der Initiator die Differenz.</p>
               <p>Die Zahlung erfolgt über Stripe (Karte, Apple Pay, Google Pay). Die Beträge werden bis zur Auszahlung an den Initiator treuhänderisch auf dem Stripe-Konto der Plattform gehalten. TaxiTeilen ist kein Zahlungsdienstleister im Sinne des Zahlungsdiensteaufsichtsgesetzes (ZAG), da die Zahlungsabwicklung ausschließlich durch Stripe als lizenziertem Zahlungsdienstleister erfolgt.</p>
             </section>
 
@@ -118,7 +118,7 @@ const AGB = () => {
             <section className="space-y-4">
               <h2 className="font-display text-xl font-bold text-foreground">§ 10 Anwendbares Recht und Gerichtsstand</h2>
               <p>Es gilt deutsches Recht unter Ausschluss des UN-Kaufrechts. Gerichtsstand für Kaufleute ist München.</p>
-              <p>Stand: 11. Dezember 2026</p>
+              <p>Stand: 12. Dezember 2026</p>
             </section>
           </div>
         </article>

@@ -18,8 +18,19 @@ export function StickyRouteBar({ route }: { route: SnapRoute }) {
   return (
     <div className="glass sticky bottom-0 z-30 border-t border-border/60 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-8px_24px_-16px_hsl(24_10%_9%/0.18)] lg:hidden">
       <div className="container">
-        <p className="truncate text-[13px] text-muted-foreground">
-          <span className="font-semibold text-foreground">{label}</span> · {formatEur(p4.riderCents, "always")} p.&nbsp;P. zu viert
+        {/* One line. The price and "zu viert" never get cut: only the place
+            name truncates, and phones show the short "FRA → Frankfurt am Main"
+            (the full label stays for screen readers and from sm). */}
+        <p className="flex min-w-0 items-baseline text-[13px] text-muted-foreground">
+          <span className="min-w-0 truncate font-semibold text-foreground">
+            <span aria-hidden className="sm:hidden">
+              {route.hub.code} → {route.city.name}
+            </span>
+            <span className="max-sm:sr-only">{label}</span>
+          </span>
+          <span className="shrink-0 whitespace-nowrap">
+            &nbsp;·&nbsp;{formatEur(p4.riderCents, "always")} p.&nbsp;P. zu viert
+          </span>
         </p>
         <div className="mt-2 grid grid-cols-2 gap-2">
           <Button asChild className="h-12 px-3 text-[15px]">

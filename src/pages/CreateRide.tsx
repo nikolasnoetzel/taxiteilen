@@ -258,6 +258,12 @@ const CreateRide = () => {
   };
 
   const showSignIn = !authLoading && !user;
+  // Back here after signing in (password, mail link or the code from the mail:
+  // Auth and AuthConfirm keep the query string) with route, direction and day
+  // still picked
+  const signInHref = `/auth?redirect=${encodeURIComponent(
+    params.toString() ? `/fahrt-erstellen?${params.toString()}` : "/fahrt-erstellen",
+  )}`;
   const showConnectGate = Boolean(user && !connectLoading && !connect?.onboarded);
   // Phones: once a route is picked the publish button moves into a bar fixed
   // to the bottom of the screen (the in-page button is then hidden below md).
@@ -290,8 +296,8 @@ const CreateRide = () => {
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
             <h1 className="text-3xl font-bold md:text-4xl">Fahrt anbieten</h1>
             <p className="mt-2 text-muted-foreground">
-              Du legst die Fahrt an, bestellst das Taxi und zahlst den Fahrer —
-              die Anteile deiner Mitfahrer bekommst du automatisch ausgezahlt.
+              Du legst die Fahrt an, bestellst das Taxi und zahlst den Fahrer.
+              Die Anteile deiner Mitfahrer bekommst du automatisch ausgezahlt.
             </p>
           </motion.div>
 
@@ -301,7 +307,7 @@ const CreateRide = () => {
                 Melde dich an, um eine Fahrt anzubieten.
               </p>
               <Button asChild className="w-full sm:w-auto">
-                <Link to={`/auth?redirect=${encodeURIComponent("/fahrt-erstellen")}`}>Anmelden</Link>
+                <Link to={signInHref}>Anmelden</Link>
               </Button>
             </div>
           ) : (
@@ -476,8 +482,9 @@ const CreateRide = () => {
                   <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
                     <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     Mitfahrer zahlen ihren Anteil + 15 % Servicegebühr. Die Auszahlung
-                    an dich erfolgt automatisch 48 Stunden nach der Fahrt. Du zahlst
-                    den Taxifahrer direkt.
+                    an dich läuft automatisch, frühestens 48 Stunden nach der Abfahrt.
+                    Meldet jemand, dass die Fahrt nicht stattgefunden hat, wartet sie,
+                    bis wir den Fall geprüft haben. Du zahlst den Taxifahrer direkt.
                   </p>
                 </div>
               )}

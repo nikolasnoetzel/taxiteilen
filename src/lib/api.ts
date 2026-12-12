@@ -10,7 +10,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   connect_onboarding_required: "Richte zuerst den Zahlungsempfang ein, um Fahrten anzubieten.",
   group_not_found: "Diese Fahrt existiert nicht mehr.",
   group_not_joinable: "Dieser Fahrt kann nicht mehr beigetreten werden.",
-  too_close_to_departure: "Die Abfahrt ist zu knapp — Beitritt ist bis 1 Stunde vorher möglich.",
+  too_close_to_departure: "Die Abfahrt ist zu knapp. Beitreten kannst du bis 1 Stunde vor Abfahrt.",
   already_member: "Du bist bei dieser Fahrt bereits dabei.",
   not_enough_seats: "Nicht genügend freie Plätze.",
   departure_too_soon: "Die Abfahrt muss mindestens 1 Stunde in der Zukunft liegen.",
@@ -37,9 +37,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   // Admin (resolve-dispute). These only stand in when the function sends no
   // text of its own (see SERVER_TEXT_FIRST).
   chargeback_decision_required:
-    "Bei einer Kartenrückbuchung entscheidet die Bank über das Geld — erstatten oder auflösen geht hier nicht. Schließe den Fall mit „Auszahlung freigeben“ (Rückbuchung gewonnen oder Verlust übernommen) oder mit „Rückbuchung verloren“.",
+    "Bei einer Kartenrückbuchung entscheidet die Bank über das Geld, erstatten oder auflösen geht hier nicht. Schließe den Fall mit „Auszahlung freigeben“ (Rückbuchung gewonnen oder Verlust übernommen) oder mit „Rückbuchung verloren“.",
   transfer_exists_check_by_hand:
-    "Die Auszahlung an den Initiator ist doch erfolgt (jetzt vermerkt), deshalb wurde nichts erstattet. Erstatte erst, nachdem du den Transfer im Stripe-Dashboard zurückgebucht hast — oder schließe den Fall mit „Auszahlung freigeben“.",
+    "Die Auszahlung an den Initiator ist doch erfolgt (jetzt vermerkt), deshalb wurde nichts erstattet. Erstatte erst, nachdem du den Transfer im Stripe-Dashboard zurückgebucht hast, oder schließe den Fall mit „Auszahlung freigeben“.",
   chargeback_open:
     "Für diese Zahlung läuft eine Kartenrückbuchung, Stripe lässt keine Erstattung zu. Entscheide zuerst die Rückbuchung und dann diesen Fall.",
   not_a_chargeback: "„Rückbuchung verloren“ gibt es nur für Kartenrückbuchungen.",
@@ -57,7 +57,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   weak_password: "Dein Passwort braucht mindestens 8 Zeichen.",
   invalid_name: "Bitte gib deinen vollständigen Namen ein.",
   terms_required: "Bitte akzeptiere AGB und Datenschutzerklärung.",
-  rate_limited: "Zu viele Versuche — bitte warte einen Moment.",
+  rate_limited: "Zu viele Versuche. Bitte warte einen Moment.",
   signup_failed: "Die Registrierung hat nicht geklappt. Bitte versuche es erneut.",
   invalid_flight_number: "Bitte gib eine gültige Flugnummer ein, z. B. LH2042.",
   not_an_airport_pickup: "Flugnummern gibt es nur bei Fahrten ab dem Flughafen.",

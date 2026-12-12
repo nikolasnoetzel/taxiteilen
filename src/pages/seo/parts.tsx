@@ -65,15 +65,21 @@ export function SeoPage({
   );
 }
 
-/** Visible breadcrumb; the same trail as the BreadcrumbList JSON-LD (catalog entry). One row, scrolls sideways on phones. */
+/**
+ * Visible breadcrumb; the same trail as the BreadcrumbList JSON-LD (catalog
+ * entry). Wraps onto a second row when it does not fit (a 320px phone on a
+ * route page): a sideways-scrolling row started at the left, so the current
+ * page, the one crumb that matters, was the part cut off. Each crumb keeps
+ * its 44px tap height; a single crumb never breaks inside.
+ */
 export function Breadcrumbs({ crumbs }: { crumbs: Crumb[] }) {
   return (
-    <nav aria-label="Brotkrumen" className="-mx-5 md:mx-0">
-      <ol className="no-scrollbar flex items-center overflow-x-auto whitespace-nowrap px-5 text-[13px] text-muted-foreground md:px-0 md:text-sm">
+    <nav aria-label="Brotkrumen">
+      <ol className="flex flex-wrap items-center text-[13px] text-muted-foreground md:text-sm">
         {crumbs.map((c, i) => {
           const last = i === crumbs.length - 1;
           return (
-            <li key={c.path} className="flex shrink-0 items-center">
+            <li key={c.path} className="flex min-w-0 items-center whitespace-nowrap">
               {i > 0 && <ChevronRight className="mx-1 h-3.5 w-3.5 shrink-0 opacity-50" aria-hidden />}
               {last ? (
                 <span aria-current="page" className="inline-flex h-11 items-center font-medium text-foreground">
@@ -272,6 +278,34 @@ export function StandLine({
       )}
     </span>
   );
+}
+
+/**
+ * Stand line of a whole section, printed below its fact box. Left out when it
+ * would only repeat the provenance of the last fact directly above it (same
+ * Stand, same sources), so the reader does not see "Stand … · Quelle 7" twice
+ * in a row.
+ */
+export function SectionStandLine({
+  stand,
+  sourceIds,
+  facts,
+  sources,
+  className,
+}: {
+  stand?: string;
+  sourceIds?: string[];
+  facts?: Fact[];
+  sources: Source[];
+  className?: string;
+}) {
+  const last = facts?.[facts.length - 1];
+  if (last && last.stand === stand) {
+    const own = new Set(resolveSources(sourceIds, sources).map((s) => s.id));
+    const above = new Set(resolveSources(last.sourceIds, sources).map((s) => s.id));
+    if (own.size === above.size && [...own].every((id) => above.has(id))) return null;
+  }
+  return <StandLine stand={stand} sourceIds={sourceIds} sources={sources} className={className} />;
 }
 
 /** Fact box (<dl>). Facts that need a recheck print "wird geprüft" and hide their note. */

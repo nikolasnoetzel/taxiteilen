@@ -125,7 +125,7 @@ const duesseldorf: AirportContent = {
     hasHardNightGap: true,
     paragraphs: [
       "Planmäßig landen Strahlflugzeuge in Düsseldorf bis 23 Uhr, verspätet bis 23:30 Uhr, Fluggesellschaften mit Basis in Düsseldorf bis Mitternacht. Danach kommst du meist noch mit der Bahn weg: S11 und U80 halten direkt am Terminal.",
-      "In der Nacht auf Mittwoch fuhr die U80 zuletzt um {fact:u80}, der Bus 721 um 1:09 Uhr und die S11 um {fact:s11}. In der Nacht auf Samstag fuhr der Bus 721 noch um 1:24 Uhr (an 1:47 Uhr).",
+      "In der Nacht auf Mittwoch fährt die U80 zuletzt um {fact:u80}, der Bus 721 um 1:09 Uhr und die S11 um {fact:s11}. In der Nacht auf Samstag fährt der Bus 721 noch um 1:24 Uhr (an 1:47 Uhr).",
       "Dann gibt es eine Lücke bis etwa 3:45 Uhr. Regional- und Fernzüge halten am separaten Bahnhof Düsseldorf Flughafen; der SkyTrain dorthin fährt {fact:skytrain}. Die erste Verbindung zum Hauptbahnhof fährt {fact:erste}.",
     ],
     facts: [
@@ -177,7 +177,7 @@ const duesseldorf: AirportContent = {
       },
       {
         destination: "Duisburg Hbf",
-        last: "0:46 Uhr mit SkyTrain und RE6 (an 1:13 Uhr) oder 1:24 Uhr mit S11 und S1 (an 2:07 Uhr)",
+        last: "1:24 Uhr mit S11 und S1 (an 2:07 Uhr); Nacht auf Sa 1:24 Uhr mit Bus 721 und RE1 (an 2:36 Uhr)",
         first: "4:14 Uhr mit SkyTrain und RE1 (an 4:36 Uhr)",
         gap: "etwa 1:30 bis 4:15 Uhr",
         stand: "2026-12-12",
@@ -217,6 +217,7 @@ const duesseldorf: AirportContent = {
       },
       {
         mode: "Bus 721",
+        travelTime: "etwa 23 Minuten bis Hbf",
         night: "unter der Woche zuletzt um 1:09 Uhr, Nacht auf Sa um 1:24 Uhr",
         sourceIds: ["S5"],
       },

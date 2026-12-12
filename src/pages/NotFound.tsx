@@ -7,8 +7,10 @@ import { Button } from "@/components/ui/button";
 const NotFound = () => {
   const location = useLocation();
 
+  // Development only: a production 404 is a normal visit, not an app error
+  // (the browser already logs the 404 response itself)
   useEffect(() => {
-    console.error("404 Error: User attempted to access non-existent route:", location.pathname);
+    if (import.meta.env.DEV) console.warn("404: no route matches", location.pathname);
   }, [location.pathname]);
 
   return (

@@ -87,7 +87,7 @@ export const STORY_PARAGRAPHS: string[] = [
   "Es ist Dienstagnacht, 0:35 Uhr. Du stehst am {hub_name}, dein Flug hatte Verspätung und dein Koffer kam als einer der letzten aufs Band. Du willst nach {city_name}.",
   "Der letzte Kielius-Bus ist um {fact:kielius-last} gefahren, die letzte S-Bahn zum Hauptbahnhof um {fact:s1-last}. Mit der Bahn wärst du frühestens um {fact:rail-first-kiel} in {city_name}. Der nächste Bus fährt um {fact:kielius-first}.",
   "Die Carsharing-App zeigt dir vielleicht ein freies Auto am anderen Ende der Stadt, und in der Fahrdienst-App will um diese Uhrzeit vielleicht niemand {distance_km} Kilometer fahren. Dann bleibt das Taxi. Für diese Strecke rechnen wir mit {fixed_price}.",
-  "Am Gepäckband standen drei Leute, die auch nach {city_name} wollten. Hättet ihr euch vorher gefunden, würde jetzt jeder von ihnen {p4_rider} zahlen, und wer das Taxi bestellt hat, trägt netto {p4_initiator_net}.",
+  "Am Gepäckband standen drei Leute, die auch nach {city_name} wollten. Hättet ihr euch vorher gefunden, würde jetzt jeder von ihnen {p4_rider} zahlen, und wer das Taxi bestellt hat, würde netto {p4_initiator_net} tragen.",
   "Dafür ist TaxiTeilen da. Du legst die Fahrt an, solange du noch am Abflughafen sitzt, und die anderen finden sie.",
 ];
 

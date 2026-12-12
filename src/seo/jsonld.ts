@@ -8,7 +8,8 @@
  * - Every other page: WebPage + BreadcrumbList.
  * - Route: Service with an Offer for the per-person price with 4 seats.
  * - Airport: Airport + ItemList of the route Services.
- * - FAQPage wherever a FAQ is visible. Guide: Article.
+ * - FAQPage where a FAQ is visible, but each question + answer only once per
+ *   site: the home FAQ repeats /faq and carries none. Guide: Article.
  */
 import { SITE_NAME, SITE_URL, absoluteUrl } from "@/config/site";
 import { GERMAN_AIRPORTS } from "@/lib/german-airports";

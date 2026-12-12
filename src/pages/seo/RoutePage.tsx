@@ -3,7 +3,7 @@ import NotFound from "@/pages/NotFound";
 import { getCatalogEntry, filledFaq, isLivePath, NIGHT_GUIDE_PATH } from "@/content/catalog";
 import { airportPageData, routePageDataBySlugs } from "@/content/page-data";
 import { formatEur, seatPrice } from "@/content/prices";
-import { SNAP_AIRPORTS, SNAPSHOT_DATE } from "@/content/snapshot";
+import { SNAPSHOT_DATE } from "@/content/snapshot";
 import { formatDate } from "@/content/template";
 import { LinkList, OnThisPage, type LinkItem } from "@/components/seo/LinkList";
 import { RouteBookingCard } from "@/components/seo/RouteBookingCard";
@@ -19,9 +19,9 @@ import {
   RouteCtas,
   SeatPriceTable,
   Section,
+  SectionStandLine,
   SeoPage,
   SourcesList,
-  StandLine,
   Timetable,
 } from "./parts";
 
@@ -77,7 +77,7 @@ const RoutePage = () => {
     })),
     {
       to: NIGHT_GUIDE_PATH,
-      label: `Nachts gelandet: letzte Abfahrten an ${SNAP_AIRPORTS.length} Flughäfen`,
+      label: "Nachts gelandet: letzte Abfahrten an deutschen Flughäfen",
     },
     { to: "/so-funktionierts", label: "So funktioniert TaxiTeilen", meta: "Rollen, Preisformel, Stornieren und Auszahlung" },
   ];
@@ -121,7 +121,8 @@ const RoutePage = () => {
             />
             <p className="max-w-[42rem] text-sm leading-relaxed text-muted-foreground">
               Der Initiator ist die Person, die die Fahrt anlegt und das Taxi bestellt. Er zahlt keine Gebühr. Die rechte Spalte zeigt
-              seinen Anteil, wenn alle Plätze gebucht sind; jeder freie Platz kommt dazu.
+              seinen Anteil, wenn alle Plätze gebucht sind; jeder freie Platz kommt dazu. Verlangt der Fahrer mehr als den Festpreis, trägt
+              der Initiator auch die Differenz.
             </p>
           </Section>
 
@@ -173,7 +174,13 @@ const RoutePage = () => {
             <Section id="taxipreis" heading={c.taxiContext.heading ?? `Was ein Taxi nach ${r.city.name} kostet`}>
               <Paragraphs items={c.taxiContext.paragraphs} t={t} />
               <FactList facts={c.taxiContext.facts} sources={sources} />
-              <StandLine stand={c.stand} sourceIds={c.taxiContext.sourceIds} sources={sources} className="block" />
+              <SectionStandLine
+                stand={c.stand}
+                sourceIds={c.taxiContext.sourceIds}
+                facts={c.taxiContext.facts}
+                sources={sources}
+                className="block"
+              />
             </Section>
           )}
 
@@ -191,7 +198,13 @@ const RoutePage = () => {
             <Section id="treffpunkt" heading={c.meetingPoint.heading ?? "Wo ihr euch trefft"}>
               <Paragraphs items={c.meetingPoint.paragraphs} t={t} />
               <FactList facts={c.meetingPoint.facts} sources={sources} />
-              <StandLine stand={c.stand} sourceIds={c.meetingPoint.sourceIds} sources={sources} className="block" />
+              <SectionStandLine
+                stand={c.stand}
+                sourceIds={c.meetingPoint.sourceIds}
+                facts={c.meetingPoint.facts}
+                sources={sources}
+                className="block"
+              />
             </Section>
           )}
 

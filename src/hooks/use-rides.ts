@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { berlinDayRange } from "@/lib/format";
+import { isUuid } from "@/lib/ride-params";
 import type {
   MembershipRow,
   PaymentRow,
@@ -44,6 +45,18 @@ function withFlight(m: MembershipPublicRow, flights: Map<string, RideFlightRow>)
   };
 }
 
+/**
+ * React Query retries a failed query three times (about 7 s of backoff). Worth
+ * it for a dropped connection, not for a request PostgREST rejects as such:
+ * SQLSTATE class 22 (bad input, e.g. a malformed uuid) or 42 (syntax, missing
+ * permission) fails the same way every time and only delays the error state.
+ */
+export function retryTransient(failureCount: number, error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code === "string" && /^(22|42)/.test(code)) return false;
+  return failureCount < 3;
+}
+
 export interface RideSearchParams {
   routeId?: string;
   direction?: RideDirection;
@@ -74,6 +87,7 @@ function withSeatCounts(
 export function useRideSearch(params: RideSearchParams) {
   return useQuery({
     queryKey: ["ride-search", params],
+    retry: retryTransient,
     queryFn: async (): Promise<RideGroupWithSeats[]> => {
       let query = supabase
         .from("ride_groups")
@@ -118,9 +132,14 @@ export function useRideDetail(groupId: string | undefined) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
+  // A malformed id cannot be a ride: no request (it would only come back as
+  // a 400), the page shows "not found" right away.
+  const validId = isUuid(groupId) ? groupId : undefined;
+
   const query = useQuery({
     queryKey: ["ride-detail", groupId, user?.id],
-    enabled: Boolean(groupId),
+    enabled: Boolean(validId),
+    retry: retryTransient,
     queryFn: async (): Promise<RideDetail | null> => {
       const { data: group, error } = await supabase
         .from("ride_groups")
@@ -210,24 +229,24 @@ export function useRideDetail(groupId: string | undefined) {
 
   // Live updates: reload on membership/group changes
   useEffect(() => {
-    if (!groupId) return;
+    if (!validId) return;
     const channel = supabase
-      .channel(`ride-${groupId}`)
+      .channel(`ride-${validId}`)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "memberships", filter: `ride_group_id=eq.${groupId}` },
-        () => queryClient.invalidateQueries({ queryKey: ["ride-detail", groupId] })
+        { event: "*", schema: "public", table: "memberships", filter: `ride_group_id=eq.${validId}` },
+        () => queryClient.invalidateQueries({ queryKey: ["ride-detail", validId] })
       )
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "ride_groups", filter: `id=eq.${groupId}` },
-        () => queryClient.invalidateQueries({ queryKey: ["ride-detail", groupId] })
+        { event: "*", schema: "public", table: "ride_groups", filter: `id=eq.${validId}` },
+        () => queryClient.invalidateQueries({ queryKey: ["ride-detail", validId] })
       )
       .subscribe();
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [groupId, queryClient]);
+  }, [validId, queryClient]);
 
   return query;
 }

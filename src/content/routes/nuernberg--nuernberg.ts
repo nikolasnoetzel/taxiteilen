@@ -30,7 +30,7 @@ const route: RouteContent = {
       value: "ca. 28 €",
       note: "Angabe der Congress- und Tourismus-Zentrale Nürnberg",
       stand: "2026-12-12",
-      sourceIds: ["S6"],
+      sourceIds: ["S5"],
       needsRecheck: false,
     },
     {
@@ -96,7 +96,7 @@ const route: RouteContent = {
   taxiContext: {
     heading: "Was ein Taxi vom Flughafen in die Stadt kostet",
     paragraphs: [
-      "Am Stand fährt das Taxi nach der Nürnberger Taxitarifordnung: {fact:tarif}. Einen Nachtzuschlag gibt es nicht; Zuschläge kosten nur größere Gruppen und besondere Fahrzeuge.",
+      "Am Stand fährt das Taxi nach der Nürnberger Taxitarifordnung: {fact:tarif}. Einen Nachtzuschlag gibt es nicht; Zuschläge fallen nur für größere Gruppen und besondere Fahrzeuge an.",
       "Den Festpreis von TaxiTeilen haben wir aus dem Richtwert der Congress- und Tourismus-Zentrale abgeleitet und abgerundet. Die Taxi-Zentrale Nürnberg nennt auf ihrer Preisseite eine ähnliche Größenordnung.",
     ],
     facts: [
@@ -106,7 +106,7 @@ const route: RouteContent = {
         value: "Mindestfahrpreis 4,90 €; erster Kilometer 5,10 €, Kilometer 2 bis 5 je 2,70 €, danach 2,20 € pro Kilometer; Wartezeit 40 € pro Stunde",
         note: "kein Nachtzuschlag; zuletzt geändert am 12.05.2026",
         stand: "2026-12-12",
-        sourceIds: ["S5"],
+        sourceIds: ["S4"],
         needsRecheck: false,
       },
       {
@@ -114,11 +114,11 @@ const route: RouteContent = {
         label: "Zuschläge",
         value: "3 € ab fünf Personen oder für einen Kombi, 10 € ab sieben Personen oder für ein Rollstuhlfahrzeug",
         stand: "2026-12-12",
-        sourceIds: ["S5"],
+        sourceIds: ["S4"],
         needsRecheck: false,
       },
     ],
-    sourceIds: ["S5", "S6", "S7"],
+    sourceIds: ["S4", "S5", "S6"],
   },
   meetingPoint: {
     heading: "Wo ihr euch trefft",
@@ -135,7 +135,7 @@ const route: RouteContent = {
     {
       q: "Was kostet ein Taxi vom Flughafen Nürnberg zum Hauptbahnhof?",
       a: "Die Congress- und Tourismus-Zentrale Nürnberg nennt {fact:richtwert} für ein Taxi in die Stadt. Bei TaxiTeilen gilt ein Festpreis von {fixed_price} für das ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}.",
-      sourceIds: ["S6"],
+      sourceIds: ["S5"],
     },
     {
       q: "Wann fährt die letzte U2 vom Flughafen?",
@@ -144,12 +144,12 @@ const route: RouteContent = {
     },
     {
       q: "Was zahlt jeder, wenn wir zu dritt fahren?",
-      a: "Bietet der Initiator drei Plätze an, zahlt jeder Mitfahrer {p3_rider} inklusive {fee_percent} Servicegebühr. Der Initiator trägt netto {p3_initiator_net}.",
+      a: "Bietet der Initiator drei Plätze an, zahlt jeder Mitfahrer {p3_rider} inklusive {fee_percent} Servicegebühr. Der Initiator trägt netto {p3_initiator_net}; zeigt der Taxameter mehr als {fixed_price}, trägt er auch die Differenz.",
     },
     {
       q: "Gibt es nachts einen Zuschlag im Nürnberger Taxi?",
       a: "Nein, die Taxitarifordnung kennt keinen Nachtzuschlag. Zuschläge gibt es nur für größere Gruppen und besondere Fahrzeuge: {fact:zuschlaege}.",
-      sourceIds: ["S5"],
+      sourceIds: ["S4"],
     },
   ],
   doNotClaim: ["Am Flughafen Nürnberg gibt es nachts keine Taxis", "letzte S-Bahn", "bis zu 75"],
@@ -173,19 +173,19 @@ const route: RouteContent = {
       accessed: "2026-12-12",
     },
     {
-      id: "S5",
+      id: "S4",
       title: "Taxitarifordnung Nürnberg (84. Nachtrag)",
       url: "https://www.nuernberg.de/imperia/md/zentral/dokumente/stadtrecht/320_801.pdf",
       accessed: "2026-12-12",
     },
     {
-      id: "S6",
+      id: "S5",
       title: "Congress- und Tourismus-Zentrale Nürnberg, Anreise mit dem Flugzeug",
       url: "https://tourismus.nuernberg.de/en/information/arrival-/-public-transport/by-plane/",
       accessed: "2026-12-12",
     },
     {
-      id: "S7",
+      id: "S6",
       title: "Taxi-Zentrale Nürnberg, Preise (Tarif gültig ab 01.06.2026)",
       url: "https://www.taxi-nuernberg.de/ihretaxizentrale/unsere-preise",
       accessed: "2026-12-12",

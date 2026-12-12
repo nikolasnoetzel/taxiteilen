@@ -28,7 +28,7 @@ const howItWorks: HowItWorksContent = {
     },
     {
       title: "Abrechnen",
-      text: "Der Initiator zahlt den Fahrer direkt im Taxi. 48 Stunden nach der Abfahrt zahlen wir ihm die Anteile der Mitfahrer aus.",
+      text: "Der Initiator zahlt den Fahrer direkt im Taxi. Frühestens 48 Stunden nach der Abfahrt zahlen wir ihm die Anteile der Mitfahrer aus, wenn bis dahin niemand gemeldet hat, dass die Fahrt nicht stattgefunden hat.",
     },
   ],
   exampleRouteKey: "HAM:kiel",

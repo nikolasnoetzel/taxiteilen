@@ -63,7 +63,7 @@ const nuernberg: AirportContent = {
   taxiCost: {
     heading: "Was ein Taxi am Flughafen Nürnberg kostet",
     paragraphs: [
-      "Am Stand fährt das Taxi nach der Nürnberger Taxitarifordnung: {fact:tarif}. Einen Nachtzuschlag gibt es nicht. Zuschläge kosten nur größere Gruppen und besondere Fahrzeuge: {fact:zuschlaege}.",
+      "Am Stand fährt das Taxi nach der Nürnberger Taxitarifordnung: {fact:tarif}. Einen Nachtzuschlag gibt es nicht. Zuschläge fallen nur für größere Gruppen und besondere Fahrzeuge an: {fact:zuschlaege}.",
       "Bei bestellten Fahrten darf ein Festpreis laut Tarifordnung {fact:festpreis-korridor} liegen. Der Tarif gilt im ganzen Pflichtfahrgebiet, also auch für Fahrten nach Fürth, Erlangen und Schwabach.",
       "Die Congress- und Tourismus-Zentrale Nürnberg nennt für ein Taxi vom Flughafen in die Stadt {fact:richtwert}. TaxiTeilen rechnet mit {fixed_price} für das ganze Taxi; diesen Festpreis haben wir aus dem Richtwert abgeleitet und abgerundet. Nach Erlangen rechnen wir mit {erlangen.fixed_price}, berechnet nach dem Tarif.",
     ],

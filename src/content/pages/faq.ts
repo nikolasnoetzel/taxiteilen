@@ -58,7 +58,7 @@ const faq: FaqPageContent = {
         },
         {
           q: "Was zahlt der Initiator?",
-          a: "Er zahlt das Taxi direkt beim Fahrer und bekommt 48 Stunden nach der Abfahrt die Anteile der Mitfahrer. Eine Servicegebühr zahlt er nicht. Bei vier Plätzen nach Kiel trägt er netto {HAM:kiel.p4_initiator_net}. Um eine Fahrt anzulegen, richtest du einmal ein Auszahlungskonto bei unserem Zahlungsdienstleister Stripe ein.",
+          a: "Er zahlt das Taxi direkt beim Fahrer und bekommt frühestens 48 Stunden nach der Abfahrt die Anteile der Mitfahrer. Eine Servicegebühr zahlt er nicht. Bei vier Plätzen nach Kiel trägt er netto {HAM:kiel.p4_initiator_net}. Um eine Fahrt anzulegen, richtest du einmal ein Auszahlungskonto bei unserem Zahlungsdienstleister Stripe ein.",
         },
         {
           q: "Wie bezahle ich?",

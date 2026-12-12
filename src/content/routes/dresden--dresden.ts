@@ -86,7 +86,7 @@ const route: RouteContent = {
         destination: "Dresden Hbf",
         last: "S2 um 23:47 Uhr (an 0:08 Uhr); Bus 77 und Straßenbahn 7 um 0:22 Uhr (an 1:05 Uhr)",
         first: "Bus 77 um 3:52 Uhr, S2 um 4:47 Uhr",
-        gap: "etwa 0:10 bis 4:47 Uhr ohne direkte Bahn; dazwischen nur alita 77 nach Anmeldung",
+        gap: "etwa 23:50 bis 4:47 Uhr ohne direkte Bahn; bis 0:22 Uhr noch Bus 77 und Straßenbahn 7, danach nur alita 77 nach Anmeldung",
         stand: "2026-12-12",
         sourceIds: ["S4", "S5", "S6"],
         needsRecheck: false,
@@ -149,12 +149,12 @@ const route: RouteContent = {
       sourceIds: ["S4", "S6"],
     },
     {
-      q: "Was zahle ich als Initiator?",
-      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer 48 Stunden nach der Abfahrt ausgezahlt. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu.",
+      q: "Was zahle ich als Initiator auf der Strecke nach {city_name}?",
+      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zeigt der Taxameter mehr als {fixed_price}, trägst du auch die Differenz.",
     },
     {
       q: "Ändert sich der Preis im Januar?",
-      a: "Der amtliche Festpreis steigt am 15.01.2027 auf {fact:festpreis-2027}, und wir passen unseren Festpreis dann an. Bereits angelegte Fahrten behalten ihren Sitzpreis.",
+      a: "Der amtliche Festpreis steigt am 15.01.2027 auf {fact:festpreis-2027}, und wir passen unseren Festpreis dann an. Bereits angelegte Fahrten behalten ihren Platzpreis.",
       sourceIds: ["S2"],
     },
   ],
@@ -181,13 +181,13 @@ const route: RouteContent = {
     {
       id: "S4",
       title: "VVO-Fahrplandaten, Abfahrten Flughafen Dresden",
-      url: "https://webapi.vvo-online.de/dm",
+      url: "https://www.vvo-online.de/de/fahrplan/aktuelle-abfahrten-ankuenfte/index.cshtml",
       accessed: "2026-12-12",
     },
     {
       id: "S5",
       title: "VVO-Fahrplandaten, Verbindungen Flughafen → Hauptbahnhof",
-      url: "https://webapi.vvo-online.de/tr/trips",
+      url: "https://www.vvo-online.de/de/fahrplan/fahrplanauskunft/index.cshtml",
       accessed: "2026-12-12",
     },
     {

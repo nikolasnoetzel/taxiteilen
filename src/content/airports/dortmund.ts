@@ -64,7 +64,7 @@ const dortmund: AirportContent = {
       {
         id: "tarif-neu",
         label: "Taxitarif Dortmund",
-        value: "neue Fassung vom 09.07.2026, in Kraft seit 01.09.2026",
+        value: "Fassung vom 09.07.2026, in Kraft seit 01.09.2026",
         stand: "2026-12-12",
         sourceIds: ["S7"],
         needsRecheck: false,

@@ -9,6 +9,10 @@ import type { RouteContent } from "../types";
  * direction Duisburg → Flughafen, rounded down; the airport's ca. 70 € is the
  * dearer direction (docs/routes.md). The page tells the initiator to book a
  * Duisburg taxi or ask for a fixed price.
+ *
+ * The 0:46 SkyTrain + RE6 option of verified-facts.json is not shown: it
+ * contradicts the airport's SkyTrain hours (no service 0:45 to 3:45), and the
+ * 1:24 S11 + S1 connection is later anyway (live audit F24).
  */
 const route: RouteContent = {
   kind: "route",
@@ -50,19 +54,11 @@ const route: RouteContent = {
     heading: "Nachts vom Flughafen Düsseldorf nach Duisburg: SkyTrain, RE und S1",
     hasHardNightGap: true,
     paragraphs: [
-      "Direkt fährt vom Terminal keine Bahn nach Duisburg. Unter der Woche fährst du zuletzt um 0:46 Uhr mit SkyTrain und RE6 oder um {fact:s11-s1} mit S11 und Umstieg in die S1. In der Nacht auf Samstag bleibt {fact:bus721-re1}.",
-      "Regional- und Fernzüge halten am Bahnhof Düsseldorf Flughafen. Der SkyTrain dorthin fährt {fact:skytrain}, deshalb erreichst du die Züge dort nachts nicht.",
+      "Direkt fährt vom Terminal keine Bahn nach Duisburg. Unter der Woche fährst du zuletzt um {fact:s11-s1} mit der S11 und Umstieg in die S1. In der Nacht auf Samstag bleibt {fact:bus721-re1}.",
+      "Regional- und Fernzüge halten am Bahnhof Düsseldorf Flughafen. Der SkyTrain dorthin fährt {fact:skytrain}, deshalb erreichst du die Züge dort zwischen 0:45 und 3:45 Uhr nicht.",
       "Die erste Verbindung am Morgen fährt {fact:erste}. Mit dem Taxi bist du in etwa {duration_min} Minuten in Duisburg.",
     ],
     facts: [
-      {
-        id: "letzte-re6",
-        label: "Letzte Verbindung über den Fernbahnhof (Nacht auf Mi)",
-        value: "0:46 Uhr mit SkyTrain und RE6 (an Duisburg Hbf 1:13 Uhr)",
-        stand: "2026-12-12",
-        sourceIds: ["S3"],
-        needsRecheck: false,
-      },
       {
         id: "s11-s1",
         label: "Letzte Verbindung mit S11 und S1 (Nacht auf Mi)",
@@ -100,7 +96,7 @@ const route: RouteContent = {
     rows: [
       {
         destination: "Duisburg Hbf",
-        last: "0:46 Uhr mit SkyTrain und RE6 (an 1:13 Uhr) oder 1:24 Uhr mit S11 und S1 (an 2:07 Uhr); Nacht auf Sa 1:24 Uhr mit Bus 721 und RE1",
+        last: "1:24 Uhr mit S11 und S1 (an 2:07 Uhr); Nacht auf Sa 1:24 Uhr mit Bus 721 und RE1 (an 2:36 Uhr)",
         first: "4:14 Uhr mit SkyTrain und RE1 (an 4:36 Uhr)",
         gap: "etwa 1:30 bis 4:15 Uhr",
         stand: "2026-12-12",
@@ -166,7 +162,7 @@ const route: RouteContent = {
     },
     {
       q: "Wie komme ich nachts vom Flughafen Düsseldorf nach Duisburg?",
-      a: "Unter der Woche zuletzt um 0:46 Uhr mit SkyTrain und RE6 oder um {fact:s11-s1} mit S11 und S1, in der Nacht auf Samstag um {fact:bus721-re1}. Danach fährt bis {fact:erste} keine Verbindung. Stand {stand}.",
+      a: "Unter der Woche zuletzt um {fact:s11-s1} mit S11 und S1, in der Nacht auf Samstag um {fact:bus721-re1}. Danach fährt bis {fact:erste} keine Verbindung. Stand {stand}.",
       sourceIds: ["S3"],
     },
     {

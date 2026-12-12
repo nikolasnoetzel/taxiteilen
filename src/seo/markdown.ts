@@ -105,6 +105,8 @@ export function routeMarkdown(d: RoutePageData, h1: string): string {
     "",
     ...priceTable(r.fixedPriceCents),
     "",
+    "Der Initiator zahlt den Fahrer. Verlangt der Fahrer mehr als den Festpreis, trägt der Initiator auch die Differenz.",
+    "",
   );
   if (c?.facts.length) lines.push("## Auf einen Blick", "", ...factLines(c.facts, sources), "");
   if (c) {

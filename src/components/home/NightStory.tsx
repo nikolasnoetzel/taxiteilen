@@ -48,7 +48,14 @@ export function NightStory() {
               </p>
             ))}
             <div className="flex flex-col gap-3 pt-3 sm:flex-row sm:flex-wrap sm:items-center">
-              <Button variant="accent" size="lg" className="w-full sm:w-auto" asChild>
+              {/* px-5 on phones: at 320px the lg padding (px-8) left too little room for the
+                  label; whitespace-normal lets it wrap instead of overflowing with larger text */}
+              <Button
+                variant="accent"
+                size="lg"
+                className="h-auto min-h-13 w-full whitespace-normal px-5 text-center sm:w-auto sm:px-8"
+                asChild
+              >
                 <Link to={searchHref}>
                   <Search /> Fahrten {ROUTE.hub.name} nach {ROUTE.city.name}
                 </Link>
@@ -205,7 +212,7 @@ function SmallPrint() {
           to={NIGHT_GUIDE_PATH}
           className="inline-flex min-h-[44px] items-center font-semibold text-white/80 underline underline-offset-4 hover:text-white"
         >
-          {t("Letzte und erste Bahn an allen {airports_count} Flughäfen")}
+          Letzte und erste Bahn an deutschen Flughäfen
         </Link>
       </p>
     </div>

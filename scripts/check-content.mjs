@@ -23,7 +23,16 @@
  *      SIMILARITY_LIMIT (Jaccard);
  *   d) no fact that needs a recheck is rendered as a number: Fact values with
  *      needsRecheck, and clock times of routes that verified-facts marks
- *      needs_recheck, do not appear on that route's or airport's page.
+ *      needs_recheck, do not appear on that route's or airport's page;
+ *   e) copy guards from the live audit of 12.12.2026: no formal "Sie/Ihr/
+ *      Ihnen" addressing the reader (quotes in „…“ excepted), no FAQPage
+ *      question+answer pair marked up on two pages, no payout timing without
+ *      "frühestens" ("48 Stunden nach der Abfahrt" alone promises a fixed
+ *      date, but payouts wait while a no-show report is open), no empty
+ *      table cells, no source link that is not https or points at a raw API
+ *      endpoint, no "X € beziehungsweise X €" with the same amount, and every
+ *      route page says that the initiator carries a fare above the fixed
+ *      price ("Differenz").
  *
  * Content and prices are loaded through Vite's SSR module loader, so this
  * script reads the same TypeScript the build uses. No network access.
@@ -439,12 +448,145 @@ function checkRecheck() {
   }
 }
 
+// ------------------------------------------------------------ (e) copy guards
+
+/**
+ * Formal address that is known and waits for a fix in a file outside the
+ * content set (listed as a warning, any other occurrence fails):
+ * src/pages/Impressum.tsx "Sollten Sie trotzdem auf eine
+ * Urheberrechtsverletzung aufmerksam werden" (live audit F32).
+ */
+const FORMAL_PENDING = new Map([["/impressum", ["Sollten Sie trotzdem"]]]);
+/** Capitalised Sie/Ihr/Ihnen after a lower-case word or a comma: a form of address, not a sentence start. */
+const FORMAL_RE = /(?<=[a-zäöüß,;)]\s+)(Sie|Ihnen|Ihr|Ihre|Ihrem|Ihren|Ihrer|Ihres)\b/g;
+const QUOTE_RE = /„[^“”]*[“”]|“[^”]*”|"[^"]*"|»[^«]*«/g;
+const BLOCK_SEL = "p, li, td, th, h1, h2, h3, h4, h5, h6, dt, dd, figcaption, caption, summary, blockquote, label, button, a";
+/** Payout timing: needs "frühestens" (or "nicht vor") in the same sentence before it; deadlines ("bis 48 Stunden nach …") are fine. */
+const PAYOUT_RE = /48 Stunden nach (?:der |dem )?(?:Abfahrt|Fahrt|Abflug)|nach 48 Stunden/g;
+const SAME_AMOUNT_RE = /(\d[\d.]*(?:,\d{2})?\s?€)\s+(?:beziehungsweise|bzw\.|oder|und)\s+(\d[\d.]*(?:,\d{2})?\s?€)/g;
+
+function apiLikeUrl(u) {
+  let url;
+  try {
+    url = new URL(u);
+  } catch {
+    return "not a URL";
+  }
+  if (url.protocol !== "https:") return "not https";
+  if (/^(api|webapi|rest)\./i.test(url.hostname) || /\.transport\.rest$/i.test(url.hostname)) return "API host";
+  if (/(^|\/)(api|webapi|rest)(\/|$)/i.test(url.pathname) || /\.json$/i.test(url.pathname)) return "API path";
+  return "";
+}
+
+function payoutProblems(text) {
+  const out = [];
+  for (const m of text.matchAll(PAYOUT_RE)) {
+    const sentenceStart = Math.max(text.lastIndexOf(". ", m.index), text.lastIndexOf("? ", m.index), text.lastIndexOf(": ", m.index), 0);
+    const before = text.slice(Math.max(sentenceStart, m.index - 80), m.index);
+    // "bis 48 Stunden nach der Abfahrt melden" is a deadline, not a payout date.
+    if (/\b(bis|innerhalb von|spätestens)\s*$/i.test(before)) continue;
+    if (!/frühestens|nicht vor/i.test(before)) out.push(context(text, m.index));
+  }
+  return out;
+}
+
+function sameAmountProblems(text) {
+  const out = [];
+  for (const m of text.matchAll(SAME_AMOUNT_RE)) {
+    const norm = (x) => x.replace(/\s/g, "").replace(/,00€$/, "€");
+    if (norm(m[1]) === norm(m[2])) out.push(context(text, m.index));
+  }
+  return out;
+}
+
+function checkCopyGuards() {
+  const faqSeen = new Map();
+  for (const [p, pg] of pages) {
+    const doc = pg.doc;
+    // 1. Formal address of the reader.
+    const pending = FORMAL_PENDING.get(p) ?? [];
+    const texts = [...doc.querySelectorAll(BLOCK_SEL)].map((el) => el.textContent ?? "");
+    texts.push(doc.title, doc.querySelector('meta[name="description"]')?.getAttribute("content") ?? "");
+    const formal = new Set();
+    for (const raw of texts) {
+      const t = raw.replace(/[  ]/g, " ").replace(/\s+/g, " ").replace(QUOTE_RE, " ");
+      for (const m of t.matchAll(FORMAL_RE)) {
+        const ctx = context(t, m.index, 40);
+        if (pending.some((s) => ctx.includes(s))) warnings.push(`${p}: formal address still to fix ("${ctx.trim()}")`);
+        else formal.add(ctx.trim());
+      }
+    }
+    for (const ctx of formal) fail("e copy", `${p}: formal "Sie/Ihr" addresses the reader ("${ctx}"); write "du"`);
+
+    // 2. FAQPage pairs marked up once per site.
+    for (const raw of pg.jsonLd) {
+      let ld;
+      try {
+        ld = JSON.parse(raw);
+      } catch {
+        fail("e copy", `${p}: JSON-LD does not parse`);
+        continue;
+      }
+      const nodes = [ld, ...(ld["@graph"] ?? [])];
+      for (const n of nodes) {
+        if (![n?.["@type"]].flat().includes("FAQPage")) continue;
+        for (const q of n.mainEntity ?? []) {
+          const key = `${q.name}\u0000${q.acceptedAnswer?.text ?? ""}`;
+          const first = faqSeen.get(key);
+          if (first && first !== p) fail("e copy", `${p}: FAQPage repeats "${q.name}" with the same answer as ${first}; mark it up on one page only`);
+          else if (!first) faqSeen.set(key, p);
+        }
+      }
+    }
+
+    // 3. Payout timing and repeated amounts (visible text, all pages).
+    for (const ctx of payoutProblems(pg.text)) fail("e copy", `${p}: payout timing without "frühestens" ("${ctx}")`);
+    for (const ctx of sameAmountProblems(pg.text)) fail("e copy", `${p}: the same amount twice ("${ctx}")`);
+
+    // 4. No empty table cells (on phones the cell label would stand alone).
+    for (const td of doc.querySelectorAll("main td")) {
+      if ((td.textContent ?? "").trim() === "") {
+        const row = td.closest("tr");
+        const label = td.getAttribute("data-label") ?? "?";
+        fail("e copy", `${p}: empty table cell "${label}" in row "${(row?.querySelector("th, td")?.textContent ?? "").trim()}"`);
+      }
+    }
+
+    // 5. Source links: https, readable pages, no API endpoints.
+    for (const a of doc.querySelectorAll("#quellen a[href]")) {
+      const why = apiLikeUrl(a.getAttribute("href"));
+      if (why) fail("e copy", `${p}: source link ${a.getAttribute("href")} (${why})`);
+    }
+  }
+
+  // Every route page names the fare difference the initiator carries.
+  for (const r of SNAP_ROUTES) {
+    const pg = pages.get(r.path);
+    if (pg && !/Differenz/.test(pg.mainNoSources)) fail("e copy", `${r.path}: no sentence that the initiator carries a fare above the fixed price ("Differenz")`);
+  }
+
+  // Sources in the content files (also printed in llms-full.txt).
+  const contentSets = [...allAirportContent(), ...allRouteContent(), ...Object.values(mod.pages)];
+  for (const c of contentSets) {
+    for (const s of c.sources ?? []) {
+      const why = apiLikeUrl(s.url);
+      if (why) fail("e copy", `${c.airportSlug ?? c.routeKey ?? "page"} ${s.id}: source ${s.url} (${why})`);
+    }
+  }
+  for (const f of ["llms.txt", "llms-full.txt"]) {
+    const t = readFileSync(path.join(dist, f), "utf8");
+    for (const ctx of payoutProblems(t)) fail("e copy", `${f}: payout timing without "frühestens" ("${ctx}")`);
+    for (const ctx of sameAmountProblems(t)) fail("e copy", `${f}: the same amount twice ("${ctx}")`);
+  }
+}
+
 // ------------------------------------------------------------ run
 
 checkBans();
 const euroCount = checkPrices();
 const pairs = checkSimilarity();
 checkRecheck();
+checkCopyGuards();
 
 console.log(`check-content: ${pages.size} pages, ${euroCount} euro amounts checked against ${ALLOWED_CENTS.size} snapshot/pricing values`);
 console.log("check-content: most similar route pages (Jaccard of 5-word shingles, numbers and places stripped):");

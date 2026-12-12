@@ -55,7 +55,7 @@ const route: RouteContent = {
     heading: "Nachts vom Flughafen Düsseldorf in die Stadt: S11, U80 und Bus 721",
     hasHardNightGap: true,
     paragraphs: [
-      "S11 und U80 halten direkt am Terminal. In der Nacht auf Mittwoch fuhr die U80 zuletzt um {fact:u80}, der Bus 721 um 1:09 Uhr und die S11 um {fact:s11}. In der Nacht auf Samstag fuhr der Bus 721 noch um 1:24 Uhr.",
+      "S11 und U80 halten direkt am Terminal. In der Nacht auf Mittwoch fährt die U80 zuletzt um {fact:u80}, der Bus 721 um 1:09 Uhr und die S11 um {fact:s11}. In der Nacht auf Samstag fährt der Bus 721 noch um 1:24 Uhr.",
       "Danach kommst du bis etwa 3:45 Uhr nicht in die Stadt. Die Regionalzüge halten am Bahnhof Düsseldorf Flughafen, und der SkyTrain dorthin fährt {fact:skytrain}. Die erste Verbindung zum Hauptbahnhof fährt {fact:erste}.",
       "Planmäßig landen Strahlflugzeuge bis 23 Uhr, verspätete bis 23:30 Uhr oder Mitternacht. Die Lücke trifft also vor allem sehr späte Ankünfte.",
     ],
@@ -178,8 +178,8 @@ const route: RouteContent = {
       sourceIds: ["S4"],
     },
     {
-      q: "Was zahle ich als Initiator?",
-      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer 48 Stunden nach der Abfahrt ausgezahlt. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu.",
+      q: "Was zahle ich als Initiator auf der Strecke nach {city_name}?",
+      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zeigt der Taxameter mehr als {fixed_price}, trägst du auch die Differenz.",
     },
   ],
   doNotClaim: ["bis zu 75", "Am Flughafen Düsseldorf gibt es nachts keine Taxis.", "keine Taxis"],

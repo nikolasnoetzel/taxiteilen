@@ -3,8 +3,9 @@ import type { AirportContent } from "../types";
 /**
  * Flughafen Dresden. Facts: verified-facts.json → DRS (Stand 12.12.2026).
  * DRS:dresden has needs_recheck false (VVO data for 15. and 18.12.2026,
- * timetable from 13.12.2026) and a gap without direct rail from about 0:10
- * to 4:47; the alita 77 night taxi-bus needs a phone booking.
+ * timetable from 13.12.2026) and a gap without direct rail from the last S2
+ * (23:47) to 4:47, counted from the last departure like at every other
+ * airport (live audit F23); the alita 77 night taxi-bus needs a phone booking.
  *
  * Tariff: only the official Festpreis Flughafen ↔ Hauptbahnhof from the
  * Taxitarifverordnung of 26.03.2026 (48 € until 14.01.2027, 51 € from
@@ -80,7 +81,7 @@ const dresden: AirportContent = {
     paragraphs: [
       "Die S2 fährt in etwa 21 Minuten zum Hauptbahnhof, zuletzt um {fact:s2}, wieder ab {fact:s2-erste}. Etwas länger kommst du mit dem Bus 77 und der Straßenbahn 7: zuletzt um {fact:bus77}.",
       "Danach fährt auf der Linie 77 das alita-Taxi der DVB bis zur Haltestelle Infineon Nord, mit Anschluss an die Nachtstraßenbahn 7. Du musst es mindestens 20 Minuten vorher telefonisch bestellen; dein normaler Fahrschein gilt. Abfahrten: {fact:alita}.",
-      "Ohne direkte Bahn bist du von etwa 0:10 bis 4:47 Uhr. Mit dem Taxi bist du in etwa {duration_min} Minuten in der Innenstadt.",
+      "Ohne direkte Bahn bist du von etwa 23:50 bis 4:47 Uhr. Mit dem Taxi bist du in etwa {duration_min} Minuten in der Innenstadt.",
     ],
     facts: [
       {
@@ -124,7 +125,7 @@ const dresden: AirportContent = {
         destination: "Dresden Hbf",
         last: "S2 um 23:47 Uhr; Bus 77 und Straßenbahn 7 um 0:22 Uhr",
         first: "Bus 77 um 3:52 Uhr, S2 um 4:47 Uhr",
-        gap: "etwa 0:10 bis 4:47 Uhr ohne direkte Bahn; dazwischen nur alita 77 nach Anmeldung",
+        gap: "etwa 23:50 bis 4:47 Uhr ohne direkte Bahn; bis 0:22 Uhr noch Bus 77 und Straßenbahn 7, danach nur alita 77 nach Anmeldung",
         stand: "2026-12-12",
         sourceIds: ["S4", "S5", "S6"],
         needsRecheck: false,
@@ -226,13 +227,13 @@ const dresden: AirportContent = {
     {
       id: "S4",
       title: "VVO-Fahrplandaten, Abfahrten Flughafen Dresden",
-      url: "https://webapi.vvo-online.de/dm",
+      url: "https://www.vvo-online.de/de/fahrplan/aktuelle-abfahrten-ankuenfte/index.cshtml",
       accessed: "2026-12-12",
     },
     {
       id: "S5",
       title: "VVO-Fahrplandaten, Verbindungen Flughafen → Hauptbahnhof",
-      url: "https://webapi.vvo-online.de/tr/trips",
+      url: "https://www.vvo-online.de/de/fahrplan/fahrplanauskunft/index.cshtml",
       accessed: "2026-12-12",
     },
     {

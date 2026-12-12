@@ -21,7 +21,7 @@ const muenchen: AirportContent = {
   seo: {
     title: "Taxi Flughafen München: Kosten, Festpreis, letzte S-Bahn | TaxiTeilen",
     description:
-      "Taxi vom Flughafen München zum Hauptbahnhof: {fact:festpreis-hbf} amtlicher Festpreis, geteilt zu viert {p4_rider} pro Mitfahrer. Letzte S8 um {fact:letzte-s8}, nächste um {fact:erste-s8}.",
+      "Taxi vom Flughafen München zum Hauptbahnhof: {fact:festpreis-hbf} amtlicher Festpreis, geteilt zu viert {p4_rider} pro Mitfahrer. Letzte S8 {fact:letzte-s8}, am Wochenende {fact:letzte-s8-we}.",
     h1: "Taxi vom Flughafen München: Kosten, letzte S-Bahn und Taxi teilen",
     primaryQueries: [
       "taxi flughafen münchen kosten",
@@ -31,7 +31,7 @@ const muenchen: AirportContent = {
     ],
   },
   intro: [
-    "Ein Taxi vom Flughafen München zum Hauptbahnhof kostet laut Münchner Taxitarifordnung {fact:festpreis-hbf} Festpreis, zu jeder Uhrzeit; teilt ihr es zu viert über TaxiTeilen, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Die letzte S-Bahn in die Stadt fährt jede Nacht um {fact:letzte-s8}, in den Nächten auf Samstag und Sonntag zusätzlich um {fact:letzte-s8-we}; danach kommt die nächste S8 erst um {fact:erste-s8}. Mit TaxiTeilen teilst du dir das Taxi nach München, Landshut oder Augsburg mit Leuten, die zur selben Zeit landen.",
+    "Ein Taxi vom Flughafen München zum Hauptbahnhof kostet laut Münchner Taxitarifordnung {fact:festpreis-hbf} Festpreis, zu jeder Uhrzeit; teilt ihr es zu viert über TaxiTeilen, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Die letzte S-Bahn in die Stadt fährt unter der Woche um {fact:letzte-s8}, in den Nächten auf Samstag und Sonntag um {fact:letzte-s8-we}; danach kommt die nächste S8 erst um {fact:erste-s8}. Mit TaxiTeilen teilst du dir das Taxi nach München, Landshut oder Augsburg mit Leuten, die zur selben Zeit landen.",
   ],
   facts: [
     {
@@ -115,7 +115,7 @@ const muenchen: AirportContent = {
     facts: [
       {
         id: "letzte-s8",
-        label: "Letzte S8 zum Hauptbahnhof, jede Nacht",
+        label: "Letzte S8 zum Hauptbahnhof unter der Woche",
         value: "1:24 Uhr",
         note: "an München Hbf 2:04 Uhr",
         stand: "2026-12-12",
@@ -152,7 +152,7 @@ const muenchen: AirportContent = {
     rows: [
       {
         destination: "München Hbf",
-        last: "S8 um 1:24 Uhr, an 2:04 Uhr (jede Nacht); Nächte auf Sa und So zusätzlich 1:44 Uhr",
+        last: "S8 um 1:24 Uhr, an 2:04 Uhr; in den Nächten auf Sa und So S8 um 1:44 Uhr",
         first: "S8 um 4:04 Uhr, an 4:44 Uhr",
         gap: "ca. 1:25 bis 4:04 Uhr",
         stand: "2026-12-12",
@@ -237,7 +237,7 @@ const muenchen: AirportContent = {
     },
     {
       q: "Wann fährt die letzte S-Bahn vom Flughafen München?",
-      a: "Die letzte S8 fährt jede Nacht um {fact:letzte-s8} und ist um 2:04 Uhr am Hauptbahnhof. In den Nächten auf Samstag und Sonntag fährt zusätzlich eine S8 um {fact:letzte-s8-we}. Die nächste S8 fährt um {fact:erste-s8}. Stand: {stand}, Fahrplan ab 13.12.2026.",
+      a: "Unter der Woche fährt die letzte S8 um {fact:letzte-s8} und ist um 2:04 Uhr am Hauptbahnhof. In den Nächten auf Samstag und Sonntag fährt die letzte S8 um {fact:letzte-s8-we}. Die nächste S8 fährt um {fact:erste-s8}. Stand: {stand}, Fahrplan ab 13.12.2026.",
       sourceIds: ["S1", "S2"],
     },
     {

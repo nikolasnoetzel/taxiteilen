@@ -30,10 +30,14 @@ function formatDateValue(value: string): string | null {
  * md and up: the native controls are visible inline, exactly as before.
  *
  * Before hydration (prerendered home page): the Von options come from the
- * route snapshot seeded in createQueryClient(), and the bar is a real
- * GET form to /suche, so "Fahrten finden" works without JavaScript too
- * (with the date, if one is set). After hydration onSubmit builds the full
- * /suche?route=…&richtung=…&datum=… URL as before.
+ * route snapshot seeded in createQueryClient(), so the bar looks complete.
+ * Picking a route needs JavaScript ("Nach" is enabled by state, and the
+ * selects have no name). The form is still a GET form to /suche, so a tap
+ * on "Fahrten finden" before hydration opens the search with the date, if
+ * one is set. /suche itself is a client-only page and needs JavaScript;
+ * without it, dist/spa.html shows a <noscript> notice with links to the
+ * prerendered pages (scripts/prerender.mjs). After hydration onSubmit
+ * builds the full /suche?route=…&richtung=…&datum=… URL.
  */
 export function SearchBar({ className }: { className?: string }) {
   const navigate = useNavigate();

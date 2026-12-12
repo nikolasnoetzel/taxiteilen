@@ -108,7 +108,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom BER nach Potsdam kostet",
     paragraphs: [
       "Für alle Fahrten ab BER gilt die Tarifstufe 3: {fact:tarifstufe-3}, dazu {fact:zuschlag-ber} Zuschlag. Einen eigenen Nachttarif gibt es nicht. Einen amtlichen Festpreis nach Potsdam haben wir nicht gefunden.",
-      "TaxiTeilen rechnet die Strecke mit {fixed_price} fürs ganze Taxi, in beide Richtungen. Den Preis haben wir nach dem Potsdamer Taxitarif für die günstigere Richtung Potsdam → BER berechnet und abgerundet. Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu zweit {p2_rider}.",
+      "TaxiTeilen rechnet die Strecke mit {fixed_price} fürs ganze Taxi, in beide Richtungen. Den Preis haben wir nach dem Potsdamer Taxitarif für die günstigere Richtung Potsdam → BER berechnet und abgerundet. Ab BER kann der Taxameter mehr zeigen; die Differenz trägt der Initiator, deshalb fragt er bei der Bestellung am besten nach einem Festpreis. Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu zweit {p2_rider}.",
     ],
     facts: [
       {
@@ -175,19 +175,19 @@ const route: RouteContent = {
     {
       id: "S2",
       title: "VBB-Fahrplandaten, Verbindungen BER → Potsdam Hbf, Nacht 14./15.12.2026",
-      url: "https://v6.vbb.transport.rest/journeys?from=900260009&to=900230999&departure=2026-12-15T00:00:00%2B01:00",
+      url: "https://www.vbb.de/fahrinfo/",
       accessed: "2026-12-12",
     },
     {
       id: "S3",
       title: "VBB-Fahrplandaten, Verbindungen BER → Potsdam Hbf, Nacht 15./16.12.2026",
-      url: "https://v6.vbb.transport.rest/journeys?from=900260009&to=900230999&departure=2026-12-16T00:00:00%2B01:00",
+      url: "https://www.vbb.de/fahrinfo/",
       accessed: "2026-12-12",
     },
     {
       id: "S4",
       title: "VBB-Fahrplandaten, Verbindungen BER → Potsdam Hbf, Nacht 18./19.12.2026",
-      url: "https://v6.vbb.transport.rest/journeys?from=900260009&to=900230999&departure=2026-12-19T00:45:00%2B01:00",
+      url: "https://www.vbb.de/fahrinfo/",
       accessed: "2026-12-12",
     },
     {

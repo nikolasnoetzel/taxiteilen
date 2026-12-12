@@ -35,7 +35,7 @@ type CodeFlow = { kind: "signup" | "resend" | "confirm" | "forgot" | "have_code"
 const LOGIN_ERRORS: Record<string, string> = {
   invalid_credentials: "E-Mail oder Passwort ist falsch.",
   email_not_confirmed: "Bitte bestätige zuerst deine E-Mail-Adresse.",
-  over_request_rate_limit: "Zu viele Versuche — bitte warte einen Moment.",
+  over_request_rate_limit: "Zu viele Versuche. Bitte warte einen Moment.",
 };
 
 const Auth = () => {
@@ -169,7 +169,7 @@ const Auth = () => {
       navigate(resetPasswordPath(redirect), { replace: true });
       return;
     }
-    toast.success("E-Mail bestätigt — willkommen bei TaxiTeilen!");
+    toast.success("E-Mail bestätigt. Willkommen bei TaxiTeilen!");
     navigate(redirect, { replace: true });
   };
 
@@ -186,7 +186,7 @@ const Auth = () => {
   const copy = useMemo(() => {
     switch (mode) {
       case "signup":
-        return { title: "Konto erstellen", sub: "In einer Minute startklar — Taxi teilen, Kosten teilen." };
+        return { title: "Konto erstellen", sub: "In einer Minute startklar: Taxi teilen, Kosten teilen." };
       case "forgot":
         return { title: "Passwort vergessen?", sub: "Wir schicken dir einen Code, mit dem du ein neues festlegst." };
       case "code":
