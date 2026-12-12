@@ -1,22 +1,96 @@
+import { Fragment } from "react";
 import { Link, useParams } from "react-router-dom";
 import NotFound from "@/pages/NotFound";
 import { getCatalogEntry, filledFaq, NIGHT_GUIDE_PATH } from "@/content/catalog";
 import { airportPageData } from "@/content/page-data";
 import { AIRPORT_BY_SLUG } from "@/content/hubs";
-import { formatEur, seatPrices } from "@/content/prices";
+import { FEE_PERCENT, formatEur, seatPrice } from "@/content/prices";
+import { getSnapAirport, SNAP_AIRPORTS, SNAPSHOT_DATE, type SnapRoute } from "@/content/snapshot";
 import { formatDate, RECHECK_TEXT } from "@/content/template";
+import { LinkList, OnThisPage, type LinkItem } from "@/components/seo/LinkList";
+import { ResponsiveTable } from "@/components/seo/ResponsiveTable";
 import {
   CompanyList,
   FactList,
   FaqList,
   PageHeader,
+  PageStand,
   Paragraphs,
+  ProseList,
   Section,
   SeoPage,
   SourcesList,
   StandLine,
   Timetable,
 } from "./parts";
+
+/** Price table of all routes of one airport: fixed price and per-person prices for 4, 3 and 2 seats. */
+function RoutesTable({ routes, airportName, hubName }: { routes: SnapRoute[]; airportName: string; hubName: string }) {
+  const num = "text-right";
+  return (
+    <div className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-lift">
+      <table className="w-full border-collapse text-left text-[15px]">
+        <caption className="border-b border-border/70 px-4 py-3 text-left text-sm leading-snug text-muted-foreground sm:px-5">
+          Strecken ab {hubName}, jede in beide Richtungen. Pro Mitfahrer inklusive {FEE_PERCENT}&nbsp;% Servicegebühr.
+        </caption>
+        <thead>
+          <tr className="border-b border-border/70 bg-secondary/40 text-[13px] text-muted-foreground">
+            <th scope="col" className="px-4 py-3 font-semibold sm:px-5">
+              Nach
+            </th>
+            <th scope="col" className={`px-2 py-3 font-semibold ${num}`}>
+              Taxi gesamt
+            </th>
+            <th scope="col" className={`px-4 py-3 font-semibold sm:px-5 ${num}`}>
+              Pro Mitfahrer
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {routes.map((r) => {
+            const [p4, p3, p2] = [4, 3, 2].map((n) => seatPrice(r.fixedPriceCents, n));
+            return (
+              <tr key={r.key} className="border-b border-border/60 align-top last:border-b-0">
+                <th scope="row" className="px-4 py-3.5 font-normal sm:px-5">
+                  <Link to={r.path} className="group -my-1 inline-flex min-h-[44px] flex-col justify-center py-1">
+                    <span className="font-semibold underline decoration-foreground/25 underline-offset-4 group-hover:decoration-foreground">
+                      <span className="sr-only">Taxi vom {airportName} nach </span>
+                      {r.city.name}
+                      <span className="sr-only"> teilen</span>
+                    </span>
+                    <span className="mt-0.5 text-[13px] text-muted-foreground">
+                      {r.distanceKm == null ? RECHECK_TEXT : `${r.distanceKm} km`} ·{" "}
+                      <span className="whitespace-nowrap">etwa {r.durationMin} Min.</span>
+                    </span>
+                  </Link>
+                </th>
+                <td className={`px-2 py-3.5 ${num}`}>
+                  <span className="block py-1 font-semibold">{formatEur(r.fixedPriceCents)}</span>
+                </td>
+                <td className={`px-4 py-3.5 sm:px-5 ${num}`}>
+                  <span className="ml-auto grid w-max grid-cols-[auto_auto] items-baseline gap-x-2 whitespace-nowrap py-1">
+                    {[
+                      { p: p4, label: "zu viert" },
+                      { p: p3, label: "zu dritt" },
+                      { p: p2, label: "zu zweit" },
+                    ].map(({ p, label }, i) => (
+                      <Fragment key={label}>
+                        <span className="text-[13px] text-muted-foreground">{label}</span>
+                        <span className={i === 0 ? "font-semibold" : "text-[13px] leading-snug text-muted-foreground"}>
+                          {formatEur(p.riderCents, "always")}
+                        </span>
+                      </Fragment>
+                    ))}
+                  </span>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 /**
  * /flughafen/:airport. Price table from the snapshot for every route of the
@@ -33,62 +107,62 @@ const AirportPage = () => {
   const sources = c?.sources ?? [];
   const main = a.mainRoute;
   const faq = c ? filledFaq(c.faq, t) : [];
-  const nearby = (a.airport.nearby ?? []).map((slug) => AIRPORT_BY_SLUG[slug]).filter(Boolean);
+  const nearby = (a.airport.nearby ?? [])
+    .map((slug) => AIRPORT_BY_SLUG[slug])
+    .filter(Boolean)
+    .map((n) => ({ meta: n, snap: getSnapAirport(n.slug) }))
+    .filter((n) => n.snap);
+
+  const toc = [
+    { id: "strecken", label: "Strecken und Preise" },
+    ...(c?.taxiCost ? [{ id: "taxikosten", label: "Taxikosten" }] : []),
+    { id: "nachts", label: "Nachts" },
+    ...(c?.waysIntoTown ? [{ id: "wege", label: "Wege in die Stadt" }] : []),
+    ...(c ? [{ id: "treffpunkt", label: "Treffpunkt" }] : []),
+    ...(main ? [{ id: "taxizentralen", label: "Taxizentralen" }] : []),
+    ...(faq.length ? [{ id: "fragen", label: "Fragen" }] : []),
+  ];
+
+  const routeCount = a.routes.length === 1 ? "1 Strecke" : `${a.routes.length} Strecken`;
+
+  const more: LinkItem[] = [
+    ...nearby.map((n) => ({
+      to: `/flughafen/${n.meta.slug}`,
+      label: `Taxi teilen am ${n.meta.searchName}`,
+      meta: n.snap!.routes.map((r) => r.city.name).join(", "),
+    })),
+    { to: "/flughafen", label: `Alle ${SNAP_AIRPORTS.length} Flughäfen und Strecken` },
+    { to: "/so-funktionierts", label: "So funktioniert TaxiTeilen", meta: "Rollen, Preisformel, Stornieren und Auszahlung" },
+  ];
 
   return (
     <SeoPage crumbs={entry.breadcrumbs} wide>
-      <PageHeader h1={entry.h1}>
+      <PageHeader h1={entry.h1} eyebrow={`${a.code} · ${routeCount}`}>
         {c ? (
-          <Paragraphs items={c.intro} t={t} />
+          <Paragraphs items={c.intro} t={t} lead />
         ) : (
-          <p className="text-base leading-relaxed">
-            {main
-              ? t(
-                  `Vom ${a.airport.searchName} teilst du dir das Taxi nach ${a.routes.map((r) => r.city.name).join(", ")}. Für die Strecke nach {city_name} rechnen wir mit {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr.`,
-                )
-              : `Vom ${a.airport.searchName} teilst du dir das Taxi in die Stadt.`}
-          </p>
+          <Paragraphs
+            lead
+            t={t}
+            items={[
+              main
+                ? `Vom ${a.airport.searchName} teilst du dir das Taxi nach ${a.routes.map((r) => r.city.name).join(", ")}. Für die Strecke nach {city_name} rechnen wir mit {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr.`
+                : `Vom ${a.airport.searchName} teilst du dir das Taxi in die Stadt.`,
+            ]}
+          />
         )}
       </PageHeader>
 
-      <Section id="strecken" heading={`Strecken ab ${a.hub.name}`}>
-        <div className="-mx-1 overflow-x-auto">
-          <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-border">
-                <th scope="col" className="py-2 pr-3 font-semibold">Strecke</th>
-                <th scope="col" className="py-2 pr-3 font-semibold">Festpreis Taxi</th>
-                <th scope="col" className="py-2 pr-3 font-semibold">pro Mitfahrer bei 2 / 3 / 4 Plätzen</th>
-                <th scope="col" className="py-2 pr-3 font-semibold">Entfernung</th>
-                <th scope="col" className="py-2 font-semibold">Fahrzeit</th>
-              </tr>
-            </thead>
-            <tbody>
-              {a.routes.map((r) => (
-                <tr key={r.key} className="border-b border-border align-top">
-                  <th scope="row" className="py-3 pr-3 font-semibold">
-                    <Link to={r.path} className="underline underline-offset-4">
-                      Taxi vom {a.airport.searchName} nach {r.city.name} teilen
-                    </Link>
-                  </th>
-                  <td className="py-3 pr-3">{formatEur(r.fixedPriceCents)}</td>
-                  <td className="py-3 pr-3">
-                    {seatPrices(r.fixedPriceCents)
-                      .map((p) => formatEur(p.riderCents, "always"))
-                      .join(" / ")}
-                  </td>
-                  <td className="py-3 pr-3">{r.distanceKm == null ? RECHECK_TEXT : `${r.distanceKm} km`}</td>
-                  <td className="py-3">etwa {r.durationMin} Min.</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          {t(
-            "Die Preise pro Mitfahrer enthalten {fee_percent} Servicegebühr. Der Initiator zahlt keine Gebühr; er trägt seinen eigenen Platz und jeden Platz, der frei bleibt. Jede Strecke gilt in beide Richtungen.",
-          )}
-        </p>
+      <OnThisPage items={toc} className="mb-8 md:mb-10" />
+
+      <Section id="strecken" heading={`Strecken und Preise ab ${a.hub.name}`}>
+        <RoutesTable routes={a.routes} airportName={a.airport.searchName} hubName={a.hub.name} />
+        <Paragraphs
+          t={t}
+          items={[
+            "Der Festpreis gilt fürs ganze Taxi. Mitfahrer zahlen ihren Platzpreis plus {fee_percent} Servicegebühr vorab. Der Initiator, der die Fahrt anlegt und das Taxi bestellt, zahlt keine Gebühr; er trägt seinen eigenen Platz und jeden Platz, der frei bleibt.",
+          ]}
+        />
       </Section>
 
       {c && c.facts.length > 0 && (
@@ -105,48 +179,51 @@ const AirportPage = () => {
       )}
 
       {c ? (
-        <Timetable id="nachts" fallbackHeading="Nachts ankommen" block={c.night} sources={sources} t={t}>
-          <p>
-            <Link to={NIGHT_GUIDE_PATH} className="underline underline-offset-4">
-              Letzte Abfahrten an allen Flughäfen
-            </Link>
-          </p>
+        <Timetable
+          id="nachts"
+          fallbackHeading={`Nachts am ${a.airport.searchName} ankommen`}
+          block={c.night}
+          sources={sources}
+          t={t}
+          caption={`Ab ${a.airport.searchName}: letzte und erste Verbindung je Ziel`}
+        >
+          <LinkList
+            items={[
+              {
+                to: NIGHT_GUIDE_PATH,
+                label: `Letzte Abfahrten an allen ${SNAP_AIRPORTS.length} Flughäfen`,
+                meta: "Nachts gelandet, keine Bahn mehr: was du tun kannst",
+              },
+            ]}
+          />
         </Timetable>
       ) : (
-        <Section id="nachts" heading="Nachts ankommen">
-          <p className="leading-relaxed">Die Zeiten der letzten Bahnen und Busse ab diesem Flughafen werden gerade geprüft.</p>
+        <Section id="nachts" heading={`Nachts am ${a.airport.searchName} ankommen`}>
+          <p className="max-w-[42rem] leading-relaxed text-foreground/85">
+            Die Zeiten der letzten Bahnen und Busse ab diesem Flughafen prüfen wir gerade.
+          </p>
+          <LinkList items={[{ to: NIGHT_GUIDE_PATH, label: `Letzte Abfahrten an allen ${SNAP_AIRPORTS.length} Flughäfen` }]} />
         </Section>
       )}
 
       {c?.waysIntoTown && (
         <Section id="wege" heading={c.waysIntoTown.heading ?? "Alle Wege in die Stadt"}>
-          <div className="-mx-1 overflow-x-auto">
-            <table className="w-full min-w-[560px] border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-border">
-                  <th scope="col" className="py-2 pr-3 font-semibold">Verkehrsmittel</th>
-                  <th scope="col" className="py-2 pr-3 font-semibold">Fahrzeit</th>
-                  <th scope="col" className="py-2 font-semibold">Nachts</th>
-                </tr>
-              </thead>
-              <tbody>
-                {c.waysIntoTown.rows.map((row) => (
-                  <tr key={row.mode} className="border-b border-border align-top">
-                    <th scope="row" className="py-3 pr-3 font-semibold">{row.mode}</th>
-                    <td className="py-3 pr-3">{row.travelTime ?? ""}</td>
-                    <td className="py-3">
-                      {t(row.night)}
-                      {row.sourceIds?.length ? (
-                        <span className="mt-1 block">
-                          <StandLine sourceIds={row.sourceIds} sources={sources} />
-                        </span>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable
+            caption={`Vom ${a.airport.searchName} in die Stadt`}
+            headLabel="Verkehrsmittel"
+            columns={[{ label: "Fahrzeit", className: "md:w-[28%]" }, { label: "Nachts" }]}
+            rows={c.waysIntoTown.rows.map((row) => ({
+              key: row.mode,
+              head: <span className="text-[16px]">{row.mode}</span>,
+              cells: [
+                row.travelTime ?? "",
+                <>
+                  {t(row.night)}
+                  {row.sourceIds?.length ? <StandLine sourceIds={row.sourceIds} sources={sources} className="mt-1 block" /> : null}
+                </>,
+              ],
+            }))}
+          />
           <Paragraphs items={c.waysIntoTown.paragraphs} t={t} />
         </Section>
       )}
@@ -154,26 +231,23 @@ const AirportPage = () => {
       {c && (
         <Section id="treffpunkt" heading={c.meetingPoint.heading ?? "Wo ihr euch trefft"}>
           <Paragraphs items={c.meetingPoint.paragraphs} t={t} />
-          <StandLine stand={c.stand} sourceIds={c.meetingPoint.sourceIds} sources={sources} />
+          <FactList facts={c.meetingPoint.facts} sources={sources} />
+          <StandLine stand={c.stand} sourceIds={c.meetingPoint.sourceIds} sources={sources} className="block" />
         </Section>
       )}
 
       {main && (
         <Section id="taxizentralen" heading={`Taxizentralen für die Strecke nach ${main.city.name}`}>
-          <p className="leading-relaxed">
-            Der Initiator bestellt das Taxi selbst. Für die anderen Strecken stehen die Zentralen auf der jeweiligen Streckenseite.
+          <p className="max-w-[42rem] leading-relaxed text-foreground/85">
+            Der Initiator bestellt das Taxi selbst. Die Zentralen für die anderen Strecken stehen auf der jeweiligen Streckenseite.
           </p>
-          <CompanyList companies={main.companies} />
+          <CompanyList companies={main.companies} route={main} />
         </Section>
       )}
 
       {c?.localTips?.length ? (
         <Section id="tipps" heading="Gut zu wissen">
-          <ul className="list-disc space-y-2 pl-5 leading-relaxed">
-            {c.localTips.map((tip, i) => (
-              <li key={i}>{t(tip)}</li>
-            ))}
-          </ul>
+          <ProseList items={c.localTips} t={t} />
         </Section>
       ) : null}
 
@@ -183,24 +257,9 @@ const AirportPage = () => {
         </Section>
       )}
 
-      {nearby.length > 0 && (
-        <Section id="weitere-flughaefen" heading="Weitere Flughäfen">
-          <ul className="space-y-1">
-            {nearby.map((n) => (
-              <li key={n.slug}>
-                <Link to={`/flughafen/${n.slug}`} className="inline-flex min-h-[44px] items-center underline underline-offset-4">
-                  Taxi teilen am {n.searchName}
-                </Link>
-              </li>
-            ))}
-            <li>
-              <Link to="/flughafen" className="inline-flex min-h-[44px] items-center underline underline-offset-4">
-                Alle Flughäfen und Strecken
-              </Link>
-            </li>
-          </ul>
-        </Section>
-      )}
+      <Section id="weitere-flughaefen" heading="Weitere Flughäfen">
+        <LinkList items={more} />
+      </Section>
 
       {sources.length > 0 && (
         <Section id="quellen" heading="Quellen">
@@ -208,7 +267,10 @@ const AirportPage = () => {
         </Section>
       )}
 
-      <p className="border-t border-border pt-6 text-sm text-muted-foreground">Stand: {formatDate(d.lastmod)}.</p>
+      <PageStand>
+        Stand {formatDate(d.lastmod)}. Preise aus den Streckendaten von TaxiTeilen vom {formatDate(SNAPSHOT_DATE)}, Anteile berechnet mit
+        derselben Formel wie beim Buchen.
+      </PageStand>
     </SeoPage>
   );
 };

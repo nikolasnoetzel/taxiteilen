@@ -22,7 +22,6 @@ export default {
       fontFamily: {
         display: ["'Schibsted Grotesk Variable'", "system-ui", "sans-serif"],
         body: ["'Schibsted Grotesk Variable'", "system-ui", "sans-serif"],
-        serif: ["'Instrument Serif'", "Georgia", "serif"],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -61,6 +60,11 @@ export default {
         card: {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
+        },
+        /* Deep night ink for photo overlays and the night section (always dark). */
+        night: {
+          DEFAULT: "hsl(24 12% 6%)",
+          soft: "hsl(24 9% 11%)",
         },
       },
       borderRadius: {

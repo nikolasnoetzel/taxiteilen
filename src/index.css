@@ -1,6 +1,4 @@
 @import "@fontsource-variable/schibsted-grotesk";
-@import "@fontsource/instrument-serif";
-@import "@fontsource/instrument-serif/400-italic.css";
 
 @tailwind base;
 @tailwind components;
@@ -89,14 +87,6 @@
 }
 
 @layer components {
-  /* Serif accent for single words inside display headlines */
-  .serif-accent {
-    font-family: "Instrument Serif", Georgia, serif;
-    font-style: italic;
-    font-weight: 400;
-    letter-spacing: -0.01em;
-  }
-
   /* Soft layered card shadow */
   .shadow-lift {
     box-shadow:
@@ -149,6 +139,40 @@
   }
   .ticket-notch::before { left: -9px; }
   .ticket-notch::after { right: -9px; }
+}
+
+/* ---------------------------------------------------------------------------
+   Home hero slideshow (src/components/home/HeroSlideshow.tsx)
+   Object position per slide comes in as custom properties: --pos-l for the
+   landscape files, --pos-p for the portrait crops (same media query as the
+   <source media> in the <picture>).
+--------------------------------------------------------------------------- */
+.hero-img {
+  object-position: var(--pos-l, 50% 50%);
+}
+@media (max-aspect-ratio: 3/4) {
+  .hero-img {
+    object-position: var(--pos-p, 50% 50%);
+  }
+}
+.hero-slide {
+  transition: opacity 1.6s ease-in-out;
+}
+/* Very subtle Ken Burns: only set by JS when motion is allowed. */
+@keyframes hero-kenburns {
+  from { transform: scale(1); }
+  to { transform: scale(1.06); }
+}
+.hero-kenburns {
+  animation: hero-kenburns 10s ease-out forwards;
+  will-change: transform;
+}
+.hero-paused .hero-kenburns {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-slide { transition: none; }
+  .hero-kenburns { animation: none; }
 }
 
 @layer utilities {

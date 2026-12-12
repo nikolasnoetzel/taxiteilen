@@ -41,8 +41,8 @@ const Navbar = () => {
 
           {/* Desktop */}
           <div className="hidden items-center gap-7 md:flex">
-            <a href="/#strecken" className={navLink}>Strecken</a>
-            <a href="/#so-funktionierts" className={navLink}>So funktioniert's</a>
+            <Link to="/flughafen" className={navLink}>Flughäfen</Link>
+            <Link to="/so-funktionierts" className={navLink}>So funktioniert's</Link>
             {user && (
               <Link to="/dashboard" className={navLink}>Meine Fahrten</Link>
             )}
@@ -89,14 +89,19 @@ const Navbar = () => {
             <div className="container pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-1">
               <ul>
                 <li>
-                  <a href="/#strecken" className={mobileLink} onClick={close}>
-                    Strecken {chevron}
-                  </a>
+                  <Link to="/flughafen" className={mobileLink} onClick={close}>
+                    Flughäfen und Strecken {chevron}
+                  </Link>
                 </li>
                 <li>
-                  <a href="/#so-funktionierts" className={mobileLink} onClick={close}>
+                  <Link to="/so-funktionierts" className={mobileLink} onClick={close}>
                     So funktioniert's {chevron}
-                  </a>
+                  </Link>
+                </li>
+                <li>
+                  <Link to="/faq" className={mobileLink} onClick={close}>
+                    Häufige Fragen {chevron}
+                  </Link>
                 </li>
                 {user && (
                   <li>

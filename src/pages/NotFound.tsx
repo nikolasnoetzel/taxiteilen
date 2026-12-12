@@ -27,11 +27,11 @@ const NotFound = () => {
 
         <p className="font-display text-sm font-bold tracking-wider text-muted-foreground">404</p>
         <h1 className="mt-2 text-3xl font-extrabold md:text-4xl">
-          Seite nicht <span className="serif-accent">gefunden</span>
+          Diese Seite gibt es nicht
         </h1>
         <p className="mt-3 max-w-sm text-muted-foreground">
-          Diese Seite gibt es nicht (mehr). Vielleicht hat sich im Link ein Tippfehler
-          eingeschlichen.
+          Vielleicht hat sich im Link ein Tippfehler eingeschlichen, oder die Seite wurde verschoben. Alle Flughäfen und
+          Strecken findest du in der Übersicht.
         </p>
 
         <div className="mt-8 flex w-full max-w-xs flex-col gap-3 sm:w-auto sm:max-w-none sm:flex-row">
@@ -39,8 +39,8 @@ const NotFound = () => {
             <Link to="/">Zur Startseite</Link>
           </Button>
           <Button size="lg" variant="outline" className="w-full sm:w-auto" asChild>
-            <Link to="/suche">
-              Fahrten finden <ArrowRight />
+            <Link to="/flughafen">
+              Flughäfen und Strecken <ArrowRight />
             </Link>
           </Button>
         </div>
