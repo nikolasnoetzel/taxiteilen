@@ -119,7 +119,13 @@ function oneLine(value: string): string {
 }
 
 export const templates = {
-  join_confirmed(ctx: RideEmailContext, amountCents: number): Rendered {
+  /**
+   * `freeCancel`: whether cancelling is still free now (policy.ts
+   * isFreeCancellation). Joining is open until 1 h before departure, so a
+   * late booking gets the same under-24-hours line as the ride page
+   * (PolicyNote) instead of a free window it never had.
+   */
+  join_confirmed(ctx: RideEmailContext, amountCents: number, freeCancel = true): Rendered {
     const amount = formatEuro(amountCents);
     return renderMail({
       subject: `Du bist dabei: ${ctx.routeName}`,
@@ -129,7 +135,9 @@ export const templates = {
       blocks: [
         para(t`Deine Zahlung über ${strong(amount)} ist eingegangen — dein Platz für diese Fahrt ist reserviert.`),
         trip(ctx, [{ label: "Bezahlt", value: amount }]),
-        note(t`Kostenlos stornieren kannst du bis 24\u00A0Stunden vor Abfahrt. Danach wird der Betrag einbehalten.`),
+        freeCancel
+          ? note(t`Kostenlos stornieren kannst du bis 24\u00A0Stunden vor Abfahrt. Danach wird der Betrag einbehalten.`)
+          : note(t`Weniger als 24\u00A0Stunden bis zur Abfahrt — bei Stornierung wird der Betrag einbehalten.`),
         button("Zur Fahrt", ctx.rideUrl),
       ],
       reason: WHY.rider,

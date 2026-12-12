@@ -261,13 +261,20 @@ export function tripCard(route: string, departure: string, extra: Fact[] = []): 
  * The one-time code of an account mail. One unbroken string (copying gives the
  * bare code; letter-spacing is only visual) right after the "Dein Code:"
  * label, so iOS offers it as one-time-code AutoFill.
+ *
+ * On a 320 px phone the code has 228 px (outer, card and panel padding). Up
+ * to 8 digits fit at 34 px; the longer codes a project can be set to (9–10
+ * digits) are set smaller, inline, so it also holds where media queries are
+ * ignored. The mail then never scrolls sideways.
  */
 export function codeBox(code: string): Block {
+  const [size, lineHeight, spacing] = code.length > 8 ? [28, 36, 4] : [34, 42, 6];
   return block(
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr>` +
       `<td class="tt-panel" align="center" style="background:${C.panel};border:1px solid ${C.border};border-radius:16px;padding:18px 12px 20px;text-align:center;">` +
       `<p class="tt-muted" style="margin:0 0 6px;font-size:13px;line-height:18px;font-weight:600;color:${C.muted};">Dein Code:</p>` +
-      `<div class="tt-ink tt-code" style="margin:0;padding-left:6px;font-family:${MONO};font-size:34px;line-height:42px;font-weight:700;letter-spacing:6px;color:${C.ink};-webkit-user-select:all;user-select:all;">${esc(code)}</div>` +
+      // padding-left balances the letter-spacing after the last digit
+      `<div class="tt-ink tt-code" style="margin:0;padding-left:${spacing}px;font-family:${MONO};font-size:${size}px;line-height:${lineHeight}px;font-weight:700;letter-spacing:${spacing}px;color:${C.ink};-webkit-user-select:all;user-select:all;">${esc(code)}</div>` +
       `</td></tr></table>`,
     `Dein Code: ${code}`,
     20,

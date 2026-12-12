@@ -13,6 +13,7 @@ import {
   RESEND_COOLDOWN_SECONDS,
   secondsLeft,
   verifyEmailCode,
+  type OtpFailure,
   type VerifyFn,
 } from "@/lib/otp";
 
@@ -33,6 +34,14 @@ interface CodeEntryProps {
   onResend: () => Promise<void>;
   /** The code was accepted as `type`; the session exists now. The caller navigates on. */
   onVerified: (type: EmailOtpType) => void;
+  /**
+   * A check starts (true) or failed (false). A session that appears while it
+   * runs comes from this screen; one that appears otherwise was started
+   * elsewhere (e.g. the mail link opened in another tab).
+   */
+  onVerifying?: (busy: boolean) => void;
+  /** Shown under a "wrong or no longer valid" error: the way out that fits the flow. */
+  invalidHint?: ReactNode;
   /** Injected in tests; defaults to supabase.auth.verifyOtp. */
   verify?: VerifyFn;
 }
@@ -42,11 +51,22 @@ interface CodeEntryProps {
  * the app (the iOS home-screen web app does not share storage with Safari,
  * where links from Mail open). The links in the mails keep working too.
  */
-const CodeEntry = ({ email, types, intro, resentNotice, sentAt, onResend, onVerified, verify = defaultVerify }: CodeEntryProps) => {
+const CodeEntry = ({
+  email,
+  types,
+  intro,
+  resentNotice,
+  sentAt,
+  onResend,
+  onVerified,
+  onVerifying,
+  invalidHint,
+  verify = defaultVerify,
+}: CodeEntryProps) => {
   const inputId = useId();
   const errorId = useId();
   const [code, setCode] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; reason: OtpFailure } | null>(null);
   const [verifying, setVerifying] = useState(false);
   const inFlight = useRef(false);
 
@@ -74,11 +94,12 @@ const CodeEntry = ({ email, types, intro, resentNotice, sentAt, onResend, onVeri
     if (inFlight.current) return;
     const token = normalizeOtpInput(value);
     if (!isCompleteOtp(token)) {
-      setError(otpErrorMessage("incomplete"));
+      setError({ text: otpErrorMessage("incomplete"), reason: "incomplete" });
       return;
     }
     inFlight.current = true;
     setVerifying(true);
+    onVerifying?.(true);
     setError(null);
     setResendFeedback(null);
     const result = await verifyEmailCode(verify, email, token, types);
@@ -89,7 +110,9 @@ const CodeEntry = ({ email, types, intro, resentNotice, sentAt, onResend, onVeri
     }
     inFlight.current = false;
     setVerifying(false);
-    setError(otpErrorMessage(result.reason, lastSentAt === null ? null : (Date.now() - lastSentAt) / 1000));
+    onVerifying?.(false);
+    const age = lastSentAt === null ? null : (Date.now() - lastSentAt) / 1000;
+    setError({ text: otpErrorMessage(result.reason, age), reason: result.reason });
   };
 
   const handleChange = (raw: string) => {
@@ -103,14 +126,25 @@ const CodeEntry = ({ email, types, intro, resentNotice, sentAt, onResend, onVeri
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    const text = e.clipboardData.getData("text");
-    if (!text) return;
-    // The whole clipboard, also "Dein Code: 123 456" (normalizeOtpInput)
+    // The digits of the whole clipboard, also "Dein Code: 123 456"
+    const pasted = normalizeOtpInput(e.clipboardData.getData("text"));
+    // No digits (a word, a URL): the browser pastes as usual and handleChange
+    // keeps only the digits, so what was typed stays
+    if (!pasted) return;
     e.preventDefault();
-    const next = normalizeOtpInput(text);
-    setCode(next);
     setError(null);
-    if (isCompleteOtp(next)) void submit(next);
+    if (isCompleteOtp(pasted)) {
+      // A whole code replaces the field and is checked right away
+      setCode(pasted);
+      void submit(pasted);
+      return;
+    }
+    // Part of a code goes where the caret or selection is, as if typed; the
+    // button checks it (the code length is a server setting, see handleChange)
+    const { selectionStart, selectionEnd } = e.currentTarget;
+    const start = selectionStart ?? code.length;
+    const end = selectionEnd ?? start;
+    setCode(normalizeOtpInput(code.slice(0, start) + pasted + code.slice(end)));
   };
 
   const resend = async () => {
@@ -172,8 +206,11 @@ const CodeEntry = ({ email, types, intro, resentNotice, sentAt, onResend, onVeri
         />
         {error && (
           <p id={errorId} role="alert" className="text-sm leading-snug text-destructive">
-            {error}
+            {error.text}
           </p>
+        )}
+        {error?.reason === "invalid" && invalidHint && (
+          <div className="text-sm leading-snug text-muted-foreground">{invalidHint}</div>
         )}
         <Button type="submit" size="lg" className="w-full" disabled={verifying || !isCompleteOtp(code)}>
           {verifying ? "Wird geprüft …" : "Code bestätigen"}

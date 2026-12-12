@@ -60,3 +60,18 @@ describe.each(cases)("%s", (_name, render, linkOnlySubject) => {
 it("accepts the longer codes a project can be configured for", () => {
   expect(templates.confirm_signup("", LINK, "1234567890").subject).toBe("1234567890 ist dein Bestätigungscode für TaxiTeilen");
 });
+
+it("sets 9–10 digit codes smaller so they fit a 320 px phone, still as one string", () => {
+  const codeStyle = (code: string) => templates.confirm_signup("Anna", LINK, code).html.match(/<div class="tt-ink tt-code" style="([^"]*)">([^<]*)<\/div>/);
+  for (const code of ["482913", "48291305"]) {
+    expect(codeStyle(code)?.[1]).toContain("font-size:34px;");
+    expect(codeStyle(code)?.[1]).toContain("letter-spacing:6px;");
+  }
+  for (const code of ["482913051", "4829130517"]) {
+    const [, style, text] = codeStyle(code) ?? [];
+    expect(text).toBe(code);
+    expect(style).toContain("font-size:28px;");
+    expect(style).toContain("letter-spacing:4px;");
+    expect(style).toContain("padding-left:4px;");
+  }
+});

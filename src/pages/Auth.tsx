@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { EmailOtpType } from "@supabase/supabase-js";
-import { ArrowLeft, Check } from "lucide-react";
+import { ArrowLeft, Check, KeyRound } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
@@ -24,11 +24,13 @@ type Mode = "login" | "signup" | "forgot" | "code";
  *               address had an account, so the mail holds a signup code or a
  *               recovery code (account exists / confirm & set password).
  *  - resend:    "Bestätigungs-E-Mail erneut senden" on the login form
+ *  - confirm:   "Code eingeben" on the login form's not-confirmed notice,
+ *               without a new mail: the code from the sign-up mail still
+ *               counts after the app was reloaded while the person was in Mail
  *  - forgot:    after "Passwort vergessen" (recovery code, if there is an account)
- *  - have_code: "Code eingeben" without sending a new mail (e.g. the app was
- *               reloaded while the person was in Mail)
+ *  - have_code: "Code eingeben" under "Passwort vergessen", without a new mail
  */
-type CodeFlow = { kind: "signup" | "resend" | "forgot" | "have_code"; email: string; sentAt: number | null };
+type CodeFlow = { kind: "signup" | "resend" | "confirm" | "forgot" | "have_code"; email: string; sentAt: number | null };
 
 const LOGIN_ERRORS: Record<string, string> = {
   invalid_credentials: "E-Mail oder Passwort ist falsch.",
@@ -51,14 +53,17 @@ const Auth = () => {
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
+  // While this tab checks a code, the session that appears is its result and
+  // codeVerified decides where to go (redirect or /reset-password)
+  const [verifyingHere, setVerifyingHere] = useState(false);
   const navigate = useNavigate();
   const { user } = useAuth();
 
-  // On the code step the session appears the moment the code is accepted;
-  // where to go next (redirect or /reset-password) is decided there.
+  // Signed in, also from elsewhere (the mail link opened in another tab, the
+  // session arrives through shared storage): on to the redirect
   useEffect(() => {
-    if (user && mode !== "code") navigate(redirect, { replace: true });
-  }, [user, mode, navigate, redirect]);
+    if (user && !verifyingHere) navigate(redirect, { replace: true });
+  }, [user, verifyingHere, navigate, redirect]);
 
   // A new step starts at the top: the sign-up form is taller than a phone
   // screen, and the much shorter code step would otherwise open scrolled down
@@ -116,10 +121,10 @@ const Auth = () => {
     showCodeStep("forgot", true);
   };
 
-  const enterExistingCode = (e: React.MouseEvent<HTMLButtonElement>) => {
+  const enterExistingCode = (kind: "have_code" | "confirm") => (e: React.MouseEvent<HTMLButtonElement>) => {
     // The address must be valid; the browser's own hint shows what is wrong
     if (!e.currentTarget.form?.reportValidity()) return;
-    showCodeStep("have_code", false);
+    showCodeStep(kind, false);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -151,8 +156,10 @@ const Auth = () => {
   const resendCode = async () => {
     if (!codeFlow) return;
     if (codeFlow.kind === "signup") await register();
-    else if (codeFlow.kind === "resend") await api.resendConfirmation(codeFlow.email, password, redirect);
-    else await api.recoverPassword(codeFlow.email);
+    // Not auth-recover: for an unconfirmed account it would replace the password just chosen
+    else if (codeFlow.kind === "resend" || codeFlow.kind === "confirm") {
+      await api.resendConfirmation(codeFlow.email, password, redirect);
+    } else await api.recoverPassword(codeFlow.email);
   };
 
   const codeVerified = (type: EmailOtpType) => {
@@ -168,8 +175,13 @@ const Auth = () => {
 
   const leaveCodeStep = () => {
     const kind = codeFlow?.kind;
-    switchMode(kind === "signup" ? "signup" : kind === "resend" ? "login" : "forgot");
+    switchMode(kind === "signup" ? "signup" : kind === "resend" || kind === "confirm" ? "login" : "forgot");
   };
+
+  // Sign-up codes only: confirmed through the link instead (in the iOS
+  // home-screen web app it opens Safari and uses up the code), the account
+  // is ready and the password the person chose works
+  const signupFlow = codeFlow?.kind === "signup" || codeFlow?.kind === "resend" || codeFlow?.kind === "confirm";
 
   const copy = useMemo(() => {
     switch (mode) {
@@ -212,6 +224,21 @@ const Auth = () => {
               sentAt={codeFlow.sentAt}
               onResend={resendCode}
               onVerified={codeVerified}
+              onVerifying={setVerifyingHere}
+              invalidHint={
+                signupFlow && (
+                  <p>
+                    Schon über den Link in der E-Mail bestätigt?{" "}
+                    <button
+                      type="button"
+                      onClick={() => switchMode("login")}
+                      className="-mx-1 -my-2.5 px-1 py-2.5 font-semibold text-foreground underline underline-offset-4"
+                    >
+                      Mit Passwort anmelden
+                    </button>
+                  </p>
+                )
+              }
               // Wording that fits every case auth-signup / auth-recover may have
               // hit: it never says whether the address has an account
               intro={
@@ -220,7 +247,7 @@ const Auth = () => {
                     Falls es ein Konto für <strong>{codeFlow.email}</strong> gibt, haben wir dir eine E-Mail mit einem
                     Code geschickt. Gib ihn hier ein, um ein neues Passwort festzulegen.
                   </p>
-                ) : codeFlow.kind === "have_code" ? (
+                ) : codeFlow.kind === "have_code" || codeFlow.kind === "confirm" ? (
                   <p>
                     Gib den Code aus unserer E-Mail an <strong>{codeFlow.email}</strong> ein. Es gilt immer der Code
                     aus der neuesten E-Mail.
@@ -228,12 +255,12 @@ const Auth = () => {
                 ) : (
                   <p>
                     Wir haben dir eine E-Mail an <strong>{codeFlow.email}</strong> geschickt. Gib den Code daraus hier
-                    ein — oder tipp auf den Link in der E-Mail.
+                    ein.
                   </p>
                 )
               }
               resentNotice={
-                codeFlow.kind === "signup" || codeFlow.kind === "resend"
+                signupFlow
                   ? "Neue E-Mail ist unterwegs. Nimm den Code aus der neuesten E-Mail, ältere gelten nicht mehr."
                   : "Falls es ein Konto gibt, ist eine neue E-Mail unterwegs. Nimm den Code aus der neuesten E-Mail."
               }
@@ -342,15 +369,26 @@ const Auth = () => {
 
               {unconfirmed && mode === "login" && (
                 <div className="rounded-xl bg-secondary p-4 text-sm">
-                  <p>Dein Konto ist noch nicht bestätigt.</p>
-                  <button
-                    type="button"
-                    onClick={resendConfirmation}
-                    disabled={loading}
-                    className="-mb-2.5 -mt-0.5 inline-flex items-center gap-1.5 py-2.5 text-left font-semibold underline underline-offset-4"
-                  >
-                    <Check className="h-3.5 w-3.5" /> Bestätigungs-E-Mail erneut senden
-                  </button>
+                  <p>Dein Konto ist noch nicht bestätigt. Gib den Code aus unserer E-Mail ein oder lass dir eine neue schicken.</p>
+                  <div className="-mb-2.5 -mt-0.5 flex flex-col items-start">
+                    {/* No new mail: the code the person already has keeps working */}
+                    <button
+                      type="button"
+                      onClick={enterExistingCode("confirm")}
+                      disabled={loading}
+                      className="inline-flex items-center gap-1.5 py-2.5 text-left font-semibold underline underline-offset-4"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" /> Code eingeben
+                    </button>
+                    <button
+                      type="button"
+                      onClick={resendConfirmation}
+                      disabled={loading}
+                      className="inline-flex items-center gap-1.5 py-2.5 text-left font-semibold underline underline-offset-4"
+                    >
+                      <Check className="h-3.5 w-3.5" /> Bestätigungs-E-Mail erneut senden
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -374,7 +412,7 @@ const Auth = () => {
                   Du hast schon einen Code?{" "}
                   <button
                     type="button"
-                    onClick={enterExistingCode}
+                    onClick={enterExistingCode("have_code")}
                     className="-mx-1 -my-2.5 px-1 py-2.5 font-semibold text-foreground underline underline-offset-4"
                   >
                     Code eingeben

@@ -7,6 +7,7 @@ import { connectReady, cryptoProvider, stripeClient } from "../_shared/stripe.ts
 import { cfg } from "../_shared/config.ts";
 import { refundPayment, PaymentRow } from "../_shared/money.ts";
 import { formatEuro } from "../_shared/pricing.ts";
+import { isFreeCancellation } from "../_shared/policy.ts";
 import { loadGroup, loadProfiles, firstName } from "../_shared/rides.ts";
 import { enqueueEmail, templates } from "../_shared/emails.ts";
 
@@ -275,8 +276,11 @@ serve(async (req) => {
 
           const rider = profiles.get(confirmed.user_id);
           if (rider?.email) {
+            // Joining is open until 1 h before departure: a late booking must
+            // not be promised the free 24-hour cancellation window
             await enqueueEmail(admin, rider.email,
-              templates.join_confirmed(emailCtx, confirmed.amount_cents), "join_confirmed");
+              templates.join_confirmed(emailCtx, confirmed.amount_cents, isFreeCancellation(group.departure_at)),
+              "join_confirmed");
           }
           const others = (members ?? []).filter(
             (m) => m.user_id !== confirmed.user_id && m.status === "active");

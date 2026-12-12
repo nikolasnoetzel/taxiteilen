@@ -98,6 +98,81 @@ describe("CodeEntry", () => {
     expect(button()).toBeDisabled();
   });
 
+  it("keeps typed digits when the clipboard holds no digits", () => {
+    const { props, input } = setup();
+    fireEvent.change(input, { target: { value: "4829" } });
+    // Not prevented: the browser pastes, handleChange keeps only the digits
+    expect(fireEvent.paste(input, { clipboardData: { getData: () => "https://example.com/hallo" } })).toBe(true);
+    expect(input.value).toBe("4829");
+    expect(props.verify).not.toHaveBeenCalled();
+  });
+
+  it("puts part of a code where the caret is, and leaves the check to the button", async () => {
+    const { props, input } = setup();
+    fireEvent.change(input, { target: { value: "4813" } });
+    input.setSelectionRange(2, 2);
+    expect(fireEvent.paste(input, { clipboardData: { getData: () => "29" } })).toBe(false);
+    expect(input.value).toBe("482913");
+    await settle();
+    expect(props.verify).not.toHaveBeenCalled();
+    // A selection is replaced
+    input.setSelectionRange(0, 3);
+    fireEvent.paste(input, { clipboardData: { getData: () => "7" } });
+    expect(input.value).toBe("7913");
+  });
+
+  it("replaces a half-typed field with a whole pasted code and checks it", async () => {
+    const { props, input } = setup();
+    fireEvent.change(input, { target: { value: "48" } });
+    input.setSelectionRange(2, 2);
+    fireEvent.paste(input, { clipboardData: { getData: () => "Dein Code: 482913" } });
+    expect(input.value).toBe("482913");
+    await settle();
+    expect(props.verify).toHaveBeenCalledWith(expect.objectContaining({ token: "482913" }));
+  });
+
+  it("offers the flow's way out only after a wrong or used code", async () => {
+    const hint = <button type="button">Mit Passwort anmelden</button>;
+    const { input } = setup({ invalidHint: hint });
+    expect(screen.queryByRole("button", { name: "Mit Passwort anmelden" })).toBeNull();
+    fireEvent.change(input, { target: { value: "654321" } });
+    await settle();
+    expect(screen.getByRole("alert")).toHaveTextContent("Dieser Code stimmt nicht oder gilt nicht mehr");
+    expect(screen.getByRole("button", { name: "Mit Passwort anmelden" })).toBeInTheDocument();
+    // Typing again clears error and hint
+    fireEvent.change(input, { target: { value: "65432" } });
+    expect(screen.queryByRole("button", { name: "Mit Passwort anmelden" })).toBeNull();
+  });
+
+  it("does not offer it for a rate limit", async () => {
+    const { input } = setup({
+      invalidHint: <button type="button">Mit Passwort anmelden</button>,
+      verify: vi.fn<VerifyFn>().mockResolvedValue({ error: { status: 429, code: "over_request_rate_limit" } }),
+    });
+    fireEvent.change(input, { target: { value: "654321" } });
+    await settle();
+    expect(screen.getByRole("alert")).toHaveTextContent("Zu viele Versuche");
+    expect(screen.queryByRole("button", { name: "Mit Passwort anmelden" })).toBeNull();
+  });
+
+  it("tells the caller while its own check runs", async () => {
+    const onVerifying = vi.fn();
+    const { input } = setup({ onVerifying });
+    fireEvent.change(input, { target: { value: "654321" } });
+    expect(onVerifying.mock.calls).toEqual([[true]]);
+    await settle();
+    expect(onVerifying.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("stays busy after a good code while the caller navigates on", async () => {
+    const onVerifying = vi.fn();
+    const { props, input } = setup({ onVerifying, verify: vi.fn<VerifyFn>().mockResolvedValue({ error: null }) });
+    fireEvent.change(input, { target: { value: "654321" } });
+    await settle();
+    expect(onVerifying.mock.calls).toEqual([[true]]);
+    expect(props.onVerified).toHaveBeenCalledWith("signup");
+  });
+
   it("shows the server's 429 text honestly and waits again", async () => {
     const tooSoon = Object.assign(new Error("An diese Adresse haben wir gerade erst eine E-Mail geschickt."), {
       code: "email_rate_limited",

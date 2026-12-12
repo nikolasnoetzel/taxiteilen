@@ -110,6 +110,14 @@ describe("ride facts", () => {
     expect(strike.text).toContain("(jetzt 2 von 3) — bei 3 Strikes wird das Konto gesperrt.");
   });
 
+  it("promises no free cancellation to a booking under 24 hours before departure", () => {
+    const late = templates.join_confirmed(ctx, 2450, false);
+    expect(late.text).not.toContain("Kostenlos stornieren");
+    expect(late.text).toMatch(/Weniger als 24\sStunden bis zur Abfahrt — bei Stornierung wird der Betrag einbehalten\./);
+    expect(late.html).toContain("bei Stornierung wird der Betrag einbehalten.");
+    expect(templates.join_confirmed(ctx, 2450, true).text).toMatch(/Kostenlos stornieren kannst du bis 24\sStunden vor Abfahrt/);
+  });
+
   it("links the button to the ride", () => {
     expect(templates.reminder(ctx).html).toContain(`href="${RIDE}"`);
     expect(templates.reminder(ctx).text).toContain(`Zur Fahrt:\n${RIDE}`);

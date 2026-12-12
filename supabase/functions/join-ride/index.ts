@@ -8,13 +8,13 @@
 // payments.stripe_checkout_session_id. stripe-webhook frees the seat only
 // when THAT session expires, so a superseded session (expired by the retry
 // path below) can never take the reused reservation down with it.
-import { trustedOrigin } from "../_shared/config.ts";
+import { siteUrl, trustedOrigin } from "../_shared/config.ts";
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { isMissingCustomerError, type Stripe, stripeClient } from "../_shared/stripe.ts";
 import { riderCharge } from "../_shared/pricing.ts";
-import { CHECKOUT_SESSION_MINUTES, PENDING_PAYMENT_TTL_MINUTES } from "../_shared/policy.ts";
+import { CHECKOUT_SESSION_MINUTES, isFreeCancellation, PENDING_PAYMENT_TTL_MINUTES } from "../_shared/policy.ts";
 import { loadGroup, loadProfile } from "../_shared/rides.ts";
 
 /** DB failure: log the details, give the rider a retryable German message. */
@@ -209,6 +209,11 @@ serve(handler(async (req) => {
   }
 
   const origin = trustedOrigin(req);
+  // Stripe fetches the icon itself, so it must come from the public site.
+  const brandIcon = `${siteUrl()}/icon-512.png`;
+  const cancelNote = isFreeCancellation(group.departure_at)
+    ? "Kostenlose Stornierung bis 24h vor Abfahrt."
+    : "Weniger als 24h bis zur Abfahrt: bei Stornierung wird der Betrag einbehalten.";
   const sessionParams = (customer: string): Stripe.Checkout.SessionCreateParams => ({
     customer,
     mode: "payment",
@@ -216,6 +221,17 @@ serve(handler(async (req) => {
     // Always charge in EUR: no FX conversion (refunds, transfers and the
     // fixed-price promise all assume the euro amount the rider was shown).
     adaptive_pricing: { enabled: false },
+    // TaxiTeilen look on the hosted payment page (paper background, taxi
+    // yellow pill buttons). Platform branding for the Express onboarding is a
+    // Dashboard setting and not part of this call.
+    branding_settings: {
+      display_name: "TaxiTeilen",
+      background_color: "#FAF8F3",
+      button_color: "#F5C518",
+      border_style: "pill",
+      font_family: "inter",
+      ...(brandIcon.startsWith("https://") ? { icon: { type: "url" as const, url: brandIcon } } : {}),
+    },
     expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_MINUTES * 60,
     payment_intent_data: {
       receipt_email: user.email,
@@ -229,7 +245,7 @@ serve(handler(async (req) => {
           currency: "eur",
           product_data: {
             name: `TaxiTeilen — ${routeName}`,
-            description: `Fester Anteil für ${productPersons} Person${productPersons > 1 ? "en" : ""} inkl. 15% Servicegebühr. Kostenlose Stornierung bis 24h vor Abfahrt.`,
+            description: `Fester Anteil für ${productPersons} Person${productPersons > 1 ? "en" : ""} inkl. 15% Servicegebühr. ${cancelNote}`,
           },
           unit_amount: amountCents,
         },
