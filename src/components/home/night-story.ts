@@ -29,20 +29,20 @@ export const STORY_SOURCES: Source[] = [
   },
   {
     id: "S2",
-    url: "https://efa.vrr.de/vrr/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=de%3A02000%3A92053&mode=direct&itdDate=20261215&itdTime=2330&limit=40&useRealtime=0",
-    title: "Fahrplanauskunft, Abfahrten Bushaltestelle Hamburg Airport, 15.12.2026",
+    url: "https://www.hvv.de/de/fahrplaene/abruf-fahrplaninfos/fahrplanauskunft-webseite",
+    title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim hvv), Abfahrten Bushaltestelle Hamburg Airport, 15.12.2026",
     accessed: "2026-12-12",
   },
   {
     id: "S3",
-    url: "https://efa.vrr.de/vrr/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=de%3A02000%3A99651&mode=direct&itdDate=20261215&itdTime=2330&limit=30&useRealtime=0",
-    title: "Fahrplanauskunft, Abfahrten S-Bahn Hamburg Airport, Nacht 15./16.12.2026",
+    url: "https://www.hvv.de/de/fahrplaene/abruf-fahrplaninfos/fahrplanauskunft-webseite",
+    title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim hvv), Abfahrten S-Bahn Hamburg Airport, Nacht 15./16.12.2026",
     accessed: "2026-12-12",
   },
   {
     id: "S4",
-    url: "https://efa.vrr.de/vrr/XML_TRIP_REQUEST2?outputFormat=rapidJSON&type_origin=any&name_origin=de%3A02000%3A99651&type_destination=any&name_destination=de%3A01002%3A49079&itdDate=20261216&itdTime=0300&itdTripDateTimeDepArr=dep&calcNumberOfTrips=6&useRealtime=0",
-    title: "Fahrplanauskunft, Hamburg Airport nach Kiel Hbf, Morgen 16.12.2026",
+    url: "https://www.hvv.de/de/fahrplaene/abruf-fahrplaninfos/fahrplanauskunft-webseite",
+    title: "Fahrplanauskunft (bundesweite Daten, nachprüfbar beim hvv), Hamburg Airport nach Kiel Hbf, Morgen 16.12.2026",
     accessed: "2026-12-12",
   },
 ];

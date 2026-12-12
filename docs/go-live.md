@@ -98,6 +98,17 @@ deshalb diese drei Klicks im Dashboard (Projekt `taxiteilen`):
    Vorschau-URLs).
 3. **Settings → Domains → `taxi-teilen.de` hinzufügen** (+ `www.taxi-teilen.de`
    als Redirect). Vercel zeigt danach die nötigen DNS-Einträge an.
+4. **Settings → Environment Variables → `VITE_SITE_URL` (nur Production).**
+   Aus diesem Wert baut der Build jede Canonical-URL, `og:url`,
+   `sitemap.xml`, `robots.txt` und `llms.txt` (`src/config/site.ts`, ohne
+   Wert: `https://taxi-teilen.de`). Ein Production-Build **ohne** gesetzten
+   Wert bricht absichtlich ab (`scripts/prerender.mjs`), damit kein Build mit
+   Canonicals auf `taxi-teilen.de` live geht, solange die Domain noch auf
+   Lovable v1 zeigt.
+   - Bis Phase 5 erledigt ist: `https://taxiteilen.vercel.app`. Besser noch:
+     die SEO-Seiten erst nach Phase 5 nach Production deployen.
+   - Ab Phase 5 (DNS zeigt auf Vercel): `https://taxi-teilen.de`, dann neu
+     deployen (der Wert wird beim Build eingesetzt, nicht zur Laufzeit).
 
 ## Phase 5 — Domain umziehen [N bei Namecheap, Rest C]
 
@@ -121,16 +132,62 @@ Die Domain `taxi-teilen.de` liegt bei Namecheap (Nameserver
 3. In Lovable die Domain aus dem alten Projekt entfernen.
 4. [C] Danach: Resend-Domain verifizieren, im Vault
    `EMAIL_FROM` = `TaxiTeilen <noreply@taxi-teilen.de>` und
-   `SITE_URL` = `https://taxi-teilen.de` setzen, Supabase-Auth-Redirects
+   `SITE_URL` = `https://taxi-teilen.de` setzen, `ALLOWED_ORIGINS` um
+   `https://taxi-teilen.de` ergänzen, Supabase-Auth-Redirects
    ergänzen. Bis dahin gehen Mails vom Übergangsabsender raus.
+5. [N] Vercel → Environment Variables (Production): `VITE_SITE_URL` =
+   `https://taxi-teilen.de` (siehe Phase 4.4), dann **Redeploy**.
+6. [C] Erst wenn Schritt 4 und 5 erledigt sind (sonst landen Mail-Links und
+   Auth-Redirects auf einer Domain, die Supabase noch nicht kennt): in
+   `vercel.json` die Weiterleitung von `taxiteilen.vercel.app` auf die
+   Hauptdomain ergänzen (`www` deckt schon der Domains-Redirect aus
+   Phase 4.3 ab):
+
+   ```json
+   "redirects": [
+     {
+       "source": "/:path*",
+       "has": [{ "type": "host", "value": "taxiteilen.vercel.app" }],
+       "destination": "https://taxi-teilen.de/:path*",
+       "permanent": true
+     }
+   ]
+   ```
+
+   `permanent: true` ist bei Vercel ein 308. Vorschau-URLs
+   (`taxiteilen-git-…vercel.app`) bleiben unberührt.
+7. [C] Prüfen, dass Canonical und Domain zusammenpassen:
+
+   ```bash
+   for p in / /flughafen/hamburg/kiel /flughafen/muenchen; do
+     curl -sI "https://taxi-teilen.de$p" | head -1
+     curl -s "https://taxi-teilen.de$p" | grep -o '<link rel="canonical" href="[^"]*"'
+   done
+   curl -sI https://taxi-teilen.de/sitemap.xml | head -1   # 200, application/xml
+   curl -sI https://taxi-teilen.de/robots.txt | head -1    # 200, text/plain
+   curl -s https://taxi-teilen.de/robots.txt | grep Sitemap
+   curl -sI https://taxiteilen.vercel.app/faq | grep -i -E '^(HTTP|location)'   # 308 → https://taxi-teilen.de/faq
+   ```
+
+   Jede Canonical-URL muss mit `https://taxi-teilen.de/` beginnen und selbst
+   mit 200 antworten (keine Weiterleitung). Danach Sitemap in der Google
+   Search Console einreichen.
 
 ## Phase 6 — Rechtstexte [N, Einbau C]
 
-- Impressum: Telefon/E-Mail ergänzen. Datenschutz: Platzhalter füllen und als
+- Impressum: ladungsfähige Anschrift und Telefon ergänzen (Platzhalter
+  `[STRASSE]`, `[PLZ]`, `[STADT]`, `[TELEFON]` in `src/pages/Impressum.tsx`),
+  E-Mail bestätigen. Datenschutz: Platzhalter füllen und als
   Auftragsverarbeiter nennen: **Supabase** (Frankfurt), **Vercel**,
   **Resend**, **Stripe**. Mit allen vier einen AV-Vertrag (DPA) abschließen —
   jeweils im Dashboard unter Legal/Privacy anklickbar.
-- AGB: Datum setzen; 15 %-Gebühr und P1–P8 sind eingearbeitet.
+- AGB: Datum setzen, `[BETREIBER]` füllen; 15 %-Gebühr und P1–P8 sind
+  eingearbeitet.
+- Solange ein Platzhalter sichtbar ist, sind die drei Seiten `noindex` und
+  fehlen in `sitemap.xml` und `llms.txt` (`LEGAL_PAGES` → `placeholders: true`
+  in `src/content/catalog.ts`). Nach dem Füllen dort auf `false` setzen;
+  `npm run check:content` schlägt fehl, wenn eine indexierbare Seite noch
+  einen Platzhalter zeigt.
 - Empfehlung: einmal anwaltlich gegenlesen lassen (Vermittlermodell,
   Widerruf bei Vermittlungsleistung, Einbehalt bei Spätstorno).
 

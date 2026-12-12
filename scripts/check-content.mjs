@@ -8,7 +8,10 @@
  * Checks (content-strategy.md §6.3/§6.4, copy/README.md):
  *   a) rendered text has no banned words or patterns: em dash, "bis zu 75",
  *      serif accents, ride-hailing / car-sharing brands, editor notes
- *      ("[REDAKTION"), the README's banned words (not on the legal pages);
+ *      ("[REDAKTION"), fake phone numbers ("123456789"), the README's banned
+ *      words (not on the legal pages); owner-data placeholders such as
+ *      [BETREIBER] or [TELEFON] fail on indexable pages and are listed as
+ *      warnings on noindex pages; public/manifest.webmanifest is scanned too;
  *   b) every euro amount in a page's visible text is a value from the route
  *      snapshot + src/lib/pricing.ts (fixed price, seat price, fee, rider
  *      price, initiator share for 2 to 8 seats), or an official figure from
@@ -150,6 +153,7 @@ const HARD_BANS = [
   [/—/, "em dash"],
   [/bis zu 75/i, "bis zu 75"],
   [/\[REDAKTION/i, "editor note [REDAKTION"],
+  [/123\s?456\s?789/, "fake phone number 123456789"],
   [
     /\b(Uber|Bolt|FreeNow|Free Now|Lyft|BlaBlaCar|SHARE ?NOW|ShareNow|Share Now|Miles Mobility|WeShare|Zity|Sixt Share|Lime|Tier|Voi|Bird|Dott|Clevershuttle|MOIA|Moia)\b/,
     "ride-hailing / car-sharing / scooter brand",
@@ -179,8 +183,15 @@ const WORD_BANS = [
   /Verspätungs-?(alarm|benachrichtigung|warnung)|benachrichtigen wir dich|automatisch[^.]{0,40}Verspätung/i,
 ];
 
+/** Owner data still to fill in, e.g. [BETREIBER], [STRASSE], [EMAIL] (visible text only). */
+const PLACEHOLDER_RE = /\[[A-ZÄÖÜ]{3,}\]/g;
+const warnings = [];
+
 function checkBans() {
   for (const [p, pg] of pages) {
+    const ph = [...new Set([...pg.text.matchAll(PLACEHOLDER_RE)].map((m) => m[0]))];
+    if (ph.length && pg.entry.indexable) fail("a banned", `${p}: indexable page shows placeholder(s) ${ph.join(", ")}`);
+    else if (ph.length) warnings.push(`${p} (noindex): placeholder(s) ${ph.join(", ")} still to fill in`);
     for (const [re, label] of HARD_BANS) {
       const hay = label === "serif accent" ? pg.html : pg.text;
       const m = hay.match(re);
@@ -192,7 +203,7 @@ function checkBans() {
       if (m) fail("a banned", `${p}: banned word ${re} ("${context(pg.text, m.index)}")`);
     }
   }
-  for (const f of ["llms.txt", "llms-full.txt", "sitemap.xml", "robots.txt"]) {
+  for (const f of ["llms.txt", "llms-full.txt", "sitemap.xml", "robots.txt", "manifest.webmanifest"]) {
     const t = readFileSync(path.join(dist, f), "utf8");
     for (const [re, label] of HARD_BANS) if (re.test(t)) fail("a banned", `${f}: ${label}`);
   }
@@ -441,6 +452,7 @@ for (const p of pairs.slice(0, 5)) {
   console.log(`  ${(p.jaccard * 100).toFixed(1).padStart(5)} %  ${p.a} ~ ${p.b}  (containment ${(p.containment * 100).toFixed(1)} %)`);
 }
 if (!verified) console.log("check-content: VERIFIED_FACTS not set, skipped the cross-page time check against verified-facts.json");
+for (const w of warnings) console.warn(`check-content: warning: ${w}`);
 if (failures.length) {
   console.error(`\ncheck-content: ${failures.length} problem(s):`);
   for (const f of failures) console.error(`  ${f}`);

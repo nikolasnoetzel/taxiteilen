@@ -93,7 +93,24 @@ function validatePage(entry, file, headHtml, bodyHtml) {
   if (canonical && !/^https:\/\//.test(canonical[1])) fail(`${where}: canonical is not absolute: ${canonical[1]}`);
 }
 
+/**
+ * A Vercel production build must name its public origin explicitly. Without
+ * VITE_SITE_URL, src/config/site.ts falls back to https://taxi-teilen.de, and
+ * until that domain points to Vercel (docs/go-live.md Phase 5) every
+ * canonical, og:url and the sitemap would point to the old Lovable v1 site.
+ */
+function checkSiteUrl() {
+  if (process.env.VERCEL_ENV === "production" && !process.env.VITE_SITE_URL) {
+    throw new Error(
+      "VITE_SITE_URL is not set for this Vercel production build. Set it under Vercel → Settings → Environment Variables (Production): " +
+        "https://taxiteilen.vercel.app while taxi-teilen.de still points to Lovable, https://taxi-teilen.de after the DNS move " +
+        "(docs/go-live.md Phase 4.4 and 5).",
+    );
+  }
+}
+
 async function main() {
+  checkSiteUrl();
   const templatePath = path.join(distDir, "index.html");
   const ssrEntry = path.join(ssrDir, "entry-server.js");
   if (!existsSync(templatePath)) throw new Error("dist/index.html missing: run `vite build` first");

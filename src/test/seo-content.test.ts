@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SITE_URL } from "@/config/site";
-import { getCatalog, getCatalogEntry, contentFileNames } from "@/content/catalog";
+import { getCatalog, getCatalogEntry, contentFileNames, suffix, TITLE_MAX } from "@/content/catalog";
 import { airportGate, PRICE_DECISION_PENDING, routeGate } from "@/content/gate";
 import { airportPageData, routePageData } from "@/content/page-data";
 import { seatPrice, schemaPrice, formatEur } from "@/content/prices";
@@ -148,12 +148,31 @@ describe("catalog", () => {
 
   it("gives every page a title, description, h1, lastmod and breadcrumbs ending at itself", () => {
     for (const e of catalog) {
-      expect(e.title, e.path).toContain("TaxiTeilen");
+      // The brand suffix is dropped only where it would push the title over TITLE_MAX.
+      if (!e.title.includes("TaxiTeilen")) expect(e.title.length + " | TaxiTeilen".length, e.path).toBeGreaterThan(TITLE_MAX);
       expect(e.description.length, e.path).toBeGreaterThan(40);
       expect(e.h1, e.path).not.toBe("");
       expect(e.lastmod, e.path).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-      if (e.path !== "/") expect(e.breadcrumbs[e.breadcrumbs.length - 1]?.path, e.path).toBe(e.path);
+      // Legal pages render no visible breadcrumb and carry none.
+      if (e.path !== "/" && e.kind !== "legal") expect(e.breadcrumbs[e.breadcrumbs.length - 1]?.path, e.path).toBe(e.path);
     }
+  });
+
+  it("keeps titles short: warns above 60 characters, fails above 70 (content-strategy §4, tech-plan §4.8)", () => {
+    const long = catalog.filter((e) => e.title.length > TITLE_MAX);
+    if (long.length) {
+      console.warn(`${long.length} title(s) over ${TITLE_MAX} characters:\n${long.map((e) => `  ${e.title.length} ${e.path}: ${e.title}`).join("\n")}`);
+    }
+    for (const e of catalog) expect(e.title.length, `${e.path}: ${e.title}`).toBeLessThanOrEqual(70);
+  });
+
+  it("adds the brand suffix only while the title stays within TITLE_MAX", () => {
+    expect(suffix("Bildnachweise")).toBe("Bildnachweise | TaxiTeilen");
+    expect(suffix("Bildnachweise | TaxiTeilen")).toBe("Bildnachweise | TaxiTeilen");
+    expect(suffix("So funktioniert TaxiTeilen")).toBe("So funktioniert TaxiTeilen");
+    const long = "x".repeat(55);
+    expect(suffix(long)).toBe(long);
+    expect(suffix(`${long} | TaxiTeilen`)).toBe(long);
   });
 
   it("keeps pages without content, with pending decisions or unverified facts noindex", () => {
@@ -168,7 +187,14 @@ describe("catalog", () => {
     expect(getCatalogEntry("/flughafen/muenchen/muenchen")!.indexable).toBe(true);
     expect(getCatalogEntry("/flughafen/muenchen")!.indexable).toBe(true);
     expect(getCatalogEntry("/bildnachweise")!.indexable).toBe(true);
-    for (const p of ["/", "/agb", "/datenschutz", "/impressum"]) expect(getCatalogEntry(p)!.indexable, p).toBe(true);
+    expect(getCatalogEntry("/")!.indexable).toBe(true);
+    // Legal pages with owner placeholders ([BETREIBER], [TELEFON], …) stay noindex until filled in (go-live Phase 6).
+    for (const p of ["/agb", "/datenschutz", "/impressum"]) {
+      const e = getCatalogEntry(p)!;
+      expect(e.indexable, p).toBe(false);
+      expect(e.gateFailures, p).toEqual(["placeholder"]);
+      expect(e.breadcrumbs, p).toEqual([]);
+    }
   });
 
   it("lists the content file name of every airport and route", () => {

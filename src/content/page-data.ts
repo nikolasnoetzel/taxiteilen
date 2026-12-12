@@ -15,7 +15,7 @@ export interface RoutePageData {
   content?: RouteContent;
   gate: GateResult;
   ctx: TemplateContext;
-  /** Newest of content Stand and snapshot date. */
+  /** Newest of content Stand and the date this route's snapshot data last changed. */
   lastmod: string;
   /** Fill a copy string with this page's placeholders. */
   t: (text: string) => string;
@@ -73,7 +73,7 @@ export function routePageData(snap: SnapRoute): RoutePageData {
     content,
     gate: routeGate(snap, content),
     ctx,
-    lastmod: maxDate(content?.stand, SNAPSHOT_DATE),
+    lastmod: maxDate(content?.stand, snap.changedAt),
     t: (text) => fill(text, ctx),
   };
   routeCache.set(snap.key, data);
@@ -109,7 +109,8 @@ export function airportPageData(slug: string): AirportPageData | undefined {
     content,
     gate: airportGate(snap, content, mainContent),
     ctx,
-    lastmod: maxDate(content?.stand, SNAPSHOT_DATE),
+    // Newest of the airport's own Stand and the change dates of its routes (not the global snapshot date).
+    lastmod: maxDate(content?.stand, ...snap.routes.map((r) => r.changedAt)),
     t: (text) => fill(text, ctx),
     routes: snap.routes.map(routePageData),
   };

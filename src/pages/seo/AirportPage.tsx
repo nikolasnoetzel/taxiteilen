@@ -22,6 +22,7 @@ import {
   SourcesList,
   StandLine,
   Timetable,
+  WithPhoneLinks,
 } from "./parts";
 
 /**
@@ -246,7 +247,7 @@ const AirportPage = () => {
               cells: [
                 t(row.travelTime ?? ""),
                 <>
-                  {t(row.night)}
+                  <WithPhoneLinks text={t(row.night)} />
                   {row.sourceIds?.length ? <StandLine sourceIds={row.sourceIds} sources={sources} className="mt-1 block" /> : null}
                 </>,
               ],

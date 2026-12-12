@@ -1,7 +1,7 @@
 {
   "name": "TaxiTeilen",
   "short_name": "TaxiTeilen",
-  "description": "Teile dein Flughafen-Taxi und spare bis zu 75 %. Fester Streckenpreis, faire Aufteilung, sichere Bezahlung.",
+  "description": "Teil dir das Taxi vom Flughafen. Fester Streckenpreis, Anteil vorab bezahlt.",
   "lang": "de",
   "dir": "ltr",
   "id": "/",

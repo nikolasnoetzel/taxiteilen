@@ -44,6 +44,11 @@ export interface RouteSnapshot {
   routes: SnapshotRoute[];
   taxi_companies: SnapshotTaxiCompany[];
   route_taxi_companies: { route_id: string; taxi_company_id: string; priority: number }[];
+  /**
+   * Route id → "YYYY-MM-DD" when that route's data last changed (written by
+   * scripts/snapshot.mjs). Missing in older snapshots: then fetchedAt's date.
+   */
+  routeChangedAt?: Record<string, string>;
 }
 
 /** A recommended taxi company for one route. side "city" = priority 1 (the "Kieler Prinzip"). */
@@ -67,6 +72,8 @@ export interface SnapRoute {
   path: string;
   /** Active companies, city side first. */
   companies: RouteCompany[];
+  /** "YYYY-MM-DD" when this route's data last changed (sitemap <lastmod>). */
+  changedAt: string;
 }
 
 /** One airport with its active routes (main city route first, then by city name). */
@@ -116,6 +123,7 @@ function build(s: RouteSnapshot) {
       distanceKm: r.distance_km,
       path: `/flughafen/${airport.slug}/${city.slug}`,
       companies,
+      changedAt: s.routeChangedAt?.[r.id]?.slice(0, 10) ?? s.fetchedAt.slice(0, 10),
     });
   }
 

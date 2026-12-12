@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Pause, Play } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -19,10 +19,34 @@ const INTERVAL_MS = 7000;
  * - A visible pause/play button (WCAG 2.2.2) appears once anything moves.
  *   The show also pauses while the tab is hidden.
  *
+ * Three parts share one state (HeroSlideshowProvider): HeroSlideshow draws
+ * the photos and scrims behind the hero content; HeroSlideshowControls (the
+ * pause button at the top right, inside the first screen, and the photo
+ * credit) is rendered after the hero content, so keyboard and screen reader
+ * users reach the search before them.
+ *
  * Nothing here reads window/document during render, so server and hydration
  * renders are identical.
  */
-export function HeroSlideshow({ className }: { className?: string }) {
+interface SlideshowState {
+  enabled: boolean;
+  mountedCount: number;
+  active: number;
+  prev: number | null;
+  paused: boolean;
+  setPaused: (update: (p: boolean) => boolean) => void;
+  markLoaded: (i: number) => void;
+}
+
+const SlideshowContext = createContext<SlideshowState | null>(null);
+
+function useSlideshow(): SlideshowState {
+  const ctx = useContext(SlideshowContext);
+  if (!ctx) throw new Error("HeroSlideshow parts must be inside <HeroSlideshowProvider>");
+  return ctx;
+}
+
+export function HeroSlideshowProvider({ children }: { children: ReactNode }) {
   const n = HERO_SLIDES.length;
   const [enabled, setEnabled] = useState(false);
   const [mountedCount, setMountedCount] = useState(1);
@@ -115,8 +139,16 @@ export function HeroSlideshow({ className }: { className?: string }) {
       return copy;
     });
 
-  const current = HERO_SLIDES[active];
+  return (
+    <SlideshowContext.Provider value={{ enabled, mountedCount, active, prev, paused, setPaused, markLoaded }}>
+      {children}
+    </SlideshowContext.Provider>
+  );
+}
 
+/** Photos and scrims, absolutely positioned behind the hero content. */
+export function HeroSlideshow({ className }: { className?: string }) {
+  const { enabled, mountedCount, active, prev, paused, markLoaded } = useSlideshow();
   return (
     <div className={cn("absolute inset-0 overflow-hidden", paused && "hero-paused", className)}>
       {HERO_SLIDES.slice(0, mountedCount).map((slide, i) => {
@@ -145,29 +177,44 @@ export function HeroSlideshow({ className }: { className?: string }) {
         className="absolute inset-0 z-[3] bg-gradient-to-b from-night/55 via-night/50 to-night/90 md:bg-gradient-to-r md:from-night/85 md:via-night/60 md:to-night/25"
       />
       <div aria-hidden className="absolute inset-x-0 bottom-0 z-[3] h-40 bg-gradient-to-t from-night/70 to-transparent" />
+    </div>
+  );
+}
 
-      {/* Credit of the visible photo and the pause control */}
-      <div className="container absolute inset-x-0 bottom-0 z-[6] flex items-end justify-between gap-4 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
-        <Link
-          to={`/bildnachweise#${current.credit.anchor}`}
-          className="inline-flex min-h-[44px] min-w-0 items-center truncate text-[11px] text-white/60 underline-offset-2 transition-colors hover:text-white hover:underline"
-        >
-          Foto: {current.credit.short}
-        </Link>
-        {enabled && (
+/**
+ * Pause button (top right of the hero, visible on the first screen as soon as
+ * anything moves) and the credit of the visible photo (bottom left). Render it
+ * after the hero content. The button keeps one label, "Bildwechsel anhalten",
+ * and reports its state with aria-pressed; only the icon changes.
+ */
+export function HeroSlideshowControls() {
+  const { enabled, active, paused, setPaused } = useSlideshow();
+  const current = HERO_SLIDES[active];
+  return (
+    <>
+      {enabled && (
+        <div className="container pointer-events-none absolute inset-x-0 top-0 z-[6] flex justify-end pt-3 md:pt-5">
           <button
             type="button"
             onClick={() => setPaused((p) => !p)}
             aria-pressed={paused}
-            aria-label={paused ? "Bildwechsel fortsetzen" : "Bildwechsel anhalten"}
+            aria-label="Bildwechsel anhalten"
             title={paused ? "Bildwechsel fortsetzen" : "Bildwechsel anhalten"}
-            className="mb-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/25 bg-night/40 text-white backdrop-blur-md transition-colors hover:bg-night/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className="pointer-events-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/25 bg-night/40 text-white backdrop-blur-md transition-colors hover:bg-night/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             {paused ? <Play className="h-4 w-4" aria-hidden /> : <Pause className="h-4 w-4" aria-hidden />}
           </button>
-        )}
+        </div>
+      )}
+      <div className="container pointer-events-none absolute inset-x-0 bottom-0 z-[6] flex items-end pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+        <Link
+          to={`/bildnachweise#${current.credit.anchor}`}
+          className="pointer-events-auto inline-flex min-h-[44px] min-w-0 items-center truncate text-[11px] text-white/60 underline-offset-2 transition-colors hover:text-white hover:underline"
+        >
+          Foto: {current.credit.short}
+        </Link>
       </div>
-    </div>
+    </>
   );
 }
 

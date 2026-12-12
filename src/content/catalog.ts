@@ -389,7 +389,7 @@ function buildCatalog(): PageEntry[] {
         "Flughäfen",
         airports
           .filter((a) => a.gate.indexable)
-          .map((a) => ({ url: a.snap.path, name: a.snap.hub.name, id: airportId(a.snap.path) })),
+          .map((a) => ({ url: a.snap.path, name: a.snap.hub.name })),
       ),
     ],
     markdown: () => routesIndexMarkdown("Alle Flughäfen und Strecken", airports),

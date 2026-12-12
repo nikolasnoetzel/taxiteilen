@@ -143,6 +143,33 @@ export function Section({
 
 // ------------------------------------------------------------------ prose
 
+/** German landline numbers as written in the content files, e.g. "0351 8571111", "0441 81114". */
+const PHONE_RE = /\b0\d{2,4} \d{4,8}\b/g;
+
+/**
+ * Text with every phone number as an explicit tel: link. Explicit links
+ * instead of iOS auto-detection (index.html also sets
+ * format-detection=telephone=no), so Safari never rewrites the prerendered
+ * text before hydration.
+ */
+export function WithPhoneLinks({ text }: { text: string }) {
+  const parts: ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(PHONE_RE)) {
+    const i = m.index ?? 0;
+    if (i > last) parts.push(text.slice(last, i));
+    parts.push(
+      <a key={i} href={formatPhoneHref(m[0])} className="whitespace-nowrap underline decoration-foreground/30 underline-offset-2 hover:decoration-foreground">
+        {m[0]}
+      </a>,
+    );
+    last = i + m[0].length;
+  }
+  if (last === 0) return <>{text}</>;
+  if (last < text.length) parts.push(text.slice(last));
+  return <>{parts}</>;
+}
+
 export function Paragraphs({
   items,
   t,
@@ -165,7 +192,7 @@ export function Paragraphs({
               : "max-w-[42rem] text-base leading-relaxed text-foreground/85"
           }
         >
-          {t(p)}
+          <WithPhoneLinks text={t(p)} />
         </p>
       ))}
     </>
@@ -260,9 +287,13 @@ export function FactList({ facts, sources }: { facts: Fact[] | undefined; source
           <dt className="text-sm leading-snug text-muted-foreground">{f.label}</dt>
           <dd className="mt-1 sm:mt-0">
             <span className={cn("block text-[17px] font-semibold leading-snug", f.needsRecheck && "font-medium text-muted-foreground")}>
-              {factText(f)}
+              <WithPhoneLinks text={factText(f)} />
             </span>
-            {f.note && !f.needsRecheck && <span className="mt-0.5 block text-sm leading-snug text-muted-foreground">{f.note}</span>}
+            {f.note && !f.needsRecheck && (
+              <span className="mt-0.5 block text-sm leading-snug text-muted-foreground">
+                <WithPhoneLinks text={f.note} />
+              </span>
+            )}
             <StandLine stand={f.stand} sourceIds={f.sourceIds} sources={sources} className="mt-1.5 block" />
           </dd>
         </div>
@@ -409,7 +440,9 @@ export function FaqList({ items, name }: { items: { q: string; a: string }[]; na
               <Plus className="h-4 w-4" />
             </span>
           </summary>
-          <p className="max-w-[42rem] px-4 pb-5 text-[15px] leading-relaxed text-foreground/80 sm:px-5 sm:pr-16">{it.a}</p>
+          <p className="max-w-[42rem] px-4 pb-5 text-[15px] leading-relaxed text-foreground/80 sm:px-5 sm:pr-16">
+            <WithPhoneLinks text={it.a} />
+          </p>
         </details>
       ))}
     </div>

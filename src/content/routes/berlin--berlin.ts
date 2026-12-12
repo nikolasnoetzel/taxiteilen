@@ -31,7 +31,7 @@ const route: RouteContent = {
     ],
   },
   intro: [
-    "Bei TaxiTeilen kostet die Taxifahrt zwischen dem Flughafen BER und Berlin {fixed_price} fürs ganze Taxi, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Für ein Taxi zwischen City und BER nennt berlin.de als Richtwert {fact:richtwerte}; daraus haben wir unseren Festpreis abgeleitet.",
+    "Bei TaxiTeilen kostet die Taxifahrt zwischen dem Flughafen BER und Berlin {fixed_price} fürs ganze Taxi, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Für ein Taxi zwischen City und BER nennt berlin.de als Richtwert {fact:richtwerte}; daraus haben wir unseren Festpreis abgeleitet und auf volle fünf Euro abgerundet.",
     "Eine Nachtlücke gibt es auf dieser Strecke nicht: Der FEX fährt auch nach Mitternacht etwa stündlich zum Hauptbahnhof, der Nachtbus N60 alle 30 Minuten zum Alexanderplatz (Stand {stand}). Das geteilte Taxi bringt dich mit Gepäck ohne Umstieg bis vor die Tür.",
   ],
   facts: [
