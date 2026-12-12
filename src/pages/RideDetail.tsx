@@ -31,8 +31,24 @@ import { useMinDelay } from "@/hooks/use-min-delay";
 import { useProfile } from "@/hooks/use-profile";
 import { useRideDetail } from "@/hooks/use-rides";
 import { useRoutes, useRouteTaxiCompanies } from "@/hooks/use-routes";
-import { api } from "@/lib/api";
+import { api, ApiRequestError } from "@/lib/api";
 import { moneyOutcome } from "@/lib/money";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ReceiptPriceBreakdown } from "@/components/settlement/ReceiptPriceBreakdown";
+import { SettlementCard } from "@/components/settlement/SettlementCard";
+import { useRideSettlement, useRideSettlementExtra } from "@/hooks/use-settlement";
+import {
+  RECEIPT_DUTY_LABEL,
+  RECEIPT_LATE_CANCEL_TEXT,
+  expectedPayoutAt,
+  isSettledPayment,
+  noShowDialogText,
+  receiptPastBookingText,
+  receiptPrice,
+  receiptTermsOf,
+  settledMoneyText,
+  settlementBadge,
+} from "@/lib/settlement-view";
 import { riderCharge } from "@/lib/pricing";
 import { formatDate, formatDepartureLong, formatEuro, formatPhoneDisplay, formatPhoneHref, formatTime, hoursUntil } from "@/lib/format";
 
@@ -188,6 +204,22 @@ const RideDetail = () => {
     },
   });
 
+  // Receipt settlement (settlement_model = 'receipt', spec F): nothing below
+  // runs or renders for fixed-price rides.
+  const receiptRide = detail?.group.settlement_model === "receipt";
+  const { data: settlementView } = useRideSettlement(id, receiptRide);
+  const { data: settlementExtra } = useRideSettlementExtra(id, receiptRide);
+  const [takeoverDuty, setTakeoverDuty] = useState(false);
+  const wantsReceipt = params.get("beleg") === "1";
+  const receiptScrolled = useRef(false);
+  useEffect(() => {
+    if (!wantsReceipt || receiptScrolled.current || !settlementView || settlementView.model !== "receipt") return;
+    const el = document.getElementById("abrechnung");
+    if (!el) return;
+    receiptScrolled.current = true;
+    el.scrollIntoView({ block: "start" });
+  }, [wantsReceipt, settlementView]);
+
   if (isLoading || !routes) {
     return (
       <div className="min-h-screen flex flex-col">
@@ -216,11 +248,29 @@ const RideDetail = () => {
   const from = group.direction === "to_hub" ? route.city.name : route.hub.name;
   const to = group.direction === "to_hub" ? route.hub.name : route.city.name;
   const seatsLeft = Math.max(group.seats_total - seatsTaken, 0);
-  const badge = statusBadge[group.status] ?? statusBadge.open;
+  const fixedBadge = statusBadge[group.status] ?? statusBadge.open;
 
   const isInitiator = user?.id === group.initiator_id;
   const isActiveMember = Boolean(myMembership && ["active", "pending_payment"].includes(myMembership.status));
   const departed = new Date(group.departure_at).getTime() < Date.now();
+  const receiptTerms = receiptRide ? receiptTermsOf(group) : null;
+  const receiptView = settlementView && settlementView.model === "receipt" ? settlementView : null;
+  const initiatorMember = members.find((m) => m.role === "initiator");
+  const initiatorName = initiatorMember?.profile?.full_name ?? "Der Initiator";
+  const initiatorNameMid = initiatorMember?.profile?.full_name ?? "der Initiator";
+  // After departure the header says where the settlement stands (F.9)
+  const receiptBadgeLabel = receiptRide && departed ? settlementBadge(receiptView?.status) : null;
+  const badge = receiptBadgeLabel
+    ? { label: receiptBadgeLabel, cls: receiptBadgeLabel === "Abgerechnet" ? statusBadge.completed.cls : statusBadge.locked.cls }
+    : fixedBadge;
+  const ownPersons = myMembership?.num_persons ?? 1;
+  const showSettlementCard = Boolean(
+    receiptRide && receiptTerms && receiptView?.status && receiptView.status !== "void" &&
+      (receiptView.is_initiator || (receiptView.my && departed)),
+  );
+  const receiptUploadDue = Boolean(
+    receiptRide && isInitiator && departed && receiptView?.initiator?.next_action === "upload_receipt",
+  );
   const joinable =
     !departed && ["open", "locked"].includes(group.status) && seatsLeft > 0 && !isActiveMember && hoursUntil(group.departure_at) > 1;
   const isPaid = myPayment?.status === "paid" || myPayment?.status === "transferred";
@@ -231,8 +281,8 @@ const RideDetail = () => {
   // Back from Checkout: the booking card's status (and, on phones, the sticky bar while the card is out of view)
   const seatPhase = isActiveMember && !isInitiator ? checkoutPhase : null;
   const freeCancel = hoursUntil(group.departure_at) >= 24;
-  const stickyAction: "login" | "join" | "pay" | "status" | null =
-    joinable ? (user ? "join" : "login") : needsPayment ? "pay" : seatPhase ? "status" : null;
+  const stickyAction: "login" | "join" | "pay" | "status" | "receipt" | null =
+    joinable ? (user ? "join" : "login") : needsPayment ? "pay" : seatPhase ? "status" : receiptUploadDue ? "receipt" : null;
   // The confirmation steps aside a few seconds after "Du bist dabei" (the booking card keeps it)
   const stickyBarDone = stickyAction === "status" && seatPhase === "confirmed" && confirmedBarDone;
   const authHref = `/auth?redirect=${encodeURIComponent(`/fahrt/${group.id}`)}`;
@@ -260,6 +310,7 @@ const RideDetail = () => {
     if (outcome === "refunded") return "Deine Zahlung wurde dir bereits erstattet — dir wird nichts mehr berechnet.";
     // 'kept' on a live seat: a late cancel whose retain step already ran (P2 stays P2)
     if (outcome !== "kept" && hoursUntil(group.departure_at) >= 24) return "Du bekommst den vollen Betrag zurückerstattet.";
+    if (receiptRide) return RECEIPT_LATE_CANCEL_TEXT;
     return "Achtung: Weniger als 24 Stunden bis zur Abfahrt — der Betrag wird einbehalten und geht an den Initiator.";
   };
   const cancelDialogText = cancelDialogTextNow();
@@ -280,6 +331,9 @@ const RideDetail = () => {
               : group.status === "cancelled"
                 ? "Die Fahrt wurde abgesagt."
                 : "Du hast deine Buchung storniert.";
+    // Receipt rides: late cancel / no-show pay the share after the receipt (F.9)
+    const receiptMoney = receiptRide ? receiptPastBookingText(myMembership.status, myPayment) : null;
+    if (receiptMoney) return `${what} ${receiptMoney}`;
     const outcome = moneyOutcome(myMembership.status, myPayment);
     const money =
       outcome === "refunded"
@@ -321,6 +375,10 @@ const RideDetail = () => {
       ]);
       if (successMsg) toast.success(successMsg);
     } catch (err) {
+      // New terms in force (H.3, receipt rides only): TermsGate asks again
+      if (err instanceof ApiRequestError && err.code === "terms_update_required") {
+        queryClient.invalidateQueries({ queryKey: ["terms-accepted"] });
+      }
       toast.error((err as Error).message);
     } finally {
       setBusy(false);
@@ -392,11 +450,30 @@ const RideDetail = () => {
                     {group.takeover_deadline ? ` bis ${formatTime(group.takeover_deadline)} Uhr` : ""}, wird die
                     Fahrt aufgelöst und alle erhalten ihr Geld zurück.
                   </p>
+                  {myMembership?.status === "active" && myMembership.role === "rider" && receiptRide && (
+                    <label htmlFor="takeover-duty" className="mt-3 flex min-h-11 cursor-pointer items-start gap-3 text-sm font-semibold">
+                      <Checkbox
+                        id="takeover-duty"
+                        className="mt-0.5 h-5 w-5"
+                        checked={takeoverDuty}
+                        onCheckedChange={(v) => setTakeoverDuty(v === true)}
+                      />
+                      <span>{RECEIPT_DUTY_LABEL}</span>
+                    </label>
+                  )}
                   {myMembership?.status === "active" && myMembership.role === "rider" && (
                     <Button
                       className="mt-3"
-                      disabled={busy}
-                      onClick={() => run(() => api.takeoverInitiator(group.id), "Du bist jetzt Initiator dieser Fahrt!")}
+                      disabled={busy || (receiptRide && !takeoverDuty)}
+                      onClick={() =>
+                        run(
+                          () =>
+                            receiptRide
+                              ? api.takeoverInitiator(group.id, { receipt_duty_accepted: true })
+                              : api.takeoverInitiator(group.id),
+                          "Du bist jetzt Initiator dieser Fahrt!",
+                        )
+                      }
                     >
                       Fahrt übernehmen
                     </Button>
@@ -420,6 +497,37 @@ const RideDetail = () => {
           <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
             {/* Left column */}
             <div className="min-w-0 space-y-5">
+              {/* Logged-out visitor from the receipt reminder mail (?beleg=1) */}
+              {wantsReceipt && !user && receiptRide && (
+                <div className={card}>
+                  <p className="text-sm font-semibold">Melde dich an, um den Beleg hochzuladen.</p>
+                  <Button className="mt-3 w-full sm:w-auto" asChild>
+                    <Link to={`/auth?redirect=${encodeURIComponent(`/fahrt/${group.id}?beleg=1`)}`}>Anmelden</Link>
+                  </Button>
+                </div>
+              )}
+              {/* Receipt settlement (F.4 to F.6): first on phones once the ride has left */}
+              {showSettlementCard && departed && receiptView && receiptTerms && (
+                <div ref={stickyAction === "receipt" ? setCtaEl : undefined}>
+                  <SettlementCard
+                    rideId={group.id}
+                    view={receiptView}
+                    extra={settlementExtra}
+                    terms={receiptTerms}
+                    initiatorName={initiatorName}
+                    departureAt={group.departure_at}
+                    durationMin={route.duration_min}
+                    otherPersons={Math.max(seatsTaken - ownPersons, 0)}
+                    fareLowCents={(group.direction === "to_hub" ? route.fare_low_to_hub_cents : route.fare_low_from_hub_cents) ?? null}
+                    connectReady={profile ? profile.stripe_connect_onboarding_complete : undefined}
+                    onChanged={() => {
+                      queryClient.invalidateQueries({ queryKey: ["ride-settlement", group.id] });
+                      queryClient.invalidateQueries({ queryKey: ["ride-settlement-extra", group.id] });
+                      queryClient.invalidateQueries({ queryKey: ["ride-detail", id] });
+                    }}
+                  />
+                </div>
+              )}
               {/* Participants */}
               <div className={card}>
                 <h2 className="mb-4 font-display text-lg font-bold">Mitfahrende</h2>
@@ -460,8 +568,17 @@ const RideDetail = () => {
                             <AlertDialogHeader>
                               <AlertDialogTitle>Als „nicht erschienen" markieren?</AlertDialogTitle>
                               <AlertDialogDescription>
-                                Der Beitrag von {m.profile?.full_name ?? "dieser Person"} wird einbehalten
-                                und dir ausgezahlt. Die Person wird informiert und kann widersprechen.
+                                {receiptRide ? (
+                                  <>
+                                    {noShowDialogText(m.profile?.full_name ?? "Diese Person")} Die Person wird informiert und kann
+                                    widersprechen.
+                                  </>
+                                ) : (
+                                  <>
+                                    Der Beitrag von {m.profile?.full_name ?? "dieser Person"} wird einbehalten
+                                    und dir ausgezahlt. Die Person wird informiert und kann widersprechen.
+                                  </>
+                                )}
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>
@@ -572,13 +689,22 @@ const RideDetail = () => {
                       </button>
                     </div>
                   </div>
-                  <PriceBreakdown seatPriceCents={group.seat_price_cents} numPersons={persons} />
+                  {receiptTerms ? (
+                    <ReceiptPriceBreakdown
+                      terms={receiptTerms}
+                      persons={persons}
+                      initiatorName={initiatorNameMid}
+                      quotedFareCents={group.quoted_fare_cents}
+                    />
+                  ) : (
+                    <PriceBreakdown seatPriceCents={group.seat_price_cents} numPersons={persons} />
+                  )}
                   {/* Only the button itself is observed: the sticky bar shows as soon as it is off screen */}
                   <div ref={setCtaEl} className="mt-5">
                     {user ? (
                       <Button size="lg" className="w-full" onClick={join} disabled={busy}>
                         {busy ? <Loader2 className="animate-spin" /> : null}
-                        Platz sichern & bezahlen
+                        {receiptTerms ? `${formatEuro(receiptPrice(receiptTerms, persons).todayCents)} bezahlen` : "Platz sichern & bezahlen"}
                       </Button>
                     ) : (
                       <Button size="lg" className="w-full" asChild>
@@ -592,7 +718,7 @@ const RideDetail = () => {
                     </p>
                   )}
                   <div className="mt-4">
-                    <PolicyNote departureAt={group.departure_at} />
+                    <PolicyNote departureAt={group.departure_at} receipt={receiptRide} />
                   </div>
                 </div>
               )}
@@ -615,6 +741,15 @@ const RideDetail = () => {
                     <div ref={setCtaEl} role="status">
                       <SeatConfirmation phase={seatPhase} freeCancel={freeCancel} />
                     </div>
+                  ) : receiptRide && myPayment && isSettledPayment(myPayment) ? (
+                    <p className="flex items-center gap-2 text-sm text-success">
+                      <ShieldCheck className="h-4 w-4" /> {settledMoneyText(myPayment)}
+                    </p>
+                  ) : receiptRide && myMembership && myPayment && moneyOutcome(myMembership.status, myPayment) === "paid" ? (
+                    <p className="flex items-center gap-2 text-sm text-success">
+                      <ShieldCheck className="h-4 w-4" /> Bezahlt: {formatEuro(myPayment.amount_cents)} (inkl.{" "}
+                      {formatEuro(myPayment.buffer_cents)} Puffer)
+                    </p>
                   ) : myMembership && myPayment && moneyOutcome(myMembership.status, myPayment) === "paid" ? (
                     <p className="flex items-center gap-2 text-sm text-success">
                       <ShieldCheck className="h-4 w-4" /> Bezahlt — {formatEuro(myPayment.amount_cents)}
@@ -632,7 +767,18 @@ const RideDetail = () => {
                     </div>
                   ) : null}
                   <div className="mt-4 space-y-3">
-                    {departed ? (
+                    {!departed && receiptTerms && group.quoted_fare_cents ? (
+                      <p className="text-sm">
+                        Zugesagter Preis der Zentrale: {formatEuro(group.quoted_fare_cents)}.
+                      </p>
+                    ) : null}
+                    {departed && receiptRide ? (
+                      <p className="text-sm text-muted-foreground">
+                        {group.status === "completed"
+                          ? "Fahrt abgeschlossen. Danke fürs Teilen!"
+                          : "Die Fahrt liegt hinter dir. Wie es weitergeht, siehst du unter „Abrechnung“."}
+                      </p>
+                    ) : departed ? (
                       <p className="text-sm text-muted-foreground">
                         {group.status === "completed"
                           ? "Fahrt abgeschlossen — danke fürs Teilen!"
@@ -640,7 +786,7 @@ const RideDetail = () => {
                       </p>
                     ) : seatPhase === "confirmed" && freeCancel ? null : (
                       // (After "Du bist dabei" the free-cancellation line is part of the confirmation)
-                      <PolicyNote departureAt={group.departure_at} />
+                      <PolicyNote departureAt={group.departure_at} receipt={receiptRide} />
                     )}
                     {!departed && (
                       <AlertDialog onOpenChange={(open) => { if (open) setCancelDialogTick((t) => t + 1); }}>
@@ -679,7 +825,7 @@ const RideDetail = () => {
               )}
 
               {/* Initiator payout status after departure */}
-              {isInitiator && departed && ["locked", "completed"].includes(group.status) && (
+              {isInitiator && departed && !receiptRide && ["locked", "completed"].includes(group.status) && (
                 <div className={card}>
                   <h2 className="mb-2 font-display text-lg font-bold">Deine Auszahlung</h2>
                   {payoutState === "loading" ? (
@@ -741,17 +887,46 @@ const RideDetail = () => {
                 </div>
               )}
 
+              {/* Receipt settlement before departure: expected payout and quote (F.6 pending_ride) */}
+              {showSettlementCard && !departed && receiptView && receiptTerms && (
+                <SettlementCard
+                  rideId={group.id}
+                  view={receiptView}
+                  extra={settlementExtra}
+                  terms={receiptTerms}
+                  initiatorName={initiatorName}
+                  departureAt={group.departure_at}
+                  durationMin={route.duration_min}
+                  otherPersons={Math.max(seatsTaken - ownPersons, 0)}
+                  fareLowCents={(group.direction === "to_hub" ? route.fare_low_to_hub_cents : route.fare_low_from_hub_cents) ?? null}
+                  onChanged={() => {
+                    queryClient.invalidateQueries({ queryKey: ["ride-settlement", group.id] });
+                    queryClient.invalidateQueries({ queryKey: ["ride-detail", id] });
+                  }}
+                />
+              )}
+
               {/* Initiator controls */}
               {isInitiator && ["open", "locked"].includes(group.status) && !departed && (
                 <div className={card}>
                   <h2 className="mb-3 font-display text-lg font-bold">Fahrt verwalten</h2>
-                  <p className="mb-4 text-sm text-muted-foreground">
-                    Nach der Fahrt erhältst du automatisch{" "}
-                    <strong className="text-foreground">
-                      {formatEuro(group.seat_price_cents * Math.max(seatsTaken - (myMembership?.num_persons ?? 1), 0))}
-                    </strong>{" "}
-                    (aktueller Stand) — 48 h nach Abfahrt.
-                  </p>
+                  {receiptTerms ? (
+                    <p className="mb-4 text-sm text-muted-foreground">
+                      Nach der Fahrt erhältst du voraussichtlich{" "}
+                      <strong className="text-foreground">
+                        {formatEuro(expectedPayoutAt(receiptTerms, Math.max(seatsTaken - ownPersons, 0), receiptTerms.richtpreisCents))}
+                      </strong>{" "}
+                      (bei {formatEuro(receiptTerms.richtpreisCents)}, aktueller Stand), nach Prüfung des Belegs.
+                    </p>
+                  ) : (
+                    <p className="mb-4 text-sm text-muted-foreground">
+                      Nach der Fahrt erhältst du automatisch{" "}
+                      <strong className="text-foreground">
+                        {formatEuro(group.seat_price_cents * Math.max(seatsTaken - (myMembership?.num_persons ?? 1), 0))}
+                      </strong>{" "}
+                      (aktueller Stand) — 48 h nach Abfahrt.
+                    </p>
+                  )}
                   <AlertDialog>
                     <AlertDialogTrigger asChild>
                       <Button variant="outline" className="w-full text-destructive" disabled={busy}>
@@ -778,8 +953,8 @@ const RideDetail = () => {
                 </div>
               )}
 
-              {/* Dispute */}
-              {canReport && (
+              {/* Dispute (receipt rides: riders use "Stimmt etwas nicht?" in the settlement card, F.5) */}
+              {canReport && (!receiptRide || isInitiator) && (
                 <div className={card}>
                   <h2 className="mb-2 font-display text-lg font-bold">Gab es ein Problem?</h2>
                   <p className="mb-3 text-sm text-muted-foreground">
@@ -840,6 +1015,41 @@ const RideDetail = () => {
                     <div aria-hidden="true" className="min-w-0 flex-1">
                       <SeatConfirmation phase={seatPhase} freeCancel={freeCancel} variant="bar" />
                     </div>
+                  ) : stickyAction === "receipt" ? (
+                    <>
+                      <p className="min-w-0 flex-1 text-sm font-semibold leading-tight">Beleg fehlt noch</p>
+                      <Button
+                        className="h-12 shrink-0 px-5 text-[15px]"
+                        onClick={() => {
+                          const el = document.getElementById("abrechnung");
+                          el?.scrollIntoView({ block: "start", behavior: reduceMotion ? "auto" : "smooth" });
+                          el?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+                        }}
+                      >
+                        Beleg fotografieren
+                      </Button>
+                    </>
+                  ) : receiptTerms && (stickyAction === "join" || stickyAction === "login") ? (
+                    <>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold leading-tight">
+                          Heute {formatEuro(receiptPrice(receiptTerms, stickyAction === "join" ? persons : 1).todayCents)},{" "}
+                          <span className="font-normal text-muted-foreground">
+                            voraussichtlich {formatEuro(receiptPrice(receiptTerms, stickyAction === "join" ? persons : 1).expectedCents)}
+                          </span>
+                        </p>
+                      </div>
+                      {stickyAction === "join" ? (
+                        <Button className="h-12 shrink-0 px-4 text-[15px]" onClick={join} disabled={busy}>
+                          {busy ? <Loader2 className="animate-spin" /> : null}
+                          {formatEuro(receiptPrice(receiptTerms, persons).todayCents)} bezahlen
+                        </Button>
+                      ) : (
+                        <Button className="h-12 shrink-0 px-4 text-[15px]" asChild>
+                          <Link to={authHref}>Anmelden</Link>
+                        </Button>
+                      )}
+                    </>
                   ) : stickyAction === "pay" ? (
                     <>
                       <p className="min-w-0 flex-1 text-sm font-semibold leading-tight">Zahlung ausstehend</p>

@@ -3,7 +3,7 @@
 // Connect onboarding gate → publish.
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { CreditCard, Info, Loader2, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -16,9 +16,13 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useRoutes } from "@/hooks/use-routes";
 import { directionalRoutes, parseDirectionalKey } from "@/lib/directions";
 import type { RideDirection } from "@/integrations/supabase/types";
-import { api, CREATE_RIDE_DRAFT_KEY, rememberOnboardingReturn } from "@/lib/api";
+import { api, ApiRequestError, CREATE_RIDE_DRAFT_KEY, rememberOnboardingReturn } from "@/lib/api";
 import { seatPriceCents, formatEuro } from "@/lib/pricing";
 import { berlinToIso, formatDepartureShort } from "@/lib/format";
+import { Checkbox } from "@/components/ui/checkbox";
+import { useSettlementConfig } from "@/hooks/use-settlement";
+import { routeRichtpreis, settlementTerms } from "@/lib/settlement";
+import { RECEIPT_DUTY_LABEL, createRideSummary } from "@/lib/settlement-view";
 
 /**
  * Stripe onboarding leaves the app (return_url is fixed), so the form is kept
@@ -184,6 +188,26 @@ const CreateRide = () => {
   );
   const seatPrice = selected ? seatPriceCents(selected.route.fixed_price_cents, seats) : 0;
 
+  // Receipt settlement (spec F.3): only while the global switch is on. With it
+  // off nothing below changes the form, the request or the copy.
+  const { data: settlementConfig } = useSettlementConfig();
+  const receiptMode = settlementConfig?.receiptModelEnabled === true;
+  const queryClient = useQueryClient();
+  const [receiptDuty, setReceiptDuty] = useState(false);
+  const receiptTerms = useMemo(() => {
+    if (!receiptMode || !selected) return null;
+    try {
+      const rp = routeRichtpreis(selected.route, selected.direction, seats);
+      return settlementTerms(rp.richtpreisCents, seats);
+    } catch {
+      return null;
+    }
+  }, [receiptMode, selected, seats]);
+  const directionPrice = (r: (typeof hubRoutes)[number]) => {
+    const perDirection = direction === "to_hub" ? r.richtpreis_to_hub_cents : r.richtpreis_from_hub_cents;
+    return perDirection ?? r.fixed_price_cents;
+  };
+
   const { data: connect, isLoading: connectLoading, refetch: refetchConnect } = useQuery({
     queryKey: ["connect-status", user?.id],
     enabled: Boolean(user),
@@ -215,6 +239,7 @@ const CreateRide = () => {
         meeting_point: meetingPoint || undefined,
         seats_total: seats,
         num_persons: persons,
+        ...(receiptMode ? { receipt_duty_accepted: receiptDuty } : {}),
       });
       // A copy left over from a Stripe trip (page kept alive by the back/forward
       // cache) must not prefill the next ride with this one
@@ -222,6 +247,10 @@ const CreateRide = () => {
       toast.success("Deine Fahrt ist online!");
       navigate(`/fahrt/${ride_group_id}`);
     } catch (err) {
+      // New terms in force (H.3): TermsGate re-reads and asks for consent
+      if (err instanceof ApiRequestError && err.code === "terms_update_required") {
+        queryClient.invalidateQueries({ queryKey: ["terms-accepted"] });
+      }
       toast.error((err as Error).message);
     } finally {
       setSubmitting(false);
@@ -262,7 +291,7 @@ const CreateRide = () => {
   // Phones: once a route is picked the publish button moves into a bar fixed
   // to the bottom of the screen (the in-page button is then hidden below md).
   const showMobileBar = Boolean(selected) && !showSignIn && !showConnectGate;
-  const publishDisabled = submitting || !selected || !date;
+  const publishDisabled = submitting || !selected || !date || (receiptMode && (!receiptDuty || !receiptTerms));
 
   // Summary line in the mobile bar — display only, the submit still uses berlinToIso as before.
   const whenLabel = (() => {
@@ -377,7 +406,7 @@ const CreateRide = () => {
                         >
                           <p className="break-words text-sm font-semibold">{r.city.name}</p>
                           <p className="mt-1 text-xs text-muted-foreground">
-                            Festpreis {formatEuro(r.fixed_price_cents)} · ~{r.duration_min} Min
+                            {receiptMode ? "Richtpreis" : "Festpreis"} {formatEuro(receiptMode ? directionPrice(r) : r.fixed_price_cents)} · ~{r.duration_min} Min
                           </p>
                         </button>
                       ))}
@@ -449,8 +478,33 @@ const CreateRide = () => {
                 </div>
               </div>
 
+              {/* Preis-Preview: Beleg-Abrechnung (F.3) */}
+              {selected && receiptMode && receiptTerms && (
+                <div className={cardCls}>
+                  <p className={labelCls}>So teilt sich der Preis</p>
+                  <p className="text-sm leading-relaxed" data-testid="receipt-summary">
+                    {createRideSummary({
+                      from: selected.from,
+                      to: selected.to,
+                      richtpreisCents: receiptTerms.richtpreisCents,
+                      seatShareCents: receiptTerms.seatShareCents,
+                      rCapCents: receiptTerms.rCapCents,
+                    })}
+                  </p>
+                  <label htmlFor="receipt-duty" className="flex min-h-11 cursor-pointer items-start gap-3 text-sm font-semibold">
+                    <Checkbox
+                      id="receipt-duty"
+                      className="mt-0.5 h-5 w-5"
+                      checked={receiptDuty}
+                      onCheckedChange={(v) => setReceiptDuty(v === true)}
+                      aria-required="true"
+                    />
+                    <span>{RECEIPT_DUTY_LABEL}</span>
+                  </label>
+                </div>
+              )}
               {/* Preis-Preview */}
-              {selected && (
+              {selected && !receiptMode && (
                 <div className={cardCls}>
                   <p className={labelCls}>So teilt sich der Preis</p>
                   <div className="space-y-2 text-sm">

@@ -1,6 +1,16 @@
 // Typed wrappers around the edge functions, with German error translation.
 import { supabase } from "@/integrations/supabase/client";
 import { safeInternalPath } from "@/lib/redirect";
+import type {
+  AdminSettlementCard,
+  AdminSettlementList,
+  BlindReadInput,
+  NoReceiptReason,
+  ObjectionReasonCode,
+  ReviewDecisionInput,
+  SubmitReceiptInput,
+  SubmitReceiptResult,
+} from "@/lib/settlement-api";
 
 const GENERIC_ERROR = "Etwas ist schiefgelaufen. Bitte versuche es erneut.";
 const SUPPORT_EMAIL = "info@taxi-teilen.de";
@@ -270,7 +280,11 @@ export const api = {
     meeting_point?: string;
     seats_total: number;
     num_persons: number;
-  }) => invoke<{ ride_group_id: string }>("create-ride", input),
+    // Nur bei eingeschalteter Beleg-Abrechnung gesetzt (H.3); sonst bleibt der
+    // Request-Body genau wie bisher (undefined fällt beim Serialisieren weg).
+    receipt_duty_accepted?: boolean;
+    accepted_terms_version?: string;
+  }) => invoke<{ ride_group_id: string; settlement_model?: "fixed" | "receipt" }>("create-ride", input),
 
   joinRide: (ride_group_id: string, num_persons: number) =>
     invoke<{ url: string }>("join-ride", { ride_group_id, num_persons }),
@@ -281,8 +295,8 @@ export const api = {
   cancelRide: (ride_group_id: string) =>
     invoke<{ status: string; refunds: number; strike: boolean }>("cancel-ride", { ride_group_id }),
 
-  takeoverInitiator: (ride_group_id: string) =>
-    invoke<{ status: string }>("takeover-initiator", { ride_group_id }),
+  takeoverInitiator: (ride_group_id: string, terms?: { receipt_duty_accepted: boolean; accepted_terms_version?: string }) =>
+    invoke<{ status: string }>("takeover-initiator", { ride_group_id, ...terms }),
 
   markNoShow: (ride_group_id: string, rider_user_id: string) =>
     invoke<{ status: string }>("mark-no-show", { ride_group_id, rider_user_id }),
@@ -334,4 +348,69 @@ export const api = {
     invoke<{ ok: true }>("auth-signup", { email, password, resend: true, next }),
 
   recoverPassword: (email: string) => invoke<{ ok: true }>("auth-recover", { email }),
+
+  // --- Abrechnung nach Taxibeleg (Spec E.1; nur für settlement_model = 'receipt') ---
+  acceptTerms: (version: string) => invoke<{ version: string; accepted: true }>("accept-terms", { version }),
+
+  submitReceipt: (input: SubmitReceiptInput) => invoke<SubmitReceiptResult>("submit-receipt", { ...input }),
+
+  declareNoReceipt: (input: { ride_group_id: string; reason: NoReceiptReason; total_cents?: number }) =>
+    invoke<{ settlement_status: string; hold_backstop_at: string | null; no_receipt_cents: number | null }>(
+      "declare-no-receipt",
+      input,
+    ),
+
+  attestRide: (input: {
+    ride_group_id: string;
+    ride_happened?: "yes" | "no" | "not_there";
+    receipt_answer?: "confirm" | "deny" | "did_not_see";
+    seen_amount_cents?: number;
+    in_cab_until_end?: boolean;
+    meter_photo_path?: string;
+  }) => invoke<{ recorded: boolean; settlement_status: string; witness: boolean }>("attest-ride", input),
+
+  objectReceipt: (input: {
+    ride_group_id: string;
+    reason_code: ObjectionReasonCode;
+    seen_amount_cents?: number;
+    in_cab_until_end?: boolean;
+    meter_photo_path?: string;
+    note?: string;
+  }) => invoke<{ objection_id: string; phase: string; settlement_status: string }>("object-receipt", input),
+
+  respondObjection: (objection_id: string, response: string) =>
+    invoke<{ ok: true }>("respond-objection", { objection_id, response }),
+
+  setQuote: (ride_group_id: string, quoted_fare_cents: number) =>
+    invoke<{ quoted_fare_cents: number; quoted_at: string; change_left: boolean }>("set-quote", {
+      ride_group_id,
+      quoted_fare_cents,
+    }),
+
+  getReceiptImage: (ride_group_id: string) =>
+    invoke<{ images: { receipt_id: string; cab_index: number; url: string | null; deleted: boolean }[]; expires_in: number }>(
+      "get-receipt-image",
+      { ride_group_id },
+    ),
+
+  adminListSettlements: (input: { status?: string[]; limit?: number; cursor?: string | null } = {}) =>
+    invoke<AdminSettlementList>("admin-list-settlements", input),
+
+  adminReceiptImage: (input: { receipt_id: string } | { path: string; ride_group_id: string } | { drill_id: string }) =>
+    invoke<{ url: string | null; expires_in: number; deleted: boolean }>("admin-receipt-image", input),
+
+  reviewBlindRead: (input: { ride_group_id: string; blind_read: BlindReadInput; time_to_decision_ms?: number }) =>
+    invoke<{ card: AdminSettlementCard }>("review-receipt", { phase: "blind_read", ...input }),
+
+  reviewDecide: (input: ReviewDecisionInput) =>
+    invoke<{
+      settlement_status: string;
+      version: number | null;
+      approved_amount_cents: number | null;
+      settle_due_at: string | null;
+      new_objection_window: boolean;
+    }>("review-receipt", { phase: "decide", ...input }),
+
+  reviewDrill: (input: { drill_id: string; decision: string; blind_read: { amount_total_cents: number }; fraud_label?: string; time_to_decision_ms?: number }) =>
+    invoke<{ drill: string; correct: boolean; truth: Record<string, unknown> }>("review-receipt", input),
 };
