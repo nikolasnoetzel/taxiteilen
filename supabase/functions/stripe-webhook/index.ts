@@ -10,6 +10,13 @@ import { formatEuro } from "../_shared/pricing.ts";
 import { isFreeCancellation } from "../_shared/policy.ts";
 import { loadGroup, loadProfiles, firstName } from "../_shared/rides.ts";
 import { enqueueEmail, templates } from "../_shared/emails.ts";
+import {
+  classifyChargeRefund,
+  handleDisputeClosed,
+  handleRefundEvent,
+  ownRefundCents,
+  receiptCheckoutFields,
+} from "../_shared/stripe-settlement-webhook.ts";
 
 /**
  * Membership states that may hold a completed checkout's money when the seat
@@ -97,6 +104,9 @@ serve(async (req) => {
           const pi = await stripe.paymentIntents.retrieve(piId);
           chargeId = (pi.latest_charge as string) ?? null;
         }
+        // Receipt rides only (metadata.settlement_model): card fingerprint
+        // (G.4) and the Checkout AGB consent (H.3). Fixed rides: nothing.
+        const receiptFields = await receiptCheckoutFields(stripe, session, chargeId);
 
         const { data: payment, error: paidError } = await admin
           .from("payments")
@@ -105,6 +115,7 @@ serve(async (req) => {
             stripe_payment_intent_id: piId,
             stripe_charge_id: chargeId,
             paid_at: new Date().toISOString(),
+            ...receiptFields,
           })
           .eq("id", paymentId)
           .in("status", ["requires_payment", "failed"]) // idempotent
@@ -373,11 +384,18 @@ serve(async (req) => {
       // payment becomes 'refunded' but the dispute stays open (it is never
       // closed automatically, so an admin's own resolution is not raced) —
       // resolve it so the other shares of the ride are paid out.
+      //
+      // Receipt rides (spec C.5): once a payment's final amounts are frozen,
+      // our own settlement and correction refunds (metadata.kind) are
+      // expected partial refunds. Only a dashboard refund ON TOP of them
+      // (amount_refunded > prior manual refunds + ours) opens the case, for
+      // that extra amount. Payments without frozen amounts (every fixed-price
+      // payment) take exactly the path above.
       case "charge.refunded": {
         const charge = event.data.object as Stripe.Charge;
         const { data: refundedPayment, error: readError } = await admin
           .from("payments")
-          .select("id, ride_group_id, user_id, status, amount_cents")
+          .select("id, ride_group_id, user_id, status, amount_cents, final_share_cents, prior_refunded_cents")
           .eq("stripe_charge_id", charge.id)
           .maybeSingle();
         if (readError) throw new Error(`payments read failed: ${readError.message}`);
@@ -405,6 +423,20 @@ serve(async (req) => {
           break;
         }
 
+        // What was refunded outside our own flows.
+        let manualCents = charge.amount_refunded;
+        if (refundedPayment.final_share_cents != null) {
+          const verdict = classifyChargeRefund({
+            chargeRefunded: charge.refunded === true,
+            amountRefunded: charge.amount_refunded,
+            paymentAmount: refundedPayment.amount_cents,
+            priorRefunded: refundedPayment.prior_refunded_cents,
+            ourRefunds: await ownRefundCents(stripe, charge.id),
+          });
+          if (verdict.kind !== "manual_on_top") break; // only our own refunds: nothing to do here
+          manualCents = verdict.manualCents;
+        }
+
         if (refundedPayment.status === "transferred") {
           console.error("Partial refund on an already-transferred payment — share already paid out, check by hand", {
             payment: refundedPayment.id, charge: charge.id, amountRefunded: charge.amount_refunded,
@@ -418,7 +450,7 @@ serve(async (req) => {
         // not pause a payout an admin has already released; a further partial
         // refund (new total) opens a new one.
         const reason =
-          `${PARTIAL_REFUND_REASON_PREFIX}${charge.id}): ${formatEuro(charge.amount_refunded)} von ` +
+          `${PARTIAL_REFUND_REASON_PREFIX}${charge.id}): ${formatEuro(manualCents)} von ` +
           `${formatEuro(refundedPayment.amount_cents)} im Stripe-Dashboard erstattet. Auszahlung der Fahrt ` +
           `pausiert. Erstatten = Restbetrag an den Mitfahrer erstatten; Auszahlen = vollen Anteil an den ` +
           `Initiator überweisen.`;
@@ -485,6 +517,34 @@ serve(async (req) => {
             });
           }
         }
+        break;
+      }
+
+      // ----- receipt settlement: refund status from the Refund object (C.3) -----
+      // Only refunds with metadata.kind 'settlement' or 'correction' (created
+      // by cron-payout / the correction flow); every other refund is ignored.
+      case "refund.created":
+      case "refund.updated":
+      case "refund.failed": {
+        const refund = event.data.object as Stripe.Refund;
+        const outcome = await handleRefundEvent(admin, stripe, refund, event.created);
+        if (outcome !== "ignored") {
+          console.info("Settlement refund event", { type: event.type, refund: refund.id, status: refund.status, outcome });
+        }
+        break;
+      }
+
+      // ----- chargeback decided: blocked settlement refunds move on (C.4) -----
+      case "charge.dispute.closed": {
+        const dispute = event.data.object as Stripe.Dispute;
+        const outcome = await handleDisputeClosed(admin, stripe, dispute, event.created);
+        console.info("charge.dispute.closed", { dispute: dispute.id, status: dispute.status, outcome });
+        break;
+      }
+
+      case "charge.dispute.funds_reinstated": {
+        const dispute = event.data.object as Stripe.Dispute;
+        console.info("Chargeback funds reinstated", { dispute: dispute.id, charge: dispute.charge, status: dispute.status });
         break;
       }
 
