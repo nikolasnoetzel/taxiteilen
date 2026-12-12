@@ -32,6 +32,7 @@ const SearchResults = lazyPage(() => import("./pages/SearchResults.tsx"));
 const CreateRide = lazyPage(() => import("./pages/CreateRide.tsx"));
 const RideDetail = lazyPage(() => import("./pages/RideDetail.tsx"));
 const Dashboard = lazyPage(() => import("./pages/Dashboard.tsx"));
+const Konto = lazyPage(() => import("./pages/Konto.tsx"));
 const Admin = lazyPage(() => import("./pages/Admin.tsx"));
 const Auth = lazyPage(() => import("./pages/Auth.tsx"));
 const AuthConfirm = lazyPage(() => import("./pages/AuthConfirm.tsx"));
@@ -68,6 +69,7 @@ const AppRoutes = () => (
     <Route path="/fahrt-erstellen" element={<AppPage><CreateRide /></AppPage>} />
     <Route path="/fahrt/:id" element={<AppPage><RideDetail /></AppPage>} />
     <Route path="/dashboard" element={<AppPage><Dashboard /></AppPage>} />
+    <Route path="/konto" element={<AppPage><Konto /></AppPage>} />
     <Route path="/admin" element={<AppPage><Admin /></AppPage>} />
     <Route path="/auth" element={<AppPage><Auth /></AppPage>} />
     <Route path="/auth/confirm" element={<AppPage><AuthConfirm /></AppPage>} />

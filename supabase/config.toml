@@ -18,3 +18,16 @@ verify_jwt = false
 verify_jwt = false
 [functions.auth-recover]
 verify_jwt = false
+
+# "Mein Konto": the gateway checks the JWT, and each function checks it again
+# (requireUser) and acts only on the caller's own data.
+[functions.account-email]
+verify_jwt = true
+[functions.account-password]
+verify_jwt = true
+[functions.account-export]
+verify_jwt = true
+[functions.account-delete]
+verify_jwt = true
+[functions.stripe-customer-portal]
+verify_jwt = true

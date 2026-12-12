@@ -12,6 +12,7 @@ export const APP_ROUTE_PATHS = [
   "/fahrt-erstellen",
   "/fahrt/:id",
   "/dashboard",
+  "/konto",
   "/admin",
   "/auth",
   "/auth/confirm",

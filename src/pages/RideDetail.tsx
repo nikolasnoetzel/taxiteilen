@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   AlertTriangle, ArrowLeft, CalendarDays, Clock, Crown, Loader2,
-  MapPin, Minus, PhoneCall, Plus, RotateCw, ShieldCheck, Users, UserX,
+  MapPin, Minus, Phone, PhoneCall, Plus, RotateCw, ShieldCheck, Users, UserX,
 } from "lucide-react";
 import { toast } from "sonner";
 import Navbar from "@/components/Navbar";
@@ -27,11 +27,14 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
+import { useRidePhones } from "@/hooks/use-account";
 import { useMinDelay } from "@/hooks/use-min-delay";
 import { useProfile } from "@/hooks/use-profile";
 import { useRideDetail } from "@/hooks/use-rides";
 import { useRoutes, useRouteTaxiCompanies } from "@/hooks/use-routes";
 import { api } from "@/lib/api";
+import { PHONE_VISIBLE_HOURS_AFTER, phoneVisibility } from "@/lib/account";
+import { formatPersonalPhone, publicName } from "@/lib/konto";
 import { moneyOutcome } from "@/lib/money";
 import { riderCharge } from "@/lib/pricing";
 import { formatDate, formatDepartureLong, formatEuro, formatPhoneDisplay, formatPhoneHref, formatTime, hoursUntil } from "@/lib/format";
@@ -201,6 +204,21 @@ const RideDetail = () => {
       return count ?? 0;
     },
   });
+
+  // Phone numbers of the group (Mein Konto → Handynummer): only confirmed
+  // members, from 24 h before to 6 h after departure. get_ride_phones is the
+  // gate; the local check only saves the request outside that window.
+  const phonesVisible = Boolean(
+    detail && user &&
+    phoneVisibility({
+      departureAt: detail.group.departure_at,
+      rideStatus: detail.group.status,
+      viewerStatus: detail.myMembership?.status,
+    }) === "visible"
+  );
+  const { data: groupPhones } = useRidePhones(id, phonesVisible);
+  const phoneByUser = new Map(phonesVisible ? (groupPhones ?? []).map((p) => [p.user_id, p.phone]) : []);
+
 
   // A failed request is not a missing ride: only "missing" says the ride does
   // not exist. (A failed refresh keeps the ride on screen: detail stays set.)
@@ -478,16 +496,25 @@ const RideDetail = () => {
             <div className="min-w-0 space-y-5">
               {/* Participants */}
               <div className={card}>
-                <h2 className="mb-4 font-display text-lg font-bold">Mitfahrende</h2>
+                <h2 className={`font-display text-lg font-bold ${phoneByUser.size > 0 ? "mb-1" : "mb-4"}`}>Mitfahrende</h2>
+                {phoneByUser.size > 0 && (
+                  <p className="mb-4 text-sm text-muted-foreground">
+                    Handynummern für den Treffpunkt. Sie sind bis {PHONE_VISIBLE_HOURS_AFTER} Stunden nach der Abfahrt sichtbar.
+                  </p>
+                )}
                 <ul className="space-y-3">
-                  {members.map((m) => (
+                  {members.map((m) => {
+                    // First name + initial of the last name (Mein Konto → Persönliches)
+                    const name = publicName(m.profile?.full_name) ?? (m.role === "initiator" ? "Initiator:in" : "Mitfahrer:in");
+                    const phone = m.user_id === user?.id ? undefined : phoneByUser.get(m.user_id);
+                    return (
                     <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:flex-nowrap">
                       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-secondary font-display text-sm font-bold">
-                        {(m.profile?.full_name ?? (m.role === "initiator" ? "Initiator:in" : "Mitfahrer:in")).slice(0, 1).toUpperCase()}
+                        {Array.from(name)[0]?.toUpperCase()}
                       </span>
                       <div className="flex-1 min-w-0">
                         <p className="truncate text-sm font-semibold">
-                          {m.profile?.full_name ?? (m.role === "initiator" ? "Initiator:in" : "Mitfahrer:in")}
+                          {name}
                           {m.user_id === user?.id && " (du)"}
                         </p>
                         <p className="text-xs text-muted-foreground">
@@ -498,6 +525,16 @@ const RideDetail = () => {
                         </p>
                         {group.direction === "from_hub" && (canSeeFlights || m.user_id === user?.id) && (
                           <FlightLine flight={m} />
+                        )}
+                        {phone && (
+                          // min-h-11 + negative margin: 44px tap target, compact line
+                          <a
+                            href={`tel:${phone}`}
+                            aria-label={`${name} anrufen: ${formatPersonalPhone(phone)}`}
+                            className="-my-2.5 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold underline underline-offset-4"
+                          >
+                            <Phone className="h-3.5 w-3.5 shrink-0" aria-hidden /> {formatPersonalPhone(phone)}
+                          </a>
                         )}
                       </div>
                       {m.role === "initiator" && <Crown className="h-4 w-4 text-accent-foreground/60" />}
@@ -516,7 +553,7 @@ const RideDetail = () => {
                             <AlertDialogHeader>
                               <AlertDialogTitle>Als „nicht erschienen" markieren?</AlertDialogTitle>
                               <AlertDialogDescription>
-                                Der Beitrag von {m.profile?.full_name ?? "dieser Person"} wird einbehalten
+                                Der Beitrag von {publicName(m.profile?.full_name) ?? "dieser Person"} wird einbehalten
                                 und dir ausgezahlt. Die Person wird informiert und kann widersprechen.
                               </AlertDialogDescription>
                             </AlertDialogHeader>
@@ -531,7 +568,8 @@ const RideDetail = () => {
                         </>
                       )}
                     </li>
-                  ))}
+                    );
+                  })}
                   {seatsLeft > 0 && (
                     <li className="flex items-center gap-3 text-muted-foreground">
                       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-border">

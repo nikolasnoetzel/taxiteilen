@@ -161,7 +161,9 @@ serve(handler(async (req) => {
     for (const userId of audience.memberIds) {
       if (userId === m.user_id) continue;
       const email = audience.profiles.get(userId)?.email;
-      if (email) await enqueueEmail(admin, email, mail, status.cancelled ? "flight_cancelled" : "flight_delayed");
+      if (email) {
+        await enqueueEmail(admin, email, mail, status.cancelled ? "flight_cancelled" : "flight_delayed", { userId });
+      }
     }
     results.alerts++;
   }

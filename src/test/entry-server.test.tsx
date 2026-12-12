@@ -15,7 +15,9 @@ describe.skipIf(!hasEnv)("entry-server (SSR)", () => {
       expect(html.match(/<h1[\s>]/g)?.length, entry.path).toBe(1);
       expect(html, entry.path).not.toMatch(/opacity:\s*0(?![.\d])/);
     }
-  });
+    // The first import transforms the whole app (all routes are eager); in a
+    // full parallel run that alone came close to the 5 s default.
+  }, 20_000);
 
   it("never leaves NUL bytes from React's stream buffer in the HTML", async () => {
     const { renderApp } = await import("@/entry-server");

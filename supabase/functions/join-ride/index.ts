@@ -12,7 +12,7 @@ import { siteUrl, trustedOrigin } from "../_shared/config.ts";
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
-import { isMissingCustomerError, type Stripe, stripeClient } from "../_shared/stripe.ts";
+import { createStripeCustomer, isMissingCustomerError, type Stripe, stripeClient } from "../_shared/stripe.ts";
 import { riderCharge } from "../_shared/pricing.ts";
 import { CHECKOUT_SESSION_MINUTES, isFreeCancellation, PENDING_PAYMENT_TTL_MINUTES } from "../_shared/policy.ts";
 import { loadGroup, loadProfile } from "../_shared/rides.ts";
@@ -198,15 +198,9 @@ serve(handler(async (req) => {
     paymentId = payment.id;
   }
 
-  async function createCustomer(): Promise<string> {
-    const customer = await stripe.customers.create({
-      email: user.email,
-      name: profile.full_name ?? undefined,
-      metadata: { user_id: user.id },
-    });
-    await admin.from("profiles").update({ stripe_customer_id: customer.id }).eq("user_id", user.id);
-    return customer.id;
-  }
+  // `replacing`: the stale id Stripe no longer knows (null for a first customer)
+  const createCustomer = (replacing: string | null = null) =>
+    createStripeCustomer(admin, stripe, user.id, user.email, profile.full_name, replacing);
 
   const origin = trustedOrigin(req);
   // Stripe fetches the icon itself, so it must come from the public site.
@@ -233,6 +227,17 @@ serve(handler(async (req) => {
       ...(brandIcon.startsWith("https://") ? { icon: { type: "url" as const, url: brandIcon } } : {}),
     },
     expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_MINUTES * 60,
+    // Optional business details (company name + VAT ID). Stripe only asks for
+    // them when the payer says they are buying as a business; with an
+    // existing customer it requires customer_update name/address = auto, which
+    // stores what was entered on the customer. Billing address collection stays
+    // at Stripe's default (auto: only when needed). No invoice_creation: our
+    // own invoices wait for the tax advisor.
+    tax_id_collection: { enabled: true, required: "never" },
+    customer_update: { name: "auto", address: "auto" },
+    // Stripe offers a "save this card" checkbox; saved cards are offered again
+    // in later Checkouts and managed in the Customer Portal (Mein Konto).
+    saved_payment_method_options: { payment_method_save: "enabled" },
     payment_intent_data: {
       receipt_email: user.email,
       transfer_group: ride_group_id,
@@ -266,7 +271,7 @@ serve(handler(async (req) => {
     // live keys) → replace it once instead of failing every join.
     if (!isMissingCustomerError(err)) throw err;
     console.warn("Stripe customer not found — replacing stale id", { user: user.id, customerId });
-    session = await stripe.checkout.sessions.create(sessionParams(await createCustomer()));
+    session = await stripe.checkout.sessions.create(sessionParams(await createCustomer(customerId)));
   }
 
   // Link the new session as the payment's ONLY current session. Guarded on

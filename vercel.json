@@ -11,6 +11,7 @@
     { "source": "/fahrt-erstellen", "destination": "/spa" },
     { "source": "/fahrt/:id", "destination": "/spa" },
     { "source": "/dashboard", "destination": "/spa" },
+    { "source": "/konto", "destination": "/spa" },
     { "source": "/admin", "destination": "/spa" },
     { "source": "/auth", "destination": "/spa" },
     { "source": "/auth/:path*", "destination": "/spa" },
@@ -27,7 +28,7 @@
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }]
     },
     {
-      "source": "/(suche|search|fahrt-erstellen|fahrt/.*|dashboard|admin|auth|auth/.*|stripe-onboarding|reset-password|spa)",
+      "source": "/(suche|search|fahrt-erstellen|fahrt/.*|dashboard|konto|admin|auth|auth/.*|stripe-onboarding|reset-password|spa)",
       "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }]
     },
     {

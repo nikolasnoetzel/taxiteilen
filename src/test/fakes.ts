@@ -1,8 +1,8 @@
 // In-Memory-Fakes für die Lebenszyklus-Simulation (src/test/lifecycle.sim.test.ts).
 //
 // FakeDb bildet genau die Query-Builder-Teilmenge nach, die die Module unter
-// supabase/functions/_shared/ benutzen (select/eq/in/single/maybeSingle,
-// update mit und ohne .select(), upsert, injizierte DB-Fehler,
+// supabase/functions/_shared/ benutzen (select/eq/in/is/single/maybeSingle,
+// update mit und ohne .select(), upsert, delete, injizierte DB-Fehler,
 // rpc). FakeStripe führt ein Geld-Ledger, damit Tests Erhaltungssätze prüfen
 // können ("kein Cent entsteht oder verschwindet").
 
@@ -10,7 +10,7 @@ type Row = Record<string, unknown>;
 
 class FakeQuery {
   private filters: Array<(r: Row) => boolean> = [];
-  private mode: "select" | "update" | "upsert" = "select";
+  private mode: "select" | "update" | "upsert" | "delete" = "select";
   private patch: Row = {};
   private upsertRow: Row = {};
   private conflictKey = "id";
@@ -32,6 +32,10 @@ class FakeQuery {
     this.patch = patch;
     return this;
   }
+  delete() {
+    this.mode = "delete";
+    return this;
+  }
   upsert(row: Row, opts?: { onConflict?: string }) {
     this.mode = "upsert";
     this.upsertRow = row;
@@ -44,6 +48,11 @@ class FakeQuery {
   }
   in(key: string, values: unknown[]) {
     this.filters.push((r) => values.includes(r[key]));
+    return this;
+  }
+  /** Only `.is(col, null)` is used: SQL "IS NULL" (a missing key counts as NULL). */
+  is(key: string, value: null) {
+    this.filters.push((r) => (r[key] ?? null) === value);
     return this;
   }
   single() {
@@ -82,6 +91,12 @@ class FakeQuery {
       if (this.returning) return this.shape(rows.map((r) => ({ ...r })));
       return { data: null, error: null };
     }
+    if (this.mode === "delete") {
+      const rows = this.db.tables[this.table] ?? [];
+      const gone = this.matches();
+      this.db.tables[this.table] = rows.filter((r) => !gone.includes(r));
+      return { data: null, error: null };
+    }
     if (this.mode === "upsert") {
       const rows = this.db.tables[this.table] ?? (this.db.tables[this.table] = []);
       const existing = rows.find((r) => r[this.conflictKey] === this.upsertRow[this.conflictKey]);
@@ -114,7 +129,7 @@ export class FakeDb {
   /** Called after every update (e.g. to simulate a webhook racing a flow). */
   onWrite?: (table: string, rows: Row[]) => void;
 
-  failNext(table: string, mode: "select" | "update" | "upsert") {
+  failNext(table: string, mode: "select" | "update" | "upsert" | "delete") {
     this.failures.push({ table, mode });
   }
   takeFailure(table: string, mode: string): { message: string } | null {

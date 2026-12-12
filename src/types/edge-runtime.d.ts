@@ -28,6 +28,24 @@ declare module "https://esm.sh/stripe@18.5.0" {
     type Transfer = Record<string, any>;
     type TransferListParams = Record<string, any>;
     type ApiList<T> = { data: T[]; has_more: boolean; [key: string]: any };
+    type Address = Record<string, any>;
+    type Customer = Record<string, any>;
+    type DeletedCustomer = Record<string, any>;
+    type PaymentMethod = Record<string, any>;
+    type PaymentIntent = Record<string, any>;
+    type Charge = Record<string, any>;
+    type Refund = Record<string, any>;
+    type Dispute = Record<string, any>;
+    type Balance = Record<string, any>;
+    type Event = Record<string, any>;
+    type StripeError = Record<string, any>;
+    namespace Checkout {
+      type Session = Record<string, any>;
+      type SessionCreateParams = Record<string, any>;
+    }
+    namespace BillingPortal {
+      type Session = Record<string, any>;
+    }
   }
   export default Stripe;
 }

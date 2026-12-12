@@ -72,11 +72,8 @@ export async function retrieveConnectAccount(
   }
 }
 
-/** Stripe's "No such customer" (e.g. a sandbox cus_ id after the switch to live keys). */
-export function isMissingCustomerError(err: unknown): boolean {
-  const e = err as { code?: string; param?: string } | null | undefined;
-  return e?.code === "resource_missing" && e.param === "customer";
-}
+// The user's Stripe customer (create without duplicates, cleanup, export)
+export { createStripeCustomer, isMissingCustomerError } from "./customers.ts";
 
 /**
  * Live check of a user's payout readiness, mirrored into profiles. The stored

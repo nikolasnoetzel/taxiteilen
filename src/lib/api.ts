@@ -75,6 +75,29 @@ const ERROR_MESSAGES: Record<string, string> = {
   email_rate_limited:
     "An diese Adresse haben wir gerade erst eine E-Mail geschickt. Bitte warte ein wenig und versuch es dann noch einmal.",
   email_failed: "Wir konnten dir gerade keine E-Mail schicken. Bitte versuch es in ein paar Minuten noch einmal.",
+  // Mein Konto (account-email, account-password, account-export, account-delete, stripe-customer-portal)
+  invalid_phone: "Bitte gib eine gültige Handynummer ein, z. B. 0171 1234567 oder +49 171 1234567.",
+  account_deleted: "Dieses Konto wurde gelöscht.",
+  email_unchanged: "Das ist schon deine aktuelle E-Mail-Adresse.",
+  email_taken: "Mit dieser E-Mail-Adresse gibt es schon ein Konto. Bitte nimm eine andere.",
+  wrong_password: "Das aktuelle Passwort stimmt nicht.",
+  same_password: "Das neue Passwort muss sich vom aktuellen unterscheiden.",
+  reauth_rate_limited: "Zu viele Versuche mit dem aktuellen Passwort. Bitte warte 15 Minuten und versuch es dann noch einmal.",
+  reauth_failed: "Wir konnten dein Passwort gerade nicht prüfen. Bitte versuch es in ein paar Minuten noch einmal.",
+  invalid_code: "Die Codes stimmen nicht. Bitte prüfe die 8 Ziffern aus beiden E-Mails.",
+  invalid_code_new: "Der Code für die neue Adresse stimmt nicht. Bitte prüfe die 8 Ziffern aus der E-Mail an die neue Adresse.",
+  invalid_code_old:
+    "Der Code für deine bisherige Adresse stimmt nicht. Bitte prüfe die 8 Ziffern aus der E-Mail an deine bisherige Adresse.",
+  code_expired: "Der Code ist abgelaufen oder wurde zu oft falsch eingegeben. Bitte fordere einen neuen an.",
+  email_change_failed: "Die E-Mail-Adresse konnte gerade nicht geändert werden. Bitte versuch es erneut.",
+  password_change_failed: "Das Passwort konnte gerade nicht geändert werden. Bitte versuch es erneut.",
+  portal_not_configured: "Die Kartenverwaltung ist gerade nicht verfügbar. Bitte versuch es später noch einmal.",
+  portal_failed: "Die Kartenverwaltung konnte gerade nicht geöffnet werden. Bitte versuch es erneut.",
+  export_failed: "Deine Daten konnten gerade nicht zusammengestellt werden. Bitte versuch es erneut.",
+  deletion_blocked: "Dein Konto kann gerade noch nicht gelöscht werden.",
+  deletion_failed: "Dein Konto konnte gerade nicht gelöscht werden. Bitte versuch es erneut.",
+  stripe_cleanup_failed:
+    "Deine Angaben bei Stripe konnten gerade nicht entfernt werden, deshalb ist dein Konto noch nicht gelöscht. Bitte versuch es in ein paar Minuten noch einmal.",
   internal: GENERIC_ERROR,
 };
 
@@ -98,6 +121,8 @@ const SERVER_TEXT_FIRST = new Set([
   "chargeback_not_lost", // names Stripe's current dispute status
   "chargeback_payment_not_found",
   "group_not_dissolvable", // names the ride's status
+  "deletion_blocked", // names every reason that blocks the deletion
+  "email_failed", // account-delete / account-email say what did NOT happen
 ]);
 
 function errorText(code: string, serverMessage: string | undefined): string {
@@ -297,4 +322,39 @@ export const api = {
     invoke<{ ok: true }>("auth-signup", { email, password, resend: true, next }),
 
   recoverPassword: (email: string) => invoke<{ ok: true }>("auth-recover", { email }),
+
+  // ----- Mein Konto -----
+  /**
+   * Sends one 8-digit code to the NEW and another to the current (old)
+   * address; the current password is required as well. Both codes are needed
+   * to confirm, so a stolen session alone cannot move the login elsewhere.
+   */
+  startEmailChange: (new_email: string, password: string) =>
+    invoke<{ ok: true; email: string; old_email: string; expires_in_seconds: number }>("account-email", {
+      action: "start",
+      new_email,
+      password,
+    }),
+
+  /** Makes the new address the login address; call supabase.auth.refreshSession() afterwards. */
+  confirmEmailChange: (code_new: string, code_old: string) =>
+    invoke<{ ok: true; email: string }>("account-email", { action: "confirm", code_new, code_old }),
+
+  cancelEmailChange: () => invoke<{ ok: true }>("account-email", { action: "cancel" }),
+
+  changePassword: (current_password: string, new_password: string) =>
+    invoke<{ ok: true }>("account-password", { current_password, new_password }),
+
+  /** Stripe Customer Portal for the own saved cards (open the URL in the same tab). */
+  customerPortal: () => invoke<{ url: string }>("stripe-customer-portal", {}),
+
+  /** JSON export of the own data ("Meine Daten herunterladen"). */
+  exportMyData: () => invoke<Record<string, unknown> & { format: string; generated_at: string }>("account-export", {}),
+
+  /** Step 1 of "Konto löschen": what still blocks the deletion (nothing changes). */
+  checkAccountDeletion: () =>
+    invoke<{ can_delete: boolean; blockers: { code: string; message: string }[] }>("account-delete", { check: true }),
+
+  /** Step 2: deletes and anonymises the account; sign out locally afterwards. */
+  deleteAccount: () => invoke<{ ok: true; deleted: true }>("account-delete", { confirm: true }),
 };

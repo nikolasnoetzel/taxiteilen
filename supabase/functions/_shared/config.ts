@@ -17,6 +17,9 @@ export const CONFIG_KEYS = [
   "ALLOWED_ORIGINS",
   "FLIGHT_API_KEY",
   "FLIGHT_API_PROVIDER",
+  // Customer Portal configuration (bpc_…) from scripts/stripe-portal-setup.mjs;
+  // without it Stripe uses the account's default portal configuration.
+  "STRIPE_PORTAL_CONFIGURATION_ID",
 ] as const;
 export type ConfigKey = typeof CONFIG_KEYS[number];
 
