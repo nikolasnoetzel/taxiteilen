@@ -38,7 +38,7 @@ const Datenschutz = () => {
                 <li><strong>Nutzungsdaten:</strong> Flugnummer, Reiseroute, Mitfahrwunsch-Status, Initiator-Status</li>
                 <li><strong>Zahlungsdaten:</strong> TaxiTeilen speichert keine Kartennummern. Die Zahlungsabwicklung erfolgt ausschließlich über Stripe Payments Europe Ltd. Sobald du zum ersten Mal bezahlst oder die Kartenverwaltung öffnest, legt TaxiTeilen bei Stripe einen Kundendatensatz mit deinem Namen und deiner E-Mail-Adresse an. Zu deinen Zahlungen erhält TaxiTeilen von Stripe Transaktionsreferenzen, Betrag und Status, zu gespeicherten Karten nur Kartenmarke, die letzten vier Ziffern und das Ablaufdatum. Wenn du beim Bezahlen eine Karte für spätere Zahlungen speicherst, liegt die vollständige Kartennummer nur bei Stripe. Ansehen und löschen kannst du gespeicherte Karten über das Kundenportal von Stripe, das du unter Mein Konto öffnest.</li>
                 <li><strong>Angaben für Belege (freiwillig):</strong> Firmenname, Rechnungsadresse und USt-IdNr., wenn du sie beim Bezahlen angibst. Stripe speichert sie in deinem Kundendatensatz, auf den TaxiTeilen Zugriff hat. Sie sind auch in deinem Datenexport unter Mein Konto enthalten.</li>
-                <li><strong>Technische Daten:</strong> IP-Adresse, Browser-Typ, Gerätekennungen – erhoben durch unsere Hosting-Dienstleister Vercel und Supabase</li>
+                <li><strong>Technische Daten:</strong> IP-Adresse, Browser-Typ, Gerätekennungen, erhoben durch unsere Hosting-Dienstleister Vercel und Supabase</li>
               </ul>
             </section>
 

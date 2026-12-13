@@ -447,7 +447,8 @@ ${rows.join("\n")}
 </html>`;
 
   const text = [spec.headline, ...spec.blocks.map((b) => b.text)].join("\n\n") +
-    `\n\n—\n${spec.reason}\nTaxiTeilen · Taxi teilen, Kosten sparen\n${siteUrl()}\n`;
+    // "-- " is the plain-text signature delimiter (RFC 3676); no em dash in mail text.
+    `\n\n-- \n${spec.reason}\nTaxiTeilen · Taxi teilen, Kosten sparen\n${siteUrl()}\n`;
 
   return { subject: spec.subject, html, text };
 }

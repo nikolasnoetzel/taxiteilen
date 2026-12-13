@@ -119,7 +119,8 @@ describe("PolicyNote (F.9)", () => {
   it("late text only changes for receipt rides", () => {
     const soon = new Date(Date.now() + 3 * 3_600_000).toISOString();
     const { rerender } = render(<PolicyNote departureAt={soon} />);
-    expect(screen.getByText(/bei Stornierung wird der Betrag einbehalten/)).toBeInTheDocument();
+    // Live copy (audit): "… bis zur Abfahrt. Bei Stornierung wird der Betrag einbehalten."
+    expect(screen.getByText(/Bei Stornierung wird der Betrag einbehalten/)).toBeInTheDocument();
     rerender(<PolicyNote departureAt={soon} receipt />);
     expect(screen.getByText(/zahlst du deinen Anteil nach dem Taxibeleg plus Gebühr/)).toBeInTheDocument();
     expect(screen.queryByText(/einbehalten/)).not.toBeInTheDocument();

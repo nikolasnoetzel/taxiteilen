@@ -63,9 +63,10 @@ describe("settlement templates", () => {
   it.each(all().map(([n, m]) => [n, m] as const))("%s: layout, no em dash, du-form", (name, mail) => {
     expect(mail.html.startsWith("<!doctype html>")).toBe(true);
     expect(mail.html).not.toMatch(/<(img|script|link|iframe)\b/i);
-    // The shared plain-text footer starts with a lone "—" separator line
-    // (email-layout.ts, used by every mail); the copy itself has none.
-    const copy = mail.text.replace(/\n\n\u2014\n/, "\n\n");
+    // The shared plain-text footer starts with a "-- " signature delimiter
+    // line (email-layout.ts, used by every mail); no em dash anywhere.
+    expect(mail.text).not.toContain("\u2014");
+    const copy = mail.text.replace(/\n\n-- \n/, "\n\n");
     expect(mail.html.replace(/<[^>]+>/g, " ")).not.toContain("\u2014");
     for (const part of [mail.subject, copy]) {
       expect(part).not.toContain("—");

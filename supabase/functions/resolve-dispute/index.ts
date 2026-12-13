@@ -125,7 +125,7 @@ const chargebackDecisionRequired = () =>
   new ApiError(
     "chargeback_decision_required",
     409,
-    "Bei einer Kartenrückbuchung können wir nicht selbst erstatten – das Geld läuft über die Bank. " +
+    "Bei einer Kartenrückbuchung können wir nicht selbst erstatten, das Geld läuft über die Bank. " +
       "Entscheide mit „Auszahlung freigeben“ (gewonnen oder Verlust übernommen) oder „Rückbuchung verloren“.",
   );
 
@@ -143,7 +143,7 @@ const transferFound = (count: number) =>
     409,
     `Für ${count === 1 ? "eine Zahlung" : `${count} Zahlungen`} ist die Auszahlung an den Initiator schon erfolgt. ` +
       "Deshalb wurde nichts erstattet, und der Fall bleibt offen. Buche den Transfer im Stripe-Dashboard " +
-      "vollständig zurück und wähle dann dieselbe Entscheidung noch einmal – oder schließe den Fall mit " +
+      "vollständig zurück und wähle dann dieselbe Entscheidung noch einmal, oder schließe den Fall mit " +
       "„Auszahlung freigeben“.",
   );
 
@@ -443,7 +443,7 @@ async function settleLostChargeback(
   if (stripeDispute.status !== "lost") {
     throw new ApiError("chargeback_not_lost", 409,
       `Stripe führt die Rückbuchung noch als „${stripeDispute.status}“. „Rückbuchung verloren“ geht erst, wenn sie ` +
-        "verloren oder akzeptiert ist – trägt die Plattform den Verlust, gib stattdessen die Auszahlung frei.");
+        "verloren oder akzeptiert ist. Trägt die Plattform den Verlust, gib stattdessen die Auszahlung frei.");
   }
   const chargeId = typeof stripeDispute.charge === "string" ? stripeDispute.charge : stripeDispute.charge.id;
 
@@ -465,7 +465,7 @@ async function settleLostChargeback(
     });
     throw new ApiError("payout_already_done", 409,
       "Der Anteil dieser Zahlung ist schon an den Initiator ausgezahlt. Schließe den Fall mit " +
-        "„Auszahlung freigeben“ – oder buche den Transfer im Stripe-Dashboard vollständig zurück und wähle dann " +
+        "„Auszahlung freigeben“, oder buche den Transfer im Stripe-Dashboard vollständig zurück und wähle dann " +
         "noch einmal „Rückbuchung verloren“.");
   }
   console.info("resolve-dispute: chargeback lost — payment marked refunded, never paid out", {

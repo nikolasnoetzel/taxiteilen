@@ -132,7 +132,7 @@ describe("startEmailChange", () => {
     expect(toOld.text).not.toContain("neu@example.org");
     expect(toOld.text).toMatch(/Passwort/);
     // (the shared footer's separator line is not part of this template)
-    expect(`${toOld.subject}${toOld.text.split("\n—\n")[0]}`).not.toMatch(/[—–]/);
+    expect(`${toOld.subject}${toOld.text.split("\n-- \n")[0]}`).not.toMatch(/[—–]/);
 
     // Only hashes are stored, bound to the inbox, with the address the code went to
     const [row] = db.tables.email_change_requests;

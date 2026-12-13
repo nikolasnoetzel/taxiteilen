@@ -597,7 +597,7 @@ describe("enqueueEmail respects reminder_emails", () => {
     expect(mail.text).toMatch(/gespeicherten Karten entfernt/);
     expect(mail.text).toMatch(/Rechnungsadresse und USt-IdNr\./);
     expect(mail.text).toMatch(/bewahrt Stripe/);
-    expect(mail.text.split("\n—\n")[0]).not.toMatch(/[—–]/);
+    expect(mail.text.split("\n-- \n")[0]).not.toMatch(/[—–]/);
   });
 
   it("tells where to switch optional mails off, and only in those", () => {

@@ -56,7 +56,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   not_a_chargeback: "„Rückbuchung verloren“ gibt es nur für Kartenrückbuchungen.",
   chargeback_not_found: "Diese Rückbuchung finden wir bei Stripe nicht. Prüfe sie im Stripe-Dashboard.",
   chargeback_not_lost:
-    "Stripe führt die Rückbuchung noch nicht als verloren. „Rückbuchung verloren“ geht erst, wenn sie verloren oder akzeptiert ist – trägt die Plattform den Verlust, gib stattdessen die Auszahlung frei.",
+    "Stripe führt die Rückbuchung noch nicht als verloren. „Rückbuchung verloren“ geht erst, wenn sie verloren oder akzeptiert ist. Trägt die Plattform den Verlust, gib stattdessen die Auszahlung frei.",
   chargeback_payment_not_found: "Zu dieser Rückbuchung gibt es in der Fahrt keine Zahlung.",
   group_not_dissolvable: "Die Fahrt kann in ihrem jetzigen Status nicht aufgelöst werden. Bitte lade die Seite neu.",
   // Thrown after the money step: only closing the case failed. The same

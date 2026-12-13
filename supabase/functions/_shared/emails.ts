@@ -145,11 +145,11 @@ export const templates = {
       kicker: { label: "Platz reserviert", tone: "success" },
       headline: "Du bist dabei!",
       blocks: [
-        para(t`Deine Zahlung über ${strong(amount)} ist eingegangen — dein Platz für diese Fahrt ist reserviert.`),
+        para(t`Deine Zahlung über ${strong(amount)} ist eingegangen. Dein Platz für diese Fahrt ist reserviert.`),
         trip(ctx, [{ label: "Bezahlt", value: amount }]),
         freeCancel
           ? note(t`Kostenlos stornieren kannst du bis 24\u00A0Stunden vor Abfahrt. Danach wird der Betrag einbehalten.`)
-          : note(t`Weniger als 24\u00A0Stunden bis zur Abfahrt — bei Stornierung wird der Betrag einbehalten.`),
+          : note(t`Weniger als 24\u00A0Stunden bis zur Abfahrt. Bei Stornierung wird der Betrag einbehalten.`),
         button("Zur Fahrt", ctx.rideUrl),
       ],
       reason: WHY.rider,
@@ -185,7 +185,7 @@ export const templates = {
       blocks: [
         para(t`Deine Fahrt ist jetzt verbindlich.`),
         trip(ctx, meeting ? [{ label: "Treffpunkt", value: meeting, wide: true }] : []),
-        note(t`Bitte sei pünktlich — bei Nichterscheinen wird dein Beitrag einbehalten.`),
+        note(t`Bitte sei pünktlich. Bei Nichterscheinen wird dein Beitrag einbehalten.`),
         button("Details & Gruppenchat", ctx.rideUrl),
       ],
       reason: WHY.rider,
@@ -196,14 +196,14 @@ export const templates = {
     const payout = formatEuro(expectedPayoutCents);
     const verb = riders === 1 ? "ist" : "sind";
     return renderMail({
-      subject: `Fahrt ist fix: ${ctx.routeName} — ${riders} Mitfahrer`,
+      subject: `Fahrt ist fix: ${ctx.routeName} (${riders} Mitfahrer)`,
       preheader: `${riders} Mitfahrer ${verb} verbindlich dabei. Denk daran, das Taxi vorzubestellen.`,
       kicker: { label: "Fahrt bestätigt", tone: "success" },
       headline: "Deine Fahrt ist fix",
       blocks: [
         para(t`${strong(`${riders} Mitfahrer`)} ${verb} verbindlich dabei. Nach der Fahrt erhältst du voraussichtlich ${strong(payout)} (Auszahlung ca. 48\u00A0Stunden nach Abfahrt).`),
         trip(ctx, [{ label: "Mitfahrer", value: riders }, { label: "Voraussichtliche Auszahlung", value: payout, wide: true }]),
-        note(t`Denk daran, das Taxi telefonisch vorzubestellen — Empfehlungen findest du auf der Fahrtseite.`, { label: "Nächster Schritt" }),
+        note(t`Denk daran, das Taxi telefonisch vorzubestellen. Empfehlungen findest du auf der Fahrtseite.`, { label: "Nächster Schritt" }),
         button("Zur Fahrt", ctx.rideUrl),
       ],
       reason: WHY.initiator,
@@ -354,7 +354,7 @@ export const templates = {
       blocks: [
         para(t`Für deine Fahrt hat sich bislang niemand angemeldet.`),
         trip(ctx),
-        para(t`Du kannst die Fahrt kostenlos absagen oder sie offen lassen — vielleicht springt noch jemand kurzfristig auf. Ohne Mitfahrer entstehen dir keinerlei Kosten oder Pflichten.`),
+        para(t`Du kannst die Fahrt kostenlos absagen oder sie offen lassen. Vielleicht springt noch jemand kurzfristig auf. Ohne Mitfahrer entstehen dir keinerlei Kosten oder Pflichten.`),
         button("Fahrt verwalten", ctx.rideUrl),
         optOutLine(),
       ],
@@ -370,7 +370,7 @@ export const templates = {
       kicker: { label: "Aktion nötig", tone: "warning" },
       headline: "Deine Auszahlung wartet",
       blocks: [
-        para(t`Für deine Fahrt liegen ${strong(amount)} zur Auszahlung bereit — aber dein Auszahlungskonto ist nicht (mehr) vollständig eingerichtet.`),
+        para(t`Für deine Fahrt liegen ${strong(amount)} zur Auszahlung bereit, aber dein Auszahlungskonto ist nicht (mehr) vollständig eingerichtet.`),
         trip(ctx, [{ label: "Zur Auszahlung bereit", value: amount, wide: true }]),
         para(t`Bitte vervollständige dein Stripe-Konto im Dashboard, dann zahlen wir automatisch aus.`),
         button("Zahlungsempfang prüfen", `${siteUrl()}/dashboard`),
@@ -422,7 +422,7 @@ export const templates = {
       lines = [
         t`${checked} und die Fahrt aufgelöst.`,
         refundedCents > 0
-          ? t`Alle Beiträge werden vollständig erstattet — deine Rückerstattung über ${strong(amount)} erscheint je nach Bank innerhalb von 5–10\u00A0Werktagen.`
+          ? t`Alle Beiträge werden vollständig erstattet. Deine Rückerstattung über ${strong(amount)} erscheint je nach Bank innerhalb von 5–10\u00A0Werktagen.`
           : t`Alle Beiträge der Gruppe werden vollständig erstattet.`,
       ];
       if (refundedCents > 0) extra = [{ label: "Rückerstattung", value: amount }];
@@ -431,7 +431,7 @@ export const templates = {
     } else {
       lines = [
         t`${checked}.`,
-        t`Die Abrechnung der Fahrt bleibt unverändert — eine Erstattung ist nicht vorgesehen.`,
+        t`Die Abrechnung der Fahrt bleibt unverändert. Eine Erstattung ist nicht vorgesehen.`,
       ];
       preheader = `Die Abrechnung der Fahrt bleibt unverändert.`;
       kicker = { label: "Meldung geprüft", tone: "neutral" };
@@ -471,7 +471,7 @@ export const templates = {
           }
           : {
             blocked: false,
-            copy: t`${reason} Dafür haben wir dir einen Strike vermerkt${count !== null ? ` (jetzt ${count} von ${STRIKES_UNTIL_BLOCKED})` : ""} — bei ${STRIKES_UNTIL_BLOCKED} Strikes wird das Konto gesperrt.`,
+            copy: t`${reason} Dafür haben wir dir einen Strike vermerkt${count !== null ? ` (jetzt ${count} von ${STRIKES_UNTIL_BLOCKED})` : ""}. Bei ${STRIKES_UNTIL_BLOCKED} Strikes wird das Konto gesperrt.`,
           };
       }
     } else {
@@ -489,7 +489,7 @@ export const templates = {
       }
       const confirmation = `Sobald das Geld unterwegs ist, bekommst du von uns eine Bestätigung mit dem Betrag.`;
       const payoutLine: Record<DisputePayoutState, Rich> = {
-        paused: t`Zu deiner Fahrt ist noch eine weitere Meldung offen. Die Auszahlung bleibt pausiert, bis wir auch diese geprüft haben — wir melden uns wieder per E-Mail.`,
+        paused: t`Zu deiner Fahrt ist noch eine weitere Meldung offen. Die Auszahlung bleibt pausiert, bis wir auch diese geprüft haben. Wir melden uns wieder per E-Mail.`,
         before_departure: t`Für die Auszahlung gilt der normale Ablauf: Etwa ${PAYOUT_DELAY_HOURS}\u00A0Stunden nach Abfahrt überweisen wir dir die Anteile deiner Mitfahrer automatisch.`,
         none: t`Da keine Anteile mehr offen sind, gibt es für diese Fahrt keine Auszahlung.`,
         scheduled: t`Die Auszahlung ist freigegeben: Wir überweisen dir die Anteile deiner Mitfahrer wie geplant etwa ${PAYOUT_DELAY_HOURS}\u00A0Stunden nach Abfahrt. ${confirmation}`,
@@ -559,7 +559,7 @@ export const templates = {
           greeting,
           para(t`Bitte bestätige deine E-Mail-Adresse, damit du Fahrten anbieten und dich Fahrten anschließen kannst.`),
           button("E-Mail bestätigen", link),
-          fine(t`Der Link ist ${validity} gültig. Ist er abgelaufen, melde dich einfach mit deiner E-Mail-Adresse und deinem Passwort an — dort kannst du dir einen neuen Link schicken lassen. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach.`),
+          fine(t`Der Link ist ${validity} gültig. Ist er abgelaufen, melde dich einfach mit deiner E-Mail-Adresse und deinem Passwort an. Dort kannst du dir einen neuen Link schicken lassen. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach.`),
         ],
         reason: WHY.signup,
       });
@@ -572,11 +572,11 @@ export const templates = {
         greeting,
         codeBox(code),
         para(both(
-          t`Gib den Code in der TaxiTeilen-App ein, um deine E-Mail-Adresse zu bestätigen — oder tipp auf den Button.`,
-          t`Gib den Code in der TaxiTeilen-App ein, um deine E-Mail-Adresse zu bestätigen — oder öffne den Link.`,
+          t`Gib den Code in der TaxiTeilen-App ein, um deine E-Mail-Adresse zu bestätigen, oder tipp auf den Button.`,
+          t`Gib den Code in der TaxiTeilen-App ein, um deine E-Mail-Adresse zu bestätigen, oder öffne den Link.`,
         )),
         button("E-Mail bestätigen", link),
-        fine(t`Code und Link sind ${validity} gültig. Teile den Code mit niemandem. Ist er abgelaufen, melde dich einfach mit deiner E-Mail-Adresse und deinem Passwort an — dort kannst du dir eine neue E-Mail schicken lassen. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach.`),
+        fine(t`Code und Link sind ${validity} gültig. Teile den Code mit niemandem. Ist er abgelaufen, melde dich einfach mit deiner E-Mail-Adresse und deinem Passwort an. Dort kannst du dir eine neue E-Mail schicken lassen. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach.`),
       ],
       reason: WHY.signup,
     });
@@ -603,7 +603,7 @@ export const templates = {
           greeting,
           para(reasonCopy),
           button("Bestätigen & Passwort festlegen", link),
-          fine(t`Der Link ist ${validity} gültig. Ältere Bestätigungslinks für diese Adresse funktionieren nicht mehr. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach — ohne Klick auf den Link wird kein Konto aktiv.`),
+          fine(t`Der Link ist ${validity} gültig. Ältere Bestätigungslinks für diese Adresse funktionieren nicht mehr. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach. Ohne Klick auf den Link wird kein Konto aktiv.`),
         ],
         reason: WHY.signup,
       });
@@ -616,12 +616,12 @@ export const templates = {
         greeting,
         codeBox(code),
         para(both(
-          t`Gib den Code in der TaxiTeilen-App ein — oder tipp auf den Button. Danach legst du dein Passwort fest.`,
-          t`Gib den Code in der TaxiTeilen-App ein — oder öffne den Link. Danach legst du dein Passwort fest.`,
+          t`Gib den Code in der TaxiTeilen-App ein oder tipp auf den Button. Danach legst du dein Passwort fest.`,
+          t`Gib den Code in der TaxiTeilen-App ein oder öffne den Link. Danach legst du dein Passwort fest.`,
         )),
         button("Bestätigen & Passwort festlegen", link),
         note(reasonCopy),
-        fine(t`Code und Link sind ${validity} gültig. Teile den Code mit niemandem. Ältere Codes und Bestätigungslinks für diese Adresse funktionieren nicht mehr. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach — ohne den Code oder den Link wird kein Konto aktiv.`),
+        fine(t`Code und Link sind ${validity} gültig. Teile den Code mit niemandem. Ältere Codes und Bestätigungslinks für diese Adresse funktionieren nicht mehr. Wenn du dich nicht registriert hast, ignoriere diese E-Mail einfach. Ohne den Code oder den Link wird kein Konto aktiv.`),
       ],
       reason: WHY.signup,
     });
@@ -638,8 +638,8 @@ export const templates = {
     const intro = para(t`Du hast angefordert, dein Passwort zurückzusetzen.`);
     if (!code) {
       const footer = pendingSignup
-        ? t`Der Link ist ${validity} gültig. Deine Registrierung war noch nicht bestätigt: Mit dem Link bestätigst du deine E-Mail-Adresse und legst dein Passwort fest. Ältere Bestätigungslinks für diese Adresse funktionieren nicht mehr. Wenn du das nicht warst, ignoriere diese E-Mail einfach — ohne Klick auf den Link wird kein Konto aktiv.`
-        : t`Der Link ist ${validity} gültig. Wenn du das nicht warst, kannst du diese E-Mail ignorieren — dein Passwort bleibt unverändert.`;
+        ? t`Der Link ist ${validity} gültig. Deine Registrierung war noch nicht bestätigt: Mit dem Link bestätigst du deine E-Mail-Adresse und legst dein Passwort fest. Ältere Bestätigungslinks für diese Adresse funktionieren nicht mehr. Wenn du das nicht warst, ignoriere diese E-Mail einfach. Ohne Klick auf den Link wird kein Konto aktiv.`
+        : t`Der Link ist ${validity} gültig. Wenn du das nicht warst, kannst du diese E-Mail ignorieren. Dein Passwort bleibt unverändert.`;
       return renderMail({
         subject: title,
         preheader: `Leg über den Link ein neues Passwort fest. Er ist ${validity} gültig.`,
@@ -649,8 +649,8 @@ export const templates = {
       });
     }
     const footer = pendingSignup
-      ? t`Code und Link sind ${validity} gültig. Teile den Code mit niemandem. Deine Registrierung war noch nicht bestätigt: Mit dem Code oder dem Link bestätigst du deine E-Mail-Adresse und legst dein Passwort fest. Ältere Codes und Bestätigungslinks für diese Adresse funktionieren nicht mehr. Wenn du das nicht warst, ignoriere diese E-Mail einfach — ohne den Code oder den Link wird kein Konto aktiv.`
-      : t`Code und Link sind ${validity} gültig. Teile den Code mit niemandem. Wenn du das nicht warst, kannst du diese E-Mail ignorieren — dein Passwort bleibt unverändert.`;
+      ? t`Code und Link sind ${validity} gültig. Teile den Code mit niemandem. Deine Registrierung war noch nicht bestätigt: Mit dem Code oder dem Link bestätigst du deine E-Mail-Adresse und legst dein Passwort fest. Ältere Codes und Bestätigungslinks für diese Adresse funktionieren nicht mehr. Wenn du das nicht warst, ignoriere diese E-Mail einfach. Ohne den Code oder den Link wird kein Konto aktiv.`
+      : t`Code und Link sind ${validity} gültig. Teile den Code mit niemandem. Wenn du das nicht warst, kannst du diese E-Mail ignorieren. Dein Passwort bleibt unverändert.`;
     return renderMail({
       subject: `${code} ist dein Code zum Zurücksetzen des Passworts`,
       preheader: pendingSignup
@@ -661,10 +661,10 @@ export const templates = {
         intro,
         codeBox(code),
         para(both(
-          t`Gib den Code in der TaxiTeilen-App ein und leg danach ein neues Passwort fest — oder tipp auf den Button.`,
+          t`Gib den Code in der TaxiTeilen-App ein und leg danach ein neues Passwort fest, oder tipp auf den Button.`,
           pendingSignup
-            ? t`Gib den Code in der TaxiTeilen-App ein, um deine E-Mail-Adresse zu bestätigen und dein Passwort festzulegen — oder öffne den Link.`
-            : t`Gib den Code in der TaxiTeilen-App ein, um ein neues Passwort festzulegen — oder öffne den Link.`,
+            ? t`Gib den Code in der TaxiTeilen-App ein, um deine E-Mail-Adresse zu bestätigen und dein Passwort festzulegen, oder öffne den Link.`
+            : t`Gib den Code in der TaxiTeilen-App ein, um ein neues Passwort festzulegen, oder öffne den Link.`,
         )),
         button("Neues Passwort festlegen", link),
         fine(footer),
@@ -678,7 +678,7 @@ export const templates = {
   account_exists(resetLink: string, rawCode?: string | null): Rendered {
     const code = authCode(rawCode);
     const title = "Du hast bereits ein Konto";
-    const intro = para(t`Jemand (vermutlich du) wollte sich mit dieser E-Mail-Adresse neu registrieren — es gibt aber bereits ein Konto.`);
+    const intro = para(t`Jemand (vermutlich du) wollte sich mit dieser E-Mail-Adresse neu registrieren. Es gibt aber bereits ein Konto.`);
     const login = button("Zur Anmeldung", `${siteUrl()}/auth`);
     const resetLine = linkLine(both(
       t`Passwort vergessen? ${inlineLink("Hier ein neues festlegen", resetLink)}.`,
@@ -695,7 +695,7 @@ export const templates = {
     }
     const validity = authLinkValidity();
     return renderMail({
-      subject: `${code} ist dein Code — du hast bereits ein Konto`,
+      subject: `${code} ist dein Code, du hast bereits ein Konto`,
       preheader: `Mit dem Code legst du in der App ein neues Passwort fest.`,
       headline: title,
       blocks: [
@@ -704,7 +704,7 @@ export const templates = {
         para(t`Mit dem Code legst du in der TaxiTeilen-App ein neues Passwort fest. Kennst du dein Passwort noch, melde dich einfach an.`),
         login,
         resetLine,
-        fine(t`Code und Link sind ${validity} gültig. Teile den Code mit niemandem. Wenn du das nicht warst, ignoriere diese E-Mail einfach — dein Passwort bleibt unverändert.`),
+        fine(t`Code und Link sind ${validity} gültig. Teile den Code mit niemandem. Wenn du das nicht warst, ignoriere diese E-Mail einfach. Dein Passwort bleibt unverändert.`),
       ],
       reason: WHY.signup,
     });
@@ -737,7 +737,7 @@ export const templates = {
       kicker: { label: "Flug verspätet", tone: "warning" },
       headline: `Flug ${flightNumber} verspätet sich`,
       blocks: [
-        para(t`Der Flug ${strong(flightNumber)} von ${strong(riderName)} ist voraussichtlich ${strong(`${delayMinutes} Minuten`)} verspätet — neue erwartete Landung: ${strong(estimatedLabel)}.`),
+        para(t`Der Flug ${strong(flightNumber)} von ${strong(riderName)} ist voraussichtlich ${strong(`${delayMinutes} Minuten`)} verspätet. Neue erwartete Landung: ${strong(estimatedLabel)}.`),
         trip(ctx, [
           { label: "Flug", value: flightNumber },
           { label: "Verspätung", value: `ca. ${delayMinutes} Min.` },

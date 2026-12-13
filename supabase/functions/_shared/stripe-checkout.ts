@@ -114,14 +114,15 @@ export function checkoutContent(input: CheckoutContentInput): CheckoutContent {
   if (!Number.isInteger(persons) || persons < 1) throw new Error("checkout: persons must be >= 1");
 
   if (model === "fixed") {
-    // Byte-identical to the line item join-ride built before the receipt model.
+    // The line item join-ride built before the receipt model; only the
+    // product name reads "TaxiTeilen: <route>" now (no em dash, copy rule).
     return {
       line_items: [
         {
           price_data: {
             currency: "eur",
             product_data: {
-              name: `TaxiTeilen — ${input.routeName}`,
+              name: `TaxiTeilen: ${input.routeName}`,
               description: `Fester Anteil für ${persons} Person${persons > 1 ? "en" : ""} inkl. 15% Servicegebühr. ${fixedCancelNote(input.freeCancellation)}`,
             },
             unit_amount: input.amountCents,

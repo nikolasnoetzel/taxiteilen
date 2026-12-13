@@ -15,7 +15,11 @@ import { riderCharge } from "../../supabase/functions/_shared/pricing";
 const ROUTE = "Kiel → Hamburg Airport";
 const SITE = "https://taxi-teilen.de";
 
-/** The line item join-ride built before this stage (copied from the previous join-ride/index.ts). */
+/**
+ * The line item join-ride built before this stage (copied from the previous
+ * join-ride/index.ts), with the one intended change: the product name uses a
+ * colon instead of an em dash (copy rule, merge onto the live branch).
+ */
 function legacyLineItem(routeName: string, productPersons: number, amountCents: number, free: boolean) {
   const cancelNote = free
     ? "Kostenlose Stornierung bis 24h vor Abfahrt."
@@ -24,7 +28,7 @@ function legacyLineItem(routeName: string, productPersons: number, amountCents: 
     price_data: {
       currency: "eur",
       product_data: {
-        name: `TaxiTeilen — ${routeName}`,
+        name: `TaxiTeilen: ${routeName}`,
         description: `Fester Anteil für ${productPersons} Person${productPersons > 1 ? "en" : ""} inkl. 15% Servicegebühr. ${cancelNote}`,
       },
       unit_amount: amountCents,
