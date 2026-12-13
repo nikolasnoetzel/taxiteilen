@@ -4,7 +4,7 @@
 //
 // Usage:
 //   STRIPE_SECRET_KEY=sk_test_... node scripts/stripe-portal-setup.mjs
-//   (optional: SITE_URL=https://taxi-teilen.de)
+//   (optional: SITE_URL=https://www.taxi-teilen.de)
 //
 // Creates the portal configuration, or updates the one created earlier (found
 // by its metadata tag), and prints its id plus the SQL that stores it in the
@@ -26,7 +26,7 @@ if (!key) {
   console.error("STRIPE_SECRET_KEY is not set. Run: STRIPE_SECRET_KEY=sk_... node scripts/stripe-portal-setup.mjs");
   process.exit(1);
 }
-const siteUrl = (process.env.SITE_URL || "https://taxi-teilen.de").replace(/\/+$/, "");
+const siteUrl = (process.env.SITE_URL || "https://www.taxi-teilen.de").replace(/\/+$/, "");
 
 /** Stripe API call; `body` is a list of [key, value] pairs (form encoding with array indices). */
 async function stripe(path, method = "GET", body = null) {

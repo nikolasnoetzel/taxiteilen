@@ -5,6 +5,14 @@
   "outputDirectory": "dist",
   "cleanUrls": true,
   "trailingSlash": false,
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "taxiteilen.vercel.app" }],
+      "destination": "https://www.taxi-teilen.de/:path*",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     { "source": "/suche", "destination": "/spa" },
     { "source": "/search", "destination": "/spa" },

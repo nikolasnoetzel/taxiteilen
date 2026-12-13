@@ -4,7 +4,7 @@
  * (no trailing slash).
  */
 export const SITE_URL: string = (
-  (import.meta.env.VITE_SITE_URL as string | undefined) || "https://taxi-teilen.de"
+  (import.meta.env.VITE_SITE_URL as string | undefined) || "https://www.taxi-teilen.de"
 ).replace(/\/+$/, "");
 
 export const SITE_NAME = "TaxiTeilen";

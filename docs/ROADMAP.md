@@ -242,10 +242,12 @@ Anwalt und Steuerberater.
 4. **[N] Supabase:** Authentication → „Allow new users to sign up" **aus**
    (Registrierung läuft über `auth-signup`); danach testet Claude eine
    Registrierung. Sich selbst per SQL zum Admin machen (`docs/go-live.md`).
-5. **[N] Vercel:** Production Branch = `claude/taxi-talen-rebuild-rfp67x`,
-   Deployment Protection, Domain — `docs/go-live.md`, Phase 4.
-6. **[N] Domain-Umzug** `taxi-teilen.de` (über Lovable gekauft, DNS in Lovable → Vercel + Resend; siehe go-live Phase 5), danach
-   [C] `SITE_URL`/`EMAIL_FROM` — Phase 5.
+5. ✅ **Vercel:** Ignored Build Step überspringt `main` (Lovable-Commits gehen
+   nicht mehr live); Produktion nur per bewusstem Deploy vom Arbeits-Branch
+   (`docs/go-live.md`, Phase 5, Abschnitt „Vercel und `main`“).
+6. ✅ **Domain-Umzug** (14.12.2026): `https://www.taxi-teilen.de` live, Apex und
+   `taxiteilen.vercel.app` leiten weiter, Mails von `noreply@taxi-teilen.de`.
+   Offen [N]: Sitemap in der Google Search Console einreichen.
 7. **Rechtstexte + AV-Verträge** (Supabase, Vercel, Resend, Stripe) — Phase 6.
 8. **Stripe live** (KYB der UG) — Phase 7.
 9. **Produkt-Backlog:** weitere Zubringerstädte (`docs/routes.md`),

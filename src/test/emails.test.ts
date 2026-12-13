@@ -66,7 +66,7 @@ describe("every template", () => {
     expect(new TextEncoder().encode(mail.html).length).toBeLessThan(40_000);
     // Footer: why the mail comes, and the site
     expect(mail.html).toContain("Du bekommst diese E-Mail, weil");
-    expect(mail.html).toContain('href="https://taxi-teilen.de/impressum"');
+    expect(mail.html).toContain('href="https://www.taxi-teilen.de/impressum"');
   });
 
   it.each([...Array(29).keys()])("has a tidy plain-text version (mail #%i)", (i) => {
@@ -75,7 +75,7 @@ describe("every template", () => {
     expect(mail.text).not.toMatch(/<\/?[a-z][^>]*>/i);
     expect(mail.text).not.toMatch(/\n{3,}/);
     expect(mail.text).toContain("Du bekommst diese E-Mail, weil");
-    expect(mail.text.trimEnd().endsWith("https://taxi-teilen.de")).toBe(true);
+    expect(mail.text.trimEnd().endsWith("https://www.taxi-teilen.de")).toBe(true);
   });
 });
 

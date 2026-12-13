@@ -114,9 +114,9 @@ function validatePage(entry, file, headHtml, bodyHtml) {
 
 /**
  * A Vercel production build must name its public origin explicitly. Without
- * VITE_SITE_URL, src/config/site.ts falls back to https://taxi-teilen.de, and
- * until that domain points to Vercel (docs/go-live.md Phase 5) every
- * canonical, og:url and the sitemap would point to the old Lovable v1 site.
+ * VITE_SITE_URL, src/config/site.ts falls back to https://www.taxi-teilen.de.
+ * Naming it explicitly keeps canonicals, og:url and the sitemap on the host
+ * Vercel serves as primary (docs/go-live.md Phase 5).
  * The value comes from the environment or from the committed .env.production
  * (read the same way Vite reads it for the build).
  */
@@ -126,12 +126,11 @@ async function checkSiteUrl() {
   const siteUrl = process.env.VITE_SITE_URL || fromFiles;
   if (process.env.VERCEL_ENV === "production" && !siteUrl) {
     throw new Error(
-      "VITE_SITE_URL is not set for this Vercel production build. Set it in .env.production: " +
-        "https://taxiteilen.vercel.app while taxi-teilen.de still points to Lovable, https://taxi-teilen.de after the DNS move " +
-        "(docs/go-live.md Phase 4.4 and 5).",
+      "VITE_SITE_URL is not set for this Vercel production build. Set it in .env.production " +
+        "to https://www.taxi-teilen.de (docs/go-live.md Phase 5).",
     );
   }
-  console.log(`prerender: site origin ${siteUrl || "https://taxi-teilen.de (default)"}`);
+  console.log(`prerender: site origin ${siteUrl || "https://www.taxi-teilen.de (default)"}`);
 }
 
 async function main() {
