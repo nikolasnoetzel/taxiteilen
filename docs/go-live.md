@@ -116,86 +116,52 @@ deshalb diese drei Klicks im Dashboard (Projekt `taxiteilen`):
    - Ab Phase 5 (DNS zeigt auf Vercel): `https://taxi-teilen.de`, committen
      und neu deployen (der Wert wird beim Build eingesetzt, nicht zur Laufzeit).
 
-## Phase 5 — Domain umziehen [N in Lovable + Vercel, Rest C]
+## Phase 5 — Domain umziehen ✅ (14.12.2026)
 
-Die Domain `taxi-teilen.de` wurde **über Lovable gekauft**. Lovable ist
-Registrar und verwaltet die DNS-Einträge (die Nameserver
-`dns1/dns2.registrar-servers.com` gehören zu Lovables Registrar-Partner,
-ein eigenes Namecheap-Konto gibt es nicht). Die Registrierung **bleibt bei
-Lovable** (Verlängerung automatisch über Lovable, getrennt vom Abo). Heute
-zeigt der A-Record auf Lovable-Hosting (`185.158.133.1`).
-`taxiteilen.de` ohne Bindestrich gehört nicht zu uns.
+Stand:
 
-1. [N] Im alten Lovable-Projekt: **More → Domains → ⋯ → Disconnect**
-   (zweimal bestätigen). Laut Lovable-Doku trennt das nur das Projekt; die
-   Registrierung bleibt im Workspace. **Nicht** „Transfer out" und nichts
-   löschen.
-2. [N] Lovable → **Workspace settings → Workspace domains → taxi-teilen.de →
-   Advanced → DNS records**: Einträge mit Schloss verwaltet Lovable und sind
-   gesperrt. Nach dem Disconnect:
-   - A-Record `@` → Wert aus Vercel (meist `76.76.21.21`); ist der alte
-     `@`-Eintrag (`185.158.133.1`) noch da und nicht gesperrt: über ⋯ →
-     **Edit** ändern, sonst **Add record**.
-   - CNAME `www` → Wert aus Vercel (meist `cname.vercel-dns.com`).
-   - Ist `@` nach dem Disconnect weiter gesperrt: Lovable-Support fragen
-     oder im Projekt-Chat „ändere den A-Record @ auf …" (Approval-Karte).
-     Letzter Ausweg: Nameserver auf Vercel umstellen (**Advanced →
-     Nameservers → Edit**), dann aber alle Einträge (auch Resend) bei Vercel
-     neu anlegen; **Reset to Lovable** macht das rückgängig.
-3. [N] **Resend-Einträge** im selben Bildschirm per **Add record**:
+- **Registrierung:** `taxi-teilen.de` wurde über Lovable gekauft und bleibt
+  dort registriert (Verlängerung automatisch über Lovable). Die DNS-Einträge
+  pflegt man in Lovable unter **Workspace settings → Domains → taxi-teilen.de
+  → Advanced → DNS records**; Nameserver bleiben
+  `dns1/dns2.registrar-servers.com`. Das alte Lovable-Projekt ist von der
+  Domain getrennt (Disconnect). Der Lovable-Agent hat **kein** Werkzeug für
+  DNS; Änderungen nur in der Oberfläche (oder per Claude in Chrome).
+  `taxiteilen.de` ohne Bindestrich gehört nicht zu uns.
+- **Hauptadresse:** `https://www.taxi-teilen.de` (so von Vercel angelegt).
+  `taxi-teilen.de` und `taxiteilen.vercel.app` leiten mit 308 auf denselben
+  Pfad unter `www` weiter (Domains-Redirect in Vercel bzw. `vercel.json`).
+- **DNS-Einträge in Lovable:**
 
-   | Typ | Host | Wert |
-   |---|---|---|
-   | TXT | `resend._domainkey` | `p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDavv4Z1Nb7aNuhEr+u4tRxCjE04DXVzri+caKBFHhRFp4e3WXAKsQBQJb0OYX2Wp1rCDPvduSE5Cw3S1Cdsy3GNDjTxU5nIP+ZR/prRDMcfreuHdPOyQOrDriWn506jawI/bbOWg/JMeyVUNfINjhqEEog1csXTqzLwQbAY2n9UwIDAQAB` |
-   | MX | `send` | `feedback-smtp.eu-west-1.amazonses.com` (Priorität 10) |
-   | TXT | `send` | `v=spf1 include:amazonses.com ~all` |
-   | CNAME | `rsend` | `send.forge.rmta.net` |
+  | Typ | Name | Wert |
+  |---|---|---|
+  | A | `@` | `216.150.1.1` |
+  | CNAME | `www` | `0fbb3b98774b9615.vercel-dns-016.com` |
+  | TXT | `resend._domainkey` | DKIM-Schlüssel von Resend |
+  | MX | `send` | `feedback-smtp.eu-west-1.amazonses.com` (Priorität 10) |
+  | TXT | `send` | `v=spf1 include:amazonses.com ~all` |
+  | CNAME | `rsend` | `send.forge.rmta.net` |
 
-4. [C] Danach: Resend-Domain verifizieren, im Vault
-   `EMAIL_FROM` = `TaxiTeilen <noreply@taxi-teilen.de>` und
-   `SITE_URL` = `https://taxi-teilen.de` setzen, `ALLOWED_ORIGINS` um
-   `https://taxi-teilen.de` ergänzen, Supabase-Auth-Redirects
-   ergänzen. Bis dahin gehen Mails vom Übergangsabsender raus.
-5. [C] In `.env.production`: `VITE_SITE_URL=https://taxi-teilen.de`
-   (siehe Phase 4.4), committen, dann **Redeploy**.
-6. [C] Erst wenn Schritt 4 und 5 erledigt sind (sonst landen Mail-Links und
-   Auth-Redirects auf einer Domain, die Supabase noch nicht kennt): in
-   `vercel.json` die Weiterleitung von `taxiteilen.vercel.app` auf die
-   Hauptdomain ergänzen (`www` deckt schon der Domains-Redirect aus
-   Phase 4.3 ab):
+- **Mail:** Resend-Domain `taxi-teilen.de` verifiziert; Vault
+  `EMAIL_FROM` = `TaxiTeilen <noreply@taxi-teilen.de>`.
+- **Vault:** `SITE_URL` = `https://www.taxi-teilen.de`; `ALLOWED_ORIGINS`
+  enthält `www`, Apex und `taxiteilen.vercel.app`.
+- **Code:** `.env.production` `VITE_SITE_URL=https://www.taxi-teilen.de`;
+  Canonicals, Sitemap, `robots.txt` und `llms.txt` zeigen auf `www`.
+- **Stripe-Kundenportal:** Rücksprung-Links auf `www` umgestellt
+  (`SITE_URL=https://www.taxi-teilen.de node scripts/stripe-portal-setup.mjs`).
+- **Offen [N]:** Sitemap `https://www.taxi-teilen.de/sitemap.xml` in der
+  Google Search Console einreichen.
 
-   ```json
-   "redirects": [
-     {
-       "source": "/:path*",
-       "has": [{ "type": "host", "value": "taxiteilen.vercel.app" }],
-       "destination": "https://taxi-teilen.de/:path*",
-       "permanent": true
-     }
-   ]
-   ```
-
-   `permanent: true` ist bei Vercel ein 308. Vorschau-URLs
-   (`taxiteilen-git-…vercel.app`) bleiben unberührt.
-7. [C] Links im Stripe-Kundenportal auf die Domain umstellen (aktualisiert
-   die bestehende Konfiguration, legt keine neue an):
-   `SITE_URL=https://taxi-teilen.de STRIPE_SECRET_KEY=sk_test_… node scripts/stripe-portal-setup.mjs`
-8. [C] Prüfen, dass Canonical und Domain zusammenpassen:
-
-   ```bash
-   for p in / /flughafen/hamburg/kiel /flughafen/muenchen; do
-     curl -sI "https://taxi-teilen.de$p" | head -1
-     curl -s "https://taxi-teilen.de$p" | grep -o '<link rel="canonical" href="[^"]*"'
-   done
-   curl -sI https://taxi-teilen.de/sitemap.xml | head -1   # 200, application/xml
-   curl -sI https://taxi-teilen.de/robots.txt | head -1    # 200, text/plain
-   curl -s https://taxi-teilen.de/robots.txt | grep Sitemap
-   curl -sI https://taxiteilen.vercel.app/faq | grep -i -E '^(HTTP|location)'   # 308 → https://taxi-teilen.de/faq
-   ```
-
-   Jede Canonical-URL muss mit `https://taxi-teilen.de/` beginnen und selbst
-   mit 200 antworten (keine Weiterleitung). Danach Sitemap in der Google
-   Search Console einreichen.
+**Vercel und `main`:** Der Produktions-Branch in Vercel ist noch `main`, an
+dem das alte Lovable-Projekt hängt. Am 14.12. hat ein Lovable-Commit auf
+`main` deshalb für zwei Minuten den alten Stand live geschaltet (per
+Rollback behoben). Seitdem überspringt der **Ignored Build Step**
+(`if [ "$VERCEL_GIT_COMMIT_REF" = "main" ]; then exit 0; else exit 1; fi`)
+jeden Build von `main`. Produktion wird nur bewusst ausgerollt:
+`create_deployment` mit `target: production` vom Arbeits-Branch, danach
+prüfen, dass die Produktions-Domains auf dem neuen Deployment liegen (sonst
+`request_promote`).
 
 ## Phase 6 — Rechtstexte [N, Einbau C]
 
