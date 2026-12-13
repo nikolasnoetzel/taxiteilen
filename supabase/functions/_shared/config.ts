@@ -24,7 +24,7 @@ export const CONFIG_KEYS = [
 export type ConfigKey = typeof CONFIG_KEYS[number];
 
 const DEFAULTS: Partial<Record<ConfigKey, string>> = {
-  SITE_URL: "https://taxi-teilen.de",
+  SITE_URL: "https://www.taxi-teilen.de",
   EMAIL_FROM: "TaxiTeilen <noreply@taxi-teilen.de>",
   FLIGHT_API_PROVIDER: "aerodatabox",
 };

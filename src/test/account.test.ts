@@ -608,7 +608,7 @@ describe("enqueueEmail respects reminder_emails", () => {
       templates.flight_delayed(ctx, "Mara", "EW 9461", 55, "22:10 Uhr"),
     ]) {
       expect(mail.text).toContain("unter Mein Konto abschalten");
-      expect(mail.html).toContain('href="https://taxi-teilen.de/konto"');
+      expect(mail.html).toContain('href="https://www.taxi-teilen.de/konto"');
     }
     expect(templates.join_confirmed(ctx, 2450).text).not.toContain("abschalten");
   });
