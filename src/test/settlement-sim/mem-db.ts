@@ -29,7 +29,8 @@ const UUID = Symbol("uuid");
 
 // Column defaults, generated from the migrations (CREATE TABLE / ADD COLUMN ... DEFAULT).
 const DEFAULTS: Record<string, Record<string, unknown>> = {
-  profiles: { created_at: NOW, updated_at: NOW, stripe_connect_onboarding_complete: false, is_admin: false },
+  // reminder_emails: 20261213100000_account (NOT NULL DEFAULT true)
+  profiles: { created_at: NOW, updated_at: NOW, stripe_connect_onboarding_complete: false, is_admin: false, reminder_emails: true },
   ride_groups: { status: "open", created_at: NOW, updated_at: NOW, seats_total: 4, settlement_model: "fixed", fee_pct: 15, buffer_pct: 0, vehicle_class: "standard" },
   payments: { currency: "eur", status: "requires_payment", created_at: NOW, updated_at: NOW, buffer_cents: 0 },
   email_send_log: { created_at: NOW },

@@ -56,7 +56,11 @@ describe("settlement templates", () => {
   });
 
   it("keep the fixed-price templates as they are (no new keys there)", () => {
-    expect(Object.keys(fixed)).toHaveLength(24);
+    // 24 templates before the receipt model plus the 5 "Mein Konto" templates
+    // the live branch added (merge onto the live branch)
+    const account = ["email_change_code", "email_change_code_old", "email_changed", "password_changed", "account_deleted"];
+    for (const key of account) expect(Object.keys(fixed)).toContain(key);
+    expect(Object.keys(fixed)).toHaveLength(24 + account.length);
     for (const key of Object.keys(s)) expect(Object.keys(fixed)).not.toContain(key);
   });
 
