@@ -86,6 +86,24 @@ describe("settlement templates", () => {
     if (/Schreib uns/.test(mail.text)) expect(mail.text).toContain("info@taxi-teilen.de");
   });
 
+  it("uses the same site default as _shared/config.ts (www since the domain move)", async () => {
+    const { readFileSync, readdirSync, statSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const dir = join(__dirname, "../../supabase/functions");
+    const files = (d: string): string[] => readdirSync(d).flatMap((n) => {
+      const p = join(d, n);
+      return statSync(p).isDirectory() ? files(p) : p.endsWith(".ts") ? [p] : [];
+    });
+    const config = readFileSync(join(dir, "_shared/config.ts"), "utf8");
+    const def = /SITE_URL: "([^"]+)"/.exec(config)?.[1];
+    expect(def).toBe("https://www.taxi-teilen.de");
+    for (const f of files(dir)) {
+      for (const m of readFileSync(f, "utf8").matchAll(/"(https:\/\/[a-z.-]*taxi-teilen\.de)[/"]/g)) {
+        expect(m[1], f).toBe(def);
+      }
+    }
+  });
+
   it("tells the initiator why the receipt reminder comes despite switched-off reminders", () => {
     const m = s.reminder_initiator_receipt(ctx, ID);
     expect(m.text).toContain("Diese E-Mail bekommst du auch, wenn du Erinnerungen in Mein Konto abgeschaltet hast");

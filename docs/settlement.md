@@ -172,8 +172,11 @@ ist `witness_prompt` (Taxameter-Foto, nur ein Hinweis). Ausgerollt wird erst
 der SHA, den der Review dieses Branches freigibt.
 
 *Nachtrag 13.12.2026 (Review des Merges):* Live-Stand `c283271` (Domain über
-Lovable) nachgemergt (`2f5af3b`), danach die Review-Befunde behoben (Commit
-nach `2f5af3b` auf `settlement-merge`): Buchungsbestätigung für
+Lovable) nachgemergt (`2f5af3b`), danach die Review-Befunde behoben
+(`70d5ef7`), danach den Domain-Umzug (`5369ad0`, Ursprung
+`https://www.taxi-teilen.de`) nachgemergt (`d1e24da`); der Rückfall-Link der
+Admin-Hinweise in `_shared/stripe-settlement-notify.ts` folgt dem neuen
+Standard. Behoben: Buchungsbestätigung für
 Beleg-Fahrten, Wiederholung verlorener Abrechnungs-Mails, Konto löschen,
 Export und `anonymize_account` für Beleg-Fahrten (neue Migration
 `20261215130000_account_settlement.sql`), Befangenheit bei

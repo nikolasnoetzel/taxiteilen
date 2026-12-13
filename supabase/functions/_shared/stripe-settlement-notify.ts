@@ -136,7 +136,8 @@ export function adminAlertEmail(): string | null {
 }
 
 function siteBase(): string {
-  return (configValue("SITE_URL") ?? "https://taxi-teilen.de").replace(/\/+$/, "");
+  // Same default as _shared/config.ts (www is the primary host since the domain move)
+  return (configValue("SITE_URL") ?? "https://www.taxi-teilen.de").replace(/\/+$/, "");
 }
 
 /** Kinds of urgent admin alerts raised by the money path. */
