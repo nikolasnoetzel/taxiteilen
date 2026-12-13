@@ -244,7 +244,7 @@ Anwalt und Steuerberater.
    Registrierung. Sich selbst per SQL zum Admin machen (`docs/go-live.md`).
 5. **[N] Vercel:** Production Branch = `claude/taxi-talen-rebuild-rfp67x`,
    Deployment Protection, Domain — `docs/go-live.md`, Phase 4.
-6. **[N] Domain-Umzug** `taxi-teilen.de` (Namecheap → Vercel + Resend), danach
+6. **[N] Domain-Umzug** `taxi-teilen.de` (über Lovable gekauft, DNS in Lovable → Vercel + Resend; siehe go-live Phase 5), danach
    [C] `SITE_URL`/`EMAIL_FROM` — Phase 5.
 7. **Rechtstexte + AV-Verträge** (Supabase, Vercel, Resend, Stripe) — Phase 6.
 8. **Stripe live** (KYB der UG) — Phase 7.

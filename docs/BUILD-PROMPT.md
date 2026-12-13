@@ -43,7 +43,7 @@ Claude übernimmt die komplette Auslieferungskette selbst, ohne Lovable:
 | Frontend | **Vercel** (Team nikolasnoetzel-fireice) | Vercel-Connector |
 | Zahlungen | **Stripe** (Sandbox, später Live) | Stripe API |
 | E-Mails | **Resend** (Transaktion + Auth-SMTP) | Resend-Connector |
-| Domain | taxi-teilen.de (Namecheap) | nach Nameserver-Umzug zu Vercel per Vercel-DNS |
+| Domain | taxi-teilen.de (über Lovable gekauft, DNS bei Lovable) | nach Nameserver-Umzug zu Vercel per Vercel-DNS |
 
 Lovable-spezifische Teile werden ersetzt: Lovable-E-Mail-SDK → Resend,
 Lovable-OAuth-Broker → Supabase-Auth (E-Mail/Passwort; Google optional später).

@@ -116,17 +116,33 @@ deshalb diese drei Klicks im Dashboard (Projekt `taxiteilen`):
    - Ab Phase 5 (DNS zeigt auf Vercel): `https://taxi-teilen.de`, committen
      und neu deployen (der Wert wird beim Build eingesetzt, nicht zur Laufzeit).
 
-## Phase 5 — Domain umziehen [N bei Namecheap, Rest C]
+## Phase 5 — Domain umziehen [N in Lovable + Vercel, Rest C]
 
-Die Domain `taxi-teilen.de` liegt bei Namecheap (Nameserver
-`dns1/dns2.registrar-servers.com`) und zeigt heute per A-Record auf Lovable
-(`185.158.133.1`). `taxiteilen.de` ohne Bindestrich gehört nicht zu uns.
+Die Domain `taxi-teilen.de` wurde **über Lovable gekauft**. Lovable ist
+Registrar und verwaltet die DNS-Einträge (die Nameserver
+`dns1/dns2.registrar-servers.com` gehören zu Lovables Registrar-Partner,
+ein eigenes Namecheap-Konto gibt es nicht). Die Registrierung **bleibt bei
+Lovable** (Verlängerung automatisch über Lovable, getrennt vom Abo). Heute
+zeigt der A-Record auf Lovable-Hosting (`185.158.133.1`).
+`taxiteilen.de` ohne Bindestrich gehört nicht zu uns.
 
-1. Namecheap → Domain List → `taxi-teilen.de` → Advanced DNS:
-   - A-Record `@` → `76.76.21.21` (statt `185.158.133.1`)
-   - CNAME `www` → `cname.vercel-dns.com`
-   (Maßgeblich sind die Werte, die Vercel in Phase 4.3 anzeigt.)
-2. **Resend-Einträge** im selben Bildschirm ergänzen:
+1. [N] Im alten Lovable-Projekt: **More → Domains → ⋯ → Disconnect**
+   (zweimal bestätigen). Laut Lovable-Doku trennt das nur das Projekt; die
+   Registrierung bleibt im Workspace. **Nicht** „Transfer out" und nichts
+   löschen.
+2. [N] Lovable → **Workspace settings → Workspace domains → taxi-teilen.de →
+   Advanced → DNS records**: Einträge mit Schloss verwaltet Lovable und sind
+   gesperrt. Nach dem Disconnect:
+   - A-Record `@` → Wert aus Vercel (meist `76.76.21.21`); ist der alte
+     `@`-Eintrag (`185.158.133.1`) noch da und nicht gesperrt: über ⋯ →
+     **Edit** ändern, sonst **Add record**.
+   - CNAME `www` → Wert aus Vercel (meist `cname.vercel-dns.com`).
+   - Ist `@` nach dem Disconnect weiter gesperrt: Lovable-Support fragen
+     oder im Projekt-Chat „ändere den A-Record @ auf …" (Approval-Karte).
+     Letzter Ausweg: Nameserver auf Vercel umstellen (**Advanced →
+     Nameservers → Edit**), dann aber alle Einträge (auch Resend) bei Vercel
+     neu anlegen; **Reset to Lovable** macht das rückgängig.
+3. [N] **Resend-Einträge** im selben Bildschirm per **Add record**:
 
    | Typ | Host | Wert |
    |---|---|---|
@@ -135,7 +151,6 @@ Die Domain `taxi-teilen.de` liegt bei Namecheap (Nameserver
    | TXT | `send` | `v=spf1 include:amazonses.com ~all` |
    | CNAME | `rsend` | `send.forge.rmta.net` |
 
-3. In Lovable die Domain aus dem alten Projekt entfernen.
 4. [C] Danach: Resend-Domain verifizieren, im Vault
    `EMAIL_FROM` = `TaxiTeilen <noreply@taxi-teilen.de>` und
    `SITE_URL` = `https://taxi-teilen.de` setzen, `ALLOWED_ORIGINS` um
