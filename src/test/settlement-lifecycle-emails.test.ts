@@ -86,6 +86,14 @@ describe("settlement templates", () => {
     if (/Schreib uns/.test(mail.text)) expect(mail.text).toContain("info@taxi-teilen.de");
   });
 
+  it("tells the initiator why the receipt reminder comes despite switched-off reminders", () => {
+    const m = s.reminder_initiator_receipt(ctx, ID);
+    expect(m.text).toContain("Diese E-Mail bekommst du auch, wenn du Erinnerungen in Mein Konto abgeschaltet hast");
+    expect(m.text).toMatch(/Taxibeleg/);
+    // transactional: no opt-out line pointing to /konto
+    expect(m.text).not.toMatch(/wie diese kannst du unter Mein Konto abschalten/);
+  });
+
   it("puts the figures riders need into the receipt notice (E.4)", () => {
     const mail = s.receipt_submitted_rider(ctx, ID, { ...amounts, deadlineLabel: "Mi., 16. Dez. um 08:56 Uhr", witness: true });
     expect(mail.text).toContain("150,00 €");

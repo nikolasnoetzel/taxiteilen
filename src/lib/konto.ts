@@ -201,6 +201,34 @@ export function optionalMailList(opts: { receiptRides?: boolean } = {}): string[
   return [...new Set(labels.map((label) => OPTIONAL_MAIL_DESCRIPTIONS[label]))];
 }
 
+/**
+ * Whether the receipt-ride mails belong on the page: while the receipt model
+ * is on, and also after it is switched off while one of the user's receipt
+ * rides is still running (switching off only affects new rides; cron-settlement
+ * keeps sending witness_prompt to those).
+ */
+export function receiptMailsApply(
+  receiptModelEnabled: boolean,
+  rides: ReadonlyArray<{ group: { settlement_model?: string | null; status: string } | null }> = [],
+): boolean {
+  return receiptModelEnabled || rides.some((r) =>
+    r.group?.settlement_model === "receipt" && !["completed", "cancelled"].includes(r.group.status));
+}
+
+/**
+ * The sentence under the list: what always comes. With receipt rides it names
+ * the receipt mails too, including the initiator's reminder two days before the
+ * ride (reminder_initiator_receipt, transactional: it reads like the
+ * switchable reminder_48h but carries the receipt duty).
+ */
+export function alwaysSentMailText(opts: { receiptRides?: boolean } = {}): string {
+  const base = "E-Mails zu Zahlung, Stornierung, Erstattung, Auszahlung und Änderungen an deiner Fahrt bekommst du immer, " +
+    "weil du sie für deine Buchung brauchst.";
+  if (!opts.receiptRides) return base;
+  return `${base} Bietest du eine Fahrt mit Abrechnung nach Beleg an, bekommst du außerdem immer alle E-Mails zum Taxibeleg, ` +
+    "auch die Erinnerung zwei Tage vor der Abfahrt.";
+}
+
 // ---------------------------------------------------------------------------
 // Sections
 // ---------------------------------------------------------------------------

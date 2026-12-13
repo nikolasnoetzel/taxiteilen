@@ -45,7 +45,7 @@ import {
   stripeErrorCode,
   type PaymentRow,
 } from "../_shared/money.ts";
-import { isReceiptRide, voidSettlementFirst } from "../_shared/settlement-io.ts";
+import { isReceiptRide, requireNoConflictOfInterest, voidSettlementFirst } from "../_shared/settlement-io.ts";
 import { loadGroup, loadProfile, loadProfiles } from "../_shared/rides.ts";
 import { enqueueEmail, templates, type DisputePayoutState, type DisputeResolution } from "../_shared/emails.ts";
 
@@ -179,6 +179,17 @@ serve(handler(async (req) => {
     .maybeSingle();
   if (groupError) throw new Error(`ride group lookup failed: ${groupError.message}`);
   if (!group) throw new ApiError("group_not_found", 404);
+
+  // Conflict of interest (docs/settlement.md, Befangenheit): on a receipt ride
+  // a dispute decision voids the reviewed settlement and moves money, so an
+  // admin who is the initiator or a rider of the ride may not take it, the
+  // same rule as review-receipt and settlement-correction. Checked before any
+  // money step; refused with 403 conflict_of_interest and an access_refused
+  // event. Fixed rides keep today's behaviour (owner decision, see
+  // docs/settlement.md section 5).
+  if (isReceiptRide(group)) {
+    await requireNoConflictOfInterest(admin, user.id, group.id, group.initiator_id, "resolve_dispute");
+  }
 
   const chargebackId = CHARGEBACK_REASON.exec(dispute.reason ?? "")?.[1] ?? null;
   if (chargebackId && (decision === "resolved_refund" || decision === "resolved_dissolve")) {

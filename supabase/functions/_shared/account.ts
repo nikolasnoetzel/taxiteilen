@@ -208,7 +208,16 @@ export type DeletionBlocker =
   | "takeover_pending"
   | "unsettled_payout"
   | "refund_pending"
+  | "settlement_pending"
   | "open_dispute";
+
+/**
+ * settlement_refund_status values after which nothing more goes back to the
+ * rider of a receipt ride (none: nothing to refund; succeeded/manual_paid:
+ * paid back). null (not frozen yet), pending, failed, canceled and
+ * blocked_chargeback still owe the rider their buffer or difference.
+ */
+export const SETTLEMENT_REFUND_FINAL = ["none", "succeeded", "manual_paid"] as const;
 
 export interface DeletionInput {
   /** All memberships of the user (any role, any status) with their ride. */
@@ -226,9 +235,23 @@ export interface DeletionInput {
     membership_status: string | null;
     membership_role: string | null;
     ride_status: string;
+    /** ride_groups.settlement_model ('fixed' or 'receipt'; missing = fixed). */
+    settlement_model?: string | null;
+    /** payments.settlement_refund_status (receipt rides only). */
+    settlement_refund_status?: string | null;
   }>;
   /** Open disputes the user raised or that concern a ride they are still part of (disputeRideIds). */
   openDisputes: number;
+  /**
+   * Receipt rides the user is still part of (disputeRideIds) whose settlement
+   * is neither settled nor void (ride_settlements). Missing = 0.
+   */
+  openSettlements?: number;
+  /**
+   * Open receipt objections (receipt_objections.status = 'open') the user
+   * raised or that concern a ride they are still part of. Missing = 0.
+   */
+  openObjections?: number;
 }
 
 const isLiveRide = (status: string) => (LIVE_RIDE_STATUSES as readonly string[]).includes(status);
@@ -245,13 +268,19 @@ function reportDeadline(ride: { departure_at: string; payout_due_at?: string | n
  * Whether held money of the user's own payment goes back to them (a refund is
  * still due), by the same rule as payoutBlocker in money.ts: a dissolved ride,
  * a takeover initiator's own payment, or a seat that no longer counts
- * (cancelled for free, expired, unpaid). Seats that end in a payout (active,
- * no_show, a late cancellation that was retained) owe the user nothing.
+ * (cancelled for free, expired, unpaid). On a fixed ride, seats that end in a
+ * payout (active, no_show, a late cancellation that was retained) owe the user
+ * nothing. On a receipt ride the same seats still get the buffer (and what the
+ * receipt does not use) back when the settlement executes, so a refund is due
+ * until settlement_refund_status is final (SETTLEMENT_REFUND_FINAL).
  */
 export function refundStillDue(p: DeletionInput["ownPayments"][number]): boolean {
   if (!isHeld(p.status)) return false;
   if (p.ride_status === "cancelled") return true;
   if (p.membership_role === "initiator") return true;
+  if (p.settlement_model === "receipt" && ["active", "no_show", "cancelled_late"].includes(p.membership_status ?? "")) {
+    return !(SETTLEMENT_REFUND_FINAL as readonly string[]).includes(p.settlement_refund_status ?? "");
+  }
   switch (p.membership_status) {
     case "active":
     case "no_show":
@@ -276,6 +305,10 @@ export function refundStillDue(p: DeletionInput["ownPayments"][number]): boolean
  *  - unsettled_payout: an own ride that has departed but is not paid out
  *    yet, or held money that still waits for the payout
  *  - refund_pending: a refund of the user's own payment is still due
+ *    (on a receipt ride also the buffer until the settlement executed)
+ *  - settlement_pending: a receipt ride the user is part of is not settled
+ *    yet, or an objection to its receipt is open (the rider can still object
+ *    and gets the result mail; the initiator still owes or defends the receipt)
  *  - open_dispute: a reported problem that is not decided yet
  */
 export function deletionBlockers(input: DeletionInput, now: Date = new Date()): DeletionBlocker[] {
@@ -304,6 +337,7 @@ export function deletionBlockers(input: DeletionInput, now: Date = new Date()): 
     if (isHeld(p.status)) blockers.add("unsettled_payout");
   }
   if (input.ownPayments.some(refundStillDue)) blockers.add("refund_pending");
+  if ((input.openSettlements ?? 0) > 0 || (input.openObjections ?? 0) > 0) blockers.add("settlement_pending");
   if (input.openDisputes > 0) blockers.add("open_dispute");
 
   const order: DeletionBlocker[] = [
@@ -312,6 +346,7 @@ export function deletionBlockers(input: DeletionInput, now: Date = new Date()): 
     "takeover_pending",
     "unsettled_payout",
     "refund_pending",
+    "settlement_pending",
     "open_dispute",
   ];
   return order.filter((b) => blockers.has(b));
@@ -354,6 +389,8 @@ export const DELETION_BLOCKER_MESSAGES: Record<DeletionBlocker, string> = {
     "Für eine deiner angebotenen Fahrten steht die Auszahlung noch aus. Sobald sie überwiesen ist, kannst du dein Konto löschen.",
   refund_pending:
     "Eine Erstattung an dich ist noch nicht abgeschlossen. Danach kannst du dein Konto löschen.",
+  settlement_pending:
+    "Eine deiner Fahrten wird noch nach dem Taxibeleg abgerechnet. Sobald die Abrechnung abgeschlossen ist, kannst du dein Konto löschen.",
   open_dispute:
     "Zu einer deiner Fahrten ist noch ein gemeldetes Problem offen. Wir melden uns, sobald es geklärt ist.",
 };

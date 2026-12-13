@@ -4,10 +4,15 @@
 > Nicht in `src/pages/AGB.tsx` übernehmen, bevor der Anwalt den Text freigegeben
 > hat. Die neuen AGB dürfen erst wirken, wenn alle Nutzer **mindestens 30 Tage
 > vorher** per E-Mail informiert wurden und der einzelne Nutzer **aktiv
-> zugestimmt** hat (Abschnitt 2). Stand: 12.12.2026. Grundlage: Spezifikation
+> zugestimmt** hat (Abschnitt 2). Stand: 13.12.2026. Grundlage: Spezifikation
 > „Richtpreis, Puffer und Abrechnung nach Taxibeleg" (Abschnitte H.2, H.3) und
 > die Entscheidungen des Inhabers vom 12.12.2026. Regeln im Detail:
 > `docs/policies.md`, Abschnitt „Beleg-Abrechnung".
+>
+> AGB-Grundlage: „Stand: 12. Dezember 2026" (`src/pages/AGB.tsx`, Fassung nach
+> dem Live-Audit). Alle Zitate unter „Bisher", „Bleibt" und „Wandert" stehen
+> wörtlich in dieser Fassung (geprüft von `src/test/legal-drafts.test.ts`).
+> Ändert sich `AGB.tsx`, muss dieser Entwurf zuerst nachgezogen werden.
 
 Platzhalter in eckigen Klammern: `[STICHTAG]` = Tag des Einschaltens,
 `[SUPPORT-ADRESSE]` = Support-Adresse aus `SUPPORT_EMAIL`,
@@ -16,8 +21,9 @@ Platzhalter in eckigen Klammern: `[STICHTAG]` = Tag des Einschaltens,
 ## 1. Worum es geht (für den Anwalt)
 
 Heute zahlt jeder Mitfahrende einen festen Anteil an einem von uns gesetzten
-Festpreis plus 15 % Servicegebühr. Weicht der Taxameter ab, trägt das der
-Initiator. Neu (nur für Fahrten, die ab dem Stichtag angelegt werden):
+Festpreis plus 15 % Servicegebühr. Verlangt der Fahrer mehr, trägt der
+Initiator die Differenz; die Anteile der Mitfahrenden ändern sich nicht.
+Neu (nur für Fahrten, die ab dem Stichtag angelegt werden):
 
 - Jede Strecke hat je Richtung einen **Richtpreis** (realistischer Taxipreis).
 - Bei der Buchung wird **einmal** abgebucht: Anteil am Richtpreis + 15 %
@@ -76,27 +82,39 @@ Neu:
 
 ### § 4 Der Initiator
 
-Neu (ersetzt die Liste und den Absatz zur Auszahlung; der Satz zur Absage
-weniger als 24 Stunden vor Abfahrt bleibt):
+Bleibt unverändert (Liste, zweiter Punkt): „für die vereinbarte Abfahrt ein
+Taxi zu bestellen oder am Taxistand zu nehmen". Eine Pflicht, das Taxi zu
+einer bestimmten Zeit vorher telefonisch zu bestellen, gibt es seit den AGB
+vom 12. Dezember 2026 nicht mehr; dieser Entwurf führt sie nicht wieder ein.
+
+Bisher (Absatz zur Auszahlung): „Als Gegenleistung erhält der Initiator die
+Fahrtanteile aller zahlenden Mitfahrenden automatisch ausgezahlt, frühestens
+48 Stunden nach Abfahrt. Meldet ein Nutzer bis dahin, dass die Fahrt nicht
+stattgefunden hat, wird die Auszahlung bis zur Klärung ausgesetzt (§ 6)."
+
+Neu (ergänzt die Liste um die Belegpflicht und den Absatz zur Auszahlung um
+die Prüfung des Belegs; der Satz zur Meldung vor der Auszahlung und der Satz
+zur Absage weniger als 24 Stunden vor Abfahrt bleiben):
 
 > Der Initiator legt eine Fahrt an und ist verpflichtet:
 >
 > - vor Veröffentlichung der Fahrt ein Auszahlungskonto über Stripe
 >   einzurichten,
-> - das Taxi rechtzeitig (spätestens 60 Minuten vor der geplanten Abfahrt)
->   telefonisch zu bestellen,
+> - für die vereinbarte Abfahrt ein Taxi zu bestellen oder am Taxistand zu
+>   nehmen,
 > - den Taxifahrer direkt zu bezahlen,
-> - die Gruppe über Treffpunkt und Details zu informieren,
+> - die Gruppe über Treffpunkt und Details zu informieren und
 > - bei Fahrten mit Abrechnung nach Beleg: vom Fahrer eine Quittung vom
 >   Taxameter zu verlangen, sie innerhalb von 72 Stunden nach Abfahrt
 >   vollständig und wahrheitsgemäß in der App hochzuladen, dabei Trinkgeld und
 >   Strecken, die nur für ihn selbst gefahren wurden, anzugeben, und den Beleg
 >   aufzubewahren, bis die Abrechnung abgeschlossen ist.
 >
-> Als Gegenleistung erhält der Initiator die Anteile der zahlenden
-> Mitfahrenden automatisch ausgezahlt, bei Fahrten mit Abrechnung nach Beleg
-> die Endanteile nach § 5. Die Auszahlung erfolgt nach Prüfung des Belegs,
-> frühestens 48 Stunden nach Abfahrt.
+> Als Gegenleistung erhält der Initiator die Fahrtanteile aller zahlenden
+> Mitfahrenden automatisch ausgezahlt, frühestens 48 Stunden nach Abfahrt, bei
+> Fahrten mit Abrechnung nach Beleg die Endanteile nach § 5 und erst nach
+> Prüfung des Belegs. Meldet ein Nutzer bis dahin, dass die Fahrt nicht
+> stattgefunden hat, wird die Auszahlung bis zur Klärung ausgesetzt (§ 6).
 >
 > Lädt der Initiator innerhalb von 72 Stunden nach Abfahrt keinen Beleg hoch,
 > bleibt das Geld der Mitfahrenden zunächst bei TaxiTeilen. Ein später
@@ -188,8 +206,13 @@ weniger als 24 Stunden vor Abfahrt bleibt):
 > Zahlungsdiensteaufsichtsgesetzes (ZAG), da die Zahlungsabwicklung
 > ausschließlich durch Stripe als lizenziertem Zahlungsdienstleister erfolgt.
 
-Gestrichen (wandert nach § 5a): „Weicht der Taxameterpreis vom Festpreis ab,
-geht dies zu Lasten bzw. zu Gunsten des Initiators."
+Wandert nach § 5a (gilt dort unverändert für Fahrten mit festem Sitzpreis):
+der heutige § 5 mit Beispiel, insbesondere „Einen Platz, der frei bleibt,
+trägt der Initiator. Die Anteile der Mitfahrenden richten sich immer nach dem
+Festpreis und ändern sich nicht, wenn der Fahrer einen anderen Betrag
+verlangt. Wo mit dem Taxiunternehmen ein Festpreis vereinbart werden kann,
+vereinbart der Initiator ihn bei der Bestellung. Verlangt der Fahrer mehr als
+den Festpreis, trägt der Initiator die Differenz."
 
 ### § 5a Fahrten mit festem Sitzpreis (neu, enthält den heutigen § 5)
 
@@ -201,8 +224,12 @@ geht dies zu Lasten bzw. zu Gunsten des Initiators."
 > zahlen ihren Anteil zuzüglich einer Servicegebühr von 15 % auf den Anteil. Der
 > Initiator erhält den vollen Anteil; die Servicegebühr verbleibt bei
 > TaxiTeilen. Der Anteil pro Platz richtet sich nach den angebotenen Plätzen,
-> nicht nach der tatsächlichen Belegung. Weicht der Taxameterpreis vom festen
-> Preis ab, geht dies zu Lasten bzw. zu Gunsten des Initiators. § 5 Abs. 9 gilt
+> nicht nach der tatsächlichen Belegung. Einen Platz, der frei bleibt, trägt
+> der Initiator. Die Anteile der Mitfahrenden richten sich immer nach dem
+> festen Preis und ändern sich nicht, wenn der Fahrer einen anderen Betrag
+> verlangt. Wo mit dem Taxiunternehmen ein Festpreis vereinbart werden kann,
+> vereinbart der Initiator ihn bei der Bestellung. Verlangt der Fahrer mehr
+> als den festen Preis, trägt der Initiator die Differenz. § 5 Abs. 9 gilt
 > entsprechend. [Beispiel aus dem heutigen § 5 übernehmen.]
 
 Nur aufnehmen, wenn der Inhaber die Neubuchungs-Regel für Festpreis-Fahrten

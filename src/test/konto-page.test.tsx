@@ -26,6 +26,7 @@ const db = vi.hoisted(() => ({
   updateError: null as null | { code: string; message: string },
   payments: [] as unknown[],
   paymentRanges: [] as Array<[number, number]>,
+  myRides: [] as unknown[],
 }));
 
 const REFUNDED: MyPaymentRow = {
@@ -97,8 +98,9 @@ vi.mock("@/contexts/AuthContext", () => ({
   }),
 }));
 vi.mock("@/hooks/use-rides", () => ({
-  // Bezahlen reads payments itself (usePaymentHistory); nothing on the page needs the rides list
-  useMyRides: () => ({ isLoading: false, isError: false, data: [] }),
+  // Bezahlen reads payments itself (usePaymentHistory); Benachrichtigungen
+  // only looks for a running receipt ride
+  useMyRides: () => ({ isLoading: false, isError: false, data: db.myRides }),
 }));
 vi.mock("@/hooks/use-routes", () => ({
   useRoutes: () => ({
@@ -151,6 +153,7 @@ beforeEach(() => {
   db.updateError = null;
   db.payments = [REFUNDED];
   db.paymentRanges = [];
+  db.myRides = [];
   vi.clearAllMocks();
 });
 afterEach(() => vi.useRealTimers());
@@ -264,6 +267,16 @@ describe("/konto", () => {
     await settle();
     expect(db.updates).toEqual([{ reminder_emails: false }]);
     expect(screen.getByText(/bekommst du immer/)).toBeInTheDocument();
+    // no receipt ride, model off: today's sentence only
+    expect(screen.queryByText(/Taxibeleg/)).toBeNull();
+  });
+
+  it("names the receipt mails as always sent while one of the user's receipt rides runs", async () => {
+    db.myRides = [{ group: { settlement_model: "receipt", status: "locked" } }];
+    renderKonto();
+    await ready();
+    expect(screen.getByText(/bekommst du außerdem immer alle E-Mails zum Taxibeleg/)).toBeInTheDocument();
+    expect(screen.getByText(/Taxameter/)).toBeInTheDocument();
   });
 
   async function startChange() {

@@ -171,14 +171,31 @@ Muster in `TRANSACTIONAL_MAIL_LABEL_PATTERNS`; einziges neues optionales Label
 ist `witness_prompt` (Taxameter-Foto, nur ein Hinweis). Ausgerollt wird erst
 der SHA, den der Review dieses Branches freigibt.
 
+*Nachtrag 13.12.2026 (Review des Merges):* Live-Stand `c283271` (Domain über
+Lovable) nachgemergt (`2f5af3b`), danach die Review-Befunde behoben (Commit
+nach `2f5af3b` auf `settlement-merge`): Buchungsbestätigung für
+Beleg-Fahrten, Wiederholung verlorener Abrechnungs-Mails, Konto löschen,
+Export und `anonymize_account` für Beleg-Fahrten (neue Migration
+`20261215130000_account_settlement.sql`), Befangenheit bei
+`resolve-dispute`, kein Freitext in `settlement_events`, AGB- und
+Datenschutz-Entwurf auf die Live-Fassung vom 12. Dezember 2026 umgestellt
+(`src/test/legal-drafts.test.ts` prüft die Zitate).
+
+**Regel direkt vor dem Ausrollen:** den aktuellen Live-Head noch einmal in
+`settlement-merge` mergen, damit nichts vom Live-Branch verloren geht:
+`git fetch origin && git merge origin/claude/taxi-talen-rebuild-rfp67x`,
+danach muss `git merge-base --is-ancestor origin/claude/taxi-talen-rebuild-rfp67x HEAD`
+mit Exit-Code 0 enden, und alle Prüfungen oben laufen noch einmal. Gepusht
+wird als Fast-Forward auf den Live-Branch, nie mit `--force`.
+
 | # | Schritt | Stand 12.12.2026 |
 |---|---|---|
 | 1 | **Anwalt und Steuerberater.** Anwalt gibt frei: Preisanzeige („Heute zahlst du 50,60 €" als größte Zahl, „Voraussichtlich 46,00 €" direkt darunter, Beispieltabelle), Fahrtkarte, Checkout-Texte, AGB § 2, 4, 5, 5a, 6, 6a, 7, 8, 9 und Übergangsregel, Datenschutz. Steuerberater entscheidet: Umsatzsteuer auf die Servicegebühr und Aufbewahrung der Belegfotos. Inhaber bestätigt die Abweichungen (Abschnitt 10) | **offen.** Entwürfe: `docs/drafts/agb-beleg-abrechnung.md`, `docs/drafts/datenschutz-belege.md`. P9 bis P14 stehen in `docs/policies.md` (markiert als „gilt erst ab Einschalten") |
 | 2 | **Richtpreise je Richtung**, Großraum-Zuschlag, `fare_low`/`fare_high` für alle Strecken; Ziel: höchstens 10 % der Belege über der Obergrenze | **erledigt** im Code (Migration `20261215100000`, Anhang A). Offen: Kiel und Oldenburg mit niedriger Sicherheit, Termine für Tarifänderungen (Anhang A) |
 | 3 | **Stripe** (Sandbox und live): Plattform-Auszahlungen **manuell**, Kundenmails für Erstattungen aus, AGB-Link für Checkout gesetzt, `node scripts/stripe-bootstrap.mjs` ergänzt die Events `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.closed`, `charge.dispute.funds_reinstated` am bestehenden Endpoint, danach `--verify` grün | **offen.** Script fertig und getestet, nie gegen Stripe gelaufen. Schritte in `docs/stripe-setup.md`, „Beleg-Abrechnung" |
-| 4 | **Migrationen** anwenden, in Dateinamen-Reihenfolge: `20261215100000_receipt_settlement.sql`, `20261215110000_settlement_lifecycle.sql`, dann die der Frontend-Stufe. Alle wiederholbar; Start mit `receipt_model_enabled = false`, `review_mode = 'manual'`, `legal_gate_version = 0` | **offen** (nur in PGlite geprüft). Bricht die erste mit einer Liste von Zahlungen ab, deren Betrag nicht Anteil + Gebühr + Puffer ist: Liste klären, nicht die Prüfung entfernen. Hinweise `NOTICE` zu Strecken ohne Richtpreis lesen |
+| 4 | **Migrationen** anwenden, in Dateinamen-Reihenfolge, jede einzeln (MCP `apply_migration`, nie `supabase db push`): `20261215100000_receipt_settlement.sql`, `20261215110000_settlement_lifecycle.sql`, `20261215120000_settlement_frontend.sql`, `20261215130000_account_settlement.sql`. Alle wiederholbar; Start mit `receipt_model_enabled = false`, `review_mode = 'manual'`, `legal_gate_version = 0` | **offen** (nur in PGlite geprüft). Bricht die erste mit einer Liste von Zahlungen ab, deren Betrag nicht Anteil + Gebühr + Puffer ist: Liste klären, nicht die Prüfung entfernen. Hinweise `NOTICE` zu Strecken ohne Richtpreis lesen |
 | 5 | **`stripe-webhook`** deployen. Muss live sein, bevor es die erste Abrechnungs-Erstattung geben kann (er erkennt unsere Erstattungen und öffnet sonst Fälle) | **offen** |
-| 6 | **Geänderte Functions** (`cron-payout`, `join-ride`, `create-ride`, `resolve-dispute`, `open-dispute`, `mark-no-show`, `takeover-initiator`, `cancel-membership`, `cancel-ride`, `cron-lock-rides`, `cron-reminders`, `process-email-queue`, `admin-list-disputes`, `stripe-connect-status`, `stripe-connect-onboarding`), dann die 16 neuen. Alle am selben SHA, und zwar dem **zusammengeführten** aus dem Tor oben, nie direkt von `settlement-build` (Einzeiler-Import, `docs/ROADMAP.md`, Betriebs-Wissen). Vault: `ADMIN_ALERT_EMAIL` und `SUPPORT_EMAIL` | **offen.** Ohne `ADMIN_ALERT_EMAIL` gehen Admin-Hinweise nur ins Log. Bis die Functions deployt sind, ruft der neue Cron `taxiteilen-settlement` ins Leere (404 in `net._http_response`, harmlos) |
+| 6 | **Alle 41 Functions** (die 25 bestehenden und die 16 neuen), nicht nur die geänderten: die geteilten Module (`_shared/emails.ts`, `email-layout.ts`, `account.ts`, `config.ts`, `customers.ts`, `stripe-checkout.ts` u. a.) haben sich geändert und stecken in mehr Functions, als eine Liste geänderter Functions zeigt. `verify_jwt = false` nur für die Cron- und Webhook-Functions (`supabase/config.toml`; neu: `cron-settlement`, `cron-receipt-retention`, `extract-receipt`), sonst ruft jeder Cron-Lauf 401. Alle am selben SHA, und zwar dem **zusammengeführten** aus dem Tor oben, nie direkt von `settlement-build` (Einzeiler-Import, `docs/ROADMAP.md`, Betriebs-Wissen). Vault: `ADMIN_ALERT_EMAIL` und `SUPPORT_EMAIL` | **offen.** Ohne `ADMIN_ALERT_EMAIL` gehen Admin-Hinweise nur ins Log. Bis die Functions deployt sind, ruft der neue Cron `taxiteilen-settlement` ins Leere (404 in `net._http_response`, harmlos) |
 | 7 | **Frontend**: beide Modelle, Preisanzeige, Upload-, Mitfahrer- und Admin-Ansicht (Reiter „Belege" in `/admin`), AGB-Abfrage über `accept-terms`, „Zu erledigen" | eigene Stufe, beim Schreiben dieses Handbuchs in Arbeit. Mit Schalter aus sieht die App aus wie heute |
 | 8 | **AGB-Mitteilung** an alle Nutzer, mindestens **30 Tage vor Schritt 10** | **offen.** Text: `docs/drafts/agb-beleg-abrechnung.md`, Abschnitt 6. Es gibt dafür noch keine Mail-Vorlage und keinen Versandweg an alle Nutzer (Abschnitt 5) |
 | 9 | **Probelauf in der Sandbox** (Protokoll unten) | **offen** |
@@ -250,20 +267,44 @@ solange der Schalter aus ist.
    automatisch.
 9. **„Mein Konto" und Abrechnungsdaten** (beim Merge mit dem Live-Branch
    aufgefallen, betrifft nur Beleg-Fahrten):
-   - `account-delete` prüft offene Abrechnungen (`ride_settlements`) nicht als
-     eigenen Hinderungsgrund. Wer als Mitfahrer auf seine Puffer-Erstattung
-     wartet oder als Initiator einen Beleg schuldet, kann sein Konto löschen.
-     Vor dem Einschalten: Abrechnung offen = Löschung blockiert.
-   - `account-export` enthält keine Belege, Bestätigungen, Meldungen und
-     `terms_acceptances`.
-   - `anonymize_account` leert keine Freitexte der Abrechnung (Meldungen und
-     Stellungnahmen in `receipt_objections`) und keine Zeile in
-     `profile_settlement_private` oder `payment_signals`. Aufbewahrungsfristen
-     dafür mit dem Steuerberater klären (Schritt 1).
+   - *Erledigt (Review des Merges):* `account-delete` blockiert mit
+     `settlement_pending`, solange eine Beleg-Fahrt des Nutzers nicht
+     abgerechnet (`settled`/`void`) ist oder eine Meldung offen ist, und mit
+     `refund_pending`, solange einem Mitfahrer einer Beleg-Fahrt der Puffer
+     noch zusteht (`settlement_refund_status` nicht `none`, `succeeded` oder
+     `manual_paid`).
+   - *Erledigt:* `account-export` enthält die Abrechnungsspalten der Zahlungen
+     (Puffer, Endanteil, Erstattung), `terms_acceptances`, Bestätigungen,
+     eigene Meldungen, eigene Stellungnahmen, hochgeladene Belege (ohne
+     Dateipfade und Bild-Hashes) und die Abrechnungen eigener Fahrten.
+   - *Erledigt:* `anonymize_account` (neu in
+     `20261215130000_account_settlement.sql`) leert die Freitexte in
+     `receipt_objections` (eigene Meldungen, eigene Stellungnahmen) und
+     maskiert Mails, die beim Löschen noch in der Queue warten
+     (`log_recipient` = Platzhalter; in der Dead-Letter-Queue Empfänger und
+     Inhalt ersetzt).
+   - *Offen:* `profile_settlement_private`, `payment_signals` (Fingerabdrücke),
+     `rider_attestations` (nur Codes und Beträge) und die `actor_id` in
+     `settlement_events` bleiben nach dem Löschen. Aufbewahrungsfristen dafür
+     mit dem Steuerberater klären (Schritt 1).
    - `anonymize_account` setzt `blocked_at`; der Trigger
      `profiles_blocked_settlements` eskaliert dann offene Abrechnungen des
      Initiators (`initiator_blocked`). Das ist gewollt, aber Admins sehen den
      Grund „gesperrt", nicht „gelöscht".
+10. **Befangenheit bei P8-Fällen:** `resolve-dispute` lehnt auf Beleg-Fahrten
+    einen Admin ab, der Initiator oder Mitfahrer der Fahrt ist (403
+    `conflict_of_interest`, Eintrag `access_refused`), wie `review-receipt`
+    und `settlement-correction`. Für Festpreis-Fahrten gilt das bewusst noch
+    nicht (heutiges Live-Verhalten; mit nur einem Admin wäre ein Fall auf
+    dessen eigener Fahrt sonst nicht mehr lösbar). Ob die Regel auch dort
+    gelten soll, entscheidet der Inhaber.
+11. **Abrechnungs-Mails bei Queue-Störung:** Kann `settlement_result_rider`
+    oder `payout_sent_receipt` nicht in die Queue (`enqueue_email` schlägt
+    fehl), bleibt die Abrechnung bis zu 6 Stunden (`MAIL_RETRY_HOURS`) in
+    `executing`, und jeder `cron-payout`-Lauf versucht die Mail erneut. Danach
+    wird sie ohne die Mail abgeschlossen (Fehler im Log). Erinnerungen von
+    `cron-settlement` und `payout_blocked` geben ihre Marke bei einem Fehler
+    frei und kommen im nächsten Lauf.
 
 ## 6. Einschalten und Ausschalten
 

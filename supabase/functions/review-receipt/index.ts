@@ -684,8 +684,10 @@ async function informedOtherwise(
     p_ride: settlement.ride_group_id, p_kind: kind, p_shown_amount_cents: shown,
   });
   if (error) throw new Error(`mark_settlement_notice_sent failed: ${error.message}`);
+  // settlement_events is append-only and never purged (retention clears
+  // notes elsewhere): codes and amounts only, never the admin's free text.
   await logSettlementEvent(admin, settlement.ride_group_id, "notice_sent", { kind: "admin", id: adminId },
-    { informed_otherwise: true, kind, shown_amount_cents: shown, note: text(body.note, 300) });
+    { informed_otherwise: true, kind, shown_amount_cents: shown, has_note: text(body.note, 300) !== null });
   const fresh = await loadSettlement(admin, settlement.ride_group_id);
   return {
     settlement_status: fresh?.status ?? settlement.status,

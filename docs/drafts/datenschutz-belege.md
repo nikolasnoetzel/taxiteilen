@@ -6,8 +6,12 @@
 > hat. Die Datenschutzerklärung (Abschnitt 7) verspricht bei wesentlichen
 > Änderungen **30 Tage Vorlauf per E-Mail**; die Mitteilung kann mit der
 > AGB-Mitteilung zusammen verschickt werden (`docs/drafts/agb-beleg-abrechnung.md`,
-> Abschnitt 6). Stand: 12.12.2026. Grundlage: Spezifikation H.4 und H.5, Code
+> Abschnitt 6). Stand: 13.12.2026. Grundlage: Spezifikation H.4 und H.5, Code
 > der Beleg-Abrechnung (gebaut, ausgeschaltet).
+>
+> Datenschutz-Grundlage: „Stand: 12. Dezember 2026" (`src/pages/Datenschutz.tsx`,
+> Fassung nach dem Live-Audit, mit „Mein Konto"). Zitate unter „Bisher" stehen
+> wörtlich in dieser Fassung (geprüft von `src/test/legal-drafts.test.ts`).
 
 Platzhalter: `[FRIST NACH STEUERBERATER]` (Aufbewahrung der Belegfotos),
 `[STEUERLICHE FRIST]` (Beträge und Buchungsdaten), `[SUPPORT-ADRESSE]`.
@@ -157,12 +161,42 @@ Belegfotos veröffentlicht.
 >   brauchen können [bzw. weil eine gesetzliche Aufbewahrungspflicht besteht,
 >   je nach Entscheidung des Steuerberaters].
 
+Ergänzung zum Punkt „Nach einer Kontolöschung" in „4. Speicherdauer":
+
+> Texte deiner Meldungen zu Belegen und deine Stellungnahmen als Initiator
+> entfernen wir bei der Kontolöschung. Deine Antworten auf die Frage, ob die
+> Fahrt stattfand, Beträge, Prüfergebnisse und die Zahlungsmerkmale zum
+> Missbrauchsschutz bleiben ohne Namen und Kontaktdaten bis zum Ende ihrer
+> Frist erhalten. [Frist der Zahlungsmerkmale nach Entscheidung des
+> Steuerberaters und des Inhabers.]
+
 ### Ergänzung zu „5. Deine Rechte"
 
 > Der Verarbeitung auf Grundlage von Art. 6 Abs. 1 lit. f DSGVO
 > (Missbrauchsschutz, Verbesserung der Belegprüfung) kannst du widersprechen.
 > Zu automatisierten Entscheidungen siehe Abschnitt „Automatisierte
 > Entscheidungen".
+
+Bisher (Abschnitt 5, Löschen unter Mein Konto): „Solange du eine anstehende
+Fahrt hast, eine deiner Fahrten weniger als 48 Stunden zurückliegt, eine von
+dir abgesagte Fahrt noch übernommen werden kann, eine Auszahlung oder
+Erstattung aussteht oder ein gemeldetes Problem offen ist, ist das Löschen
+erst danach möglich."
+
+Neu (gleicher Satz, ergänzt um die Abrechnung nach Beleg; so prüft es
+`account-delete` seit dem Merge, Hinderungsgrund `settlement_pending`):
+
+> Solange du eine anstehende Fahrt hast, eine deiner Fahrten weniger als 48
+> Stunden zurückliegt, eine von dir abgesagte Fahrt noch übernommen werden
+> kann, eine Auszahlung oder Erstattung aussteht, eine deiner Fahrten noch nach
+> dem Taxibeleg abgerechnet wird oder ein gemeldetes Problem offen ist, ist das
+> Löschen erst danach möglich.
+
+Der Datenexport unter Mein Konto enthält bei Fahrten mit Abrechnung nach Beleg
+auch die angenommenen AGB-Fassungen, die eigenen Antworten und Meldungen, als
+Initiator die eigenen Belege (Beträge und Daten, keine Bilder) und
+Stellungnahmen sowie auf den Zahlungen Puffer, Endanteil und Erstattung. Dafür
+braucht die Erklärung keinen neuen Satz.
 
 ## 3. Interne Vermerke (nicht für die Website)
 
@@ -185,10 +219,14 @@ Belegfotos veröffentlicht.
 - **Bild-Fingerabdruck:** `receipts.phash` wird nach `phash_lookback_days`
   (365 Tage) im Aufräum-Lauf geleert; die Duplikatsuche schaut ohnehin nur so
   weit zurück. `receipts.declared_taxi_number` wird mit dem Foto gelöscht.
-- **Bestehende Erklärung:** Abschnitt 5 spricht heute in der Sie-Form
-  („Ihre Rechte"), der Rest in der du-Form. Bei der Gelegenheit einheitlich auf
-  du umstellen?
-- **Lesbarkeit von Prüfwerten:** Kartenfingerabdruck und Fingerabdruck des
-  Auszahlungskontos sind heute über bestehende Leserechte für den Initiator
-  bzw. Mitfahrende lesbar. Das wird vor dem Einschalten geschlossen (offener
-  Punkt in `docs/settlement.md`).
+- **Bestehende Erklärung:** seit dem 12. Dezember 2026 durchgehend in der
+  du-Form („5. Deine Rechte"); die Ergänzungen oben schließen daran an.
+- **Lesbarkeit von Prüfwerten:** erledigt. Kartenfingerabdruck
+  (`payment_signals`) und Fingerabdruck des Auszahlungskontos
+  (`profile_settlement_private`) liest nur der Server (`service_role`), nicht
+  Initiator, Mitfahrende oder Admins im Frontend.
+- **Kontolöschung:** `anonymize_account` leert seit der Migration
+  `20261215130000_account_settlement.sql` die Texte in `receipt_objections`
+  (Meldung und Stellungnahme) und maskiert noch wartende Mails an die
+  gelöschte Adresse. Zahlungsmerkmale (`payment_signals`,
+  `profile_settlement_private`) bleiben bis zur Entscheidung über ihre Frist.

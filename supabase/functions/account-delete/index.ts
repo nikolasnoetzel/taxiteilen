@@ -6,8 +6,10 @@
 //   Refused with 409 deletion_blocked (German reason in `message`) while the
 //   caller has an upcoming ride, a seat in a ride that departed less than
 //   48 h ago, an own ride waiting for a takeover or its payout, a refund still
-//   due to them or an open problem report they are part of (deletionBlockers
-//   and disputeRideIds in _shared/account.ts). Otherwise, in this order:
+//   due to them (on a receipt ride also the buffer), a receipt ride they are
+//   part of that is not settled yet or has an open objection, or an open
+//   problem report they are part of (deletionBlockers and disputeRideIds in
+//   _shared/account.ts). Otherwise, in this order:
 //    1. profiles.blocked_at is set as a lock (no new bookings meanwhile), the
 //       preconditions are checked again;
 //    2. Stripe: on every customer of the caller (the stored one and any other
@@ -159,21 +161,21 @@ async function deletionInput(admin: SupabaseClient, userId: string): Promise<Del
 
   const { data: memberships, error: mError } = await admin
     .from("memberships")
-    .select("id, status, role, ride_group_id, ride_groups(status, departure_at, payout_due_at)")
+    .select("id, status, role, ride_group_id, ride_groups(status, departure_at, payout_due_at, settlement_model)")
     .eq("user_id", userId);
   if (mError) fail("memberships", mError.message);
   const { data: initiated, error: iError } = await admin
     .from("ride_groups")
-    .select("id, status, departure_at")
+    .select("id, status, departure_at, settlement_model")
     .eq("initiator_id", userId);
   if (iError) fail("ride_groups", iError.message);
   const { data: paid, error: pError } = await admin
     .from("payments")
-    .select("status, membership_id, ride_group_id")
+    .select("status, membership_id, ride_group_id, settlement_refund_status")
     .eq("user_id", userId);
   if (pError) fail("own payments", pError.message);
 
-  const ownRides = (initiated ?? []) as Array<{ id: string; status: string; departure_at: string }>;
+  const ownRides = (initiated ?? []) as Array<{ id: string; status: string; departure_at: string; settlement_model?: string | null }>;
   const ownIds = ownRides.map((r) => r.id);
   const rideStatus = new Map(ownRides.map((r) => [r.id, r.status]));
 
@@ -196,10 +198,16 @@ async function deletionInput(admin: SupabaseClient, userId: string): Promise<Del
     status: string;
     role: string;
     ride_group_id: string;
-    ride_groups: { status: string; departure_at: string; payout_due_at: string | null } | null;
+    ride_groups: { status: string; departure_at: string; payout_due_at: string | null; settlement_model?: string | null } | null;
   }>;
   const seatById = new Map(seats.map((m) => [m.id, m]));
-  const payerRows = (paid ?? []) as Array<{ status: string; membership_id: string | null; ride_group_id: string }>;
+  const ownModel = new Map(ownRides.map((r) => [r.id, r.settlement_model ?? null]));
+  const payerRows = (paid ?? []) as Array<{
+    status: string;
+    membership_id: string | null;
+    ride_group_id: string;
+    settlement_refund_status?: string | null;
+  }>;
   const ownPayments: DeletionInput["ownPayments"] = payerRows.map((p) => {
     const seat = p.membership_id ? seatById.get(p.membership_id) : undefined;
     return {
@@ -207,6 +215,8 @@ async function deletionInput(admin: SupabaseClient, userId: string): Promise<Del
       membership_status: seat?.status ?? null,
       membership_role: seat?.role ?? null,
       ride_status: seat?.ride_groups?.status ?? rideStatus.get(p.ride_group_id) ?? "unknown",
+      settlement_model: seat?.ride_groups?.settlement_model ?? ownModel.get(p.ride_group_id) ?? null,
+      settlement_refund_status: p.settlement_refund_status ?? null,
     };
   });
 
@@ -235,12 +245,47 @@ async function deletionInput(admin: SupabaseClient, userId: string): Promise<Del
     for (const d of (aboutRides ?? []) as Array<{ id: string }>) openDisputeIds.add(d.id);
   }
 
+  // Receipt rides (settlement_model = 'receipt'): a settlement that is not
+  // settled or void yet, and open objections (raised by the user or about a
+  // ride they are part of). With the receipt model off there are no rows.
+  const modelOf = (id: string) => ownModel.get(id) ?? seats.find((m) => m.ride_group_id === id)?.ride_groups?.settlement_model;
+  const receiptRides = involvedRides.filter((id) => modelOf(id) === "receipt");
+  let openSettlements = 0;
+  if (receiptRides.length) {
+    const { data: open, error } = await admin
+      .from("ride_settlements")
+      .select("ride_group_id")
+      .in("ride_group_id", receiptRides)
+      .not("status", "in", "(settled,void)");
+    if (error) fail("ride_settlements", error.message);
+    openSettlements = ((open ?? []) as unknown[]).length;
+  }
+  const openObjectionIds = new Set<string>();
+  const { data: ownObjections, error: oError } = await admin
+    .from("receipt_objections")
+    .select("id")
+    .eq("status", "open")
+    .eq("user_id", userId);
+  if (oError) fail("receipt_objections", oError.message);
+  for (const o of (ownObjections ?? []) as Array<{ id: string }>) openObjectionIds.add(o.id);
+  if (receiptRides.length) {
+    const { data: aboutRides, error } = await admin
+      .from("receipt_objections")
+      .select("id")
+      .eq("status", "open")
+      .in("ride_group_id", receiptRides);
+    if (error) fail("receipt_objections", error.message);
+    for (const o of (aboutRides ?? []) as Array<{ id: string }>) openObjectionIds.add(o.id);
+  }
+
   return {
     memberships: seats.map((m) => ({ status: m.status, ride: m.ride_groups })),
     initiatedRides: ownRides.map((r) => ({ status: r.status, departure_at: r.departure_at })),
     payoutPayments,
     ownPayments,
     openDisputes: openDisputeIds.size,
+    openSettlements,
+    openObjections: openObjectionIds.size,
   };
 }
 

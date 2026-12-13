@@ -611,6 +611,7 @@ export class MemDb {
   private call(fn: string, a: Row): unknown {
     switch (fn) {
       case "get_app_secrets": return {};
+      case "claim_auth_rate": return true;
       case "settlement_transition": return this.transition(a);
       case "set_settlement_refund_status": return this.setRefundStatus(a);
       case "ride_resale_allocation": return this.allocation(a.p_group);

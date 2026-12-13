@@ -1339,6 +1339,9 @@ export const settlementTemplates = {
         trip(ctx),
         note(t`Lass dir eine Quittung vom Taxameter geben. Abgerechnet wird nach dem Beleg: Du fotografierst ihn nach der Fahrt in der App, dann bekommst du die Anteile deiner Mitfahrer.`, { label: "Wichtig" }),
         button("Zur Fahrt", settlementUrl(groupId)),
+        // Transactional (TRANSACTIONAL_MAIL_LABELS): it looks like the
+        // switchable reminder, so say why it comes anyway.
+        para(t`Diese E-Mail bekommst du auch, wenn du Erinnerungen in Mein Konto abgeschaltet hast, weil der Taxibeleg für deine Auszahlung zählt.`),
       ],
       reason: WHY.initiator,
     });

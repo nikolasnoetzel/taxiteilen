@@ -2,15 +2,20 @@
 //
 // POST {} → 200 { format: "taxiteilen-export-v1", generated_at, account,
 //   profile, terms, notifications, memberships, rides_created, payments,
-//   payouts, chat_messages, disputes_raised, strikes, stripe_customer,
-//   stored_elsewhere }
+//   payouts, chat_messages, disputes_raised, strikes, receipt_settlement,
+//   stripe_customer, stored_elsewhere }
 // Only the caller's own data: their login account (incl. the Auth
 // user_metadata), profile, seats, rides they offered, payments, payouts of
 // their rides, chat messages they wrote, problems they reported, strikes, and
 // what TaxiTeilen's Stripe customer holds about them (name, e-mail, billing
-// address, VAT IDs, saved cards as brand/last 4/expiry). No other person's
-// name, e-mail or phone number. The frontend saves the JSON as a file
-// (taxiteilen-daten-<datum>.json).
+// address, VAT IDs, saved cards as brand/last 4/expiry). Receipt rides
+// (receipt_settlement): the terms versions they accepted, their answers to
+// "did the ride happen", the objections they raised, as initiator their
+// receipts (amounts and dates, no image paths or checks), their replies to
+// objections and the settlement of their rides; on payments the buffer, the
+// final share and fee and the settlement refund. No other person's name,
+// e-mail, phone number, user id or free text. The frontend saves the JSON as
+// a file (taxiteilen-daten-<datum>.json).
 // 10 exports per hour. Errors: rate_limited, export_failed, account_deleted.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
@@ -39,11 +44,12 @@ serve(handler(async (req) => {
     .eq("user_id", user.id), "memberships");
   const ridesCreated = await many(admin
     .from("ride_groups")
-    .select("id, route_id, direction, departure_at, meeting_point, seats_total, seat_price_cents, status, cancel_reason, locked_at, payout_due_at, created_at")
+    .select("id, route_id, direction, departure_at, meeting_point, seats_total, seat_price_cents, status, cancel_reason, locked_at, payout_due_at, created_at, settlement_model, richtpreis_cents, fee_pct, buffer_pct, seat_cap_cents, vehicle_class, quoted_fare_cents")
     .eq("initiator_id", user.id), "ride_groups");
+  // Settlement columns (receipt rides): why the charge and the refund differ
   const payments = await many(admin
     .from("payments")
-    .select("id, ride_group_id, membership_id, amount_cents, share_cents, fee_cents, currency, status, paid_at, refunded_at, created_at, stripe_payment_intent_id, stripe_refund_id")
+    .select("id, ride_group_id, membership_id, amount_cents, share_cents, fee_cents, currency, status, paid_at, refunded_at, created_at, stripe_payment_intent_id, stripe_refund_id, buffer_cents, final_share_cents, final_fee_cents, settlement_refund_cents, settlement_refund_status, settlement_refunded_at, out_of_band_paid_cents")
     .eq("user_id", user.id), "payments");
   const ownRideIds = ridesCreated.map((r) => r.id as string);
   const payouts = ownRideIds.length
@@ -65,6 +71,38 @@ serve(handler(async (req) => {
     .from("strikes")
     .select("ride_group_id, reason, created_at")
     .eq("user_id", user.id), "strikes");
+
+  // Receipt settlement (empty while the receipt model was never on). Explicit
+  // columns: no storage paths, image hashes, review data or other users' ids.
+  const termsAccepted = await many(admin
+    .from("terms_acceptances")
+    .select("version, accepted_at, source")
+    .eq("user_id", user.id), "terms_acceptances");
+  const attestations = await many(admin
+    .from("rider_attestations")
+    .select("ride_group_id, membership_status_at_answer, witness, linked_to_initiator, ride_happened, receipt_answer, confirmed_amount_cents, seen_amount_cents, in_cab_until_end, answered_at")
+    .eq("user_id", user.id), "rider_attestations");
+  const objectionsRaised = await many(admin
+    .from("receipt_objections")
+    .select("ride_group_id, phase, reason_code, witness, seen_amount_cents, in_cab_until_end, note, status, created_at, resolved_at")
+    .eq("user_id", user.id), "receipt_objections");
+  const objectionsAnswered = ownRideIds.length
+    ? await many(admin
+      .from("receipt_objections")
+      .select("ride_group_id, reason_code, status, initiator_response, initiator_responded_at, created_at")
+      .in("ride_group_id", ownRideIds)
+      .not("initiator_response", "is", null), "receipt_objections (answered)")
+    : [];
+  const receiptsUploaded = await many(admin
+    .from("receipts")
+    .select("ride_group_id, cab_index, declared_kind, declared_total_cents, declared_tip_cents, declared_receipt_date, declared_taxi_number, status, uploaded_at, image_deleted_at")
+    .eq("uploaded_by", user.id), "receipts");
+  const settlements = ownRideIds.length
+    ? await many(admin
+      .from("ride_settlements")
+      .select("ride_group_id, status, receipt_due_at, submitted_at, declared_total_cents, approved_total_cents, approved_amount_cents, counted_amount_cents, final_seat_share_cents, decision, decided_at, settled_at")
+      .in("ride_group_id", ownRideIds), "ride_settlements")
+    : [];
 
   // Ride facts for every ride the caller appears in (route names, date)
   const rideIds = [...new Set([
@@ -136,6 +174,14 @@ serve(handler(async (req) => {
     chat_messages: chat,
     disputes_raised: disputes,
     strikes,
+    receipt_settlement: {
+      terms_accepted: termsAccepted,
+      ride_confirmations: attestations,
+      objections_raised: objectionsRaised,
+      objections_answered: objectionsAnswered,
+      receipts_uploaded: receiptsUploaded,
+      settlements_of_own_rides: settlements,
+    },
     stripe_customer: stripeCustomer,
     stored_elsewhere: [
       "Vollständige Kartennummern speichert nur Stripe, TaxiTeilen sieht sie nie. Gespeicherte Karten und Rechnungsangaben siehst und änderst du unter „Gespeicherte Karten verwalten“; was davon in unserem Kundenkonto bei Stripe steht, ist oben unter stripe_customer aufgeführt.",

@@ -9,7 +9,7 @@ import { refundPayment, PaymentRow } from "../_shared/money.ts";
 import { formatEuro } from "../_shared/pricing.ts";
 import { isFreeCancellation } from "../_shared/policy.ts";
 import { loadGroup, loadProfiles, firstName } from "../_shared/rides.ts";
-import { enqueueEmail, templates } from "../_shared/emails.ts";
+import { enqueueEmail, settlementTemplates, templates } from "../_shared/emails.ts";
 import {
   classifyChargeRefund,
   handleDisputeClosed,
@@ -19,6 +19,7 @@ import {
   receiptCheckoutFields,
   storeCardFingerprint,
 } from "../_shared/stripe-settlement-webhook.ts";
+import { isReceiptRide } from "../_shared/settlement-io.ts";
 
 /**
  * Membership states that may hold a completed checkout's money when the seat
@@ -293,9 +294,15 @@ serve(async (req) => {
           if (rider?.email) {
             // Joining is open until 1 h before departure: a late booking must
             // not be promised the free 24-hour cancellation window
-            await enqueueEmail(admin, rider.email,
-              templates.join_confirmed(emailCtx, confirmed.amount_cents, isFreeCancellation(group.departure_at)),
-              "join_confirmed");
+            const freeCancel = isFreeCancellation(group.departure_at);
+            // Receipt rides (F.9, P2 receipt): today's amount, the expected
+            // amount (share + fee) and the receipt-based late-cancel rule.
+            // The fixed-ride text ("Betrag einbehalten") would be wrong there.
+            const confirmation = isReceiptRide(group as { settlement_model?: string | null })
+              ? settlementTemplates.join_confirmed_receipt(
+                emailCtx, confirmed.amount_cents, confirmed.share_cents + confirmed.fee_cents, freeCancel)
+              : templates.join_confirmed(emailCtx, confirmed.amount_cents, freeCancel);
+            await enqueueEmail(admin, rider.email, confirmation, "join_confirmed");
           }
           const others = (members ?? []).filter(
             (m) => m.user_id !== confirmed.user_id && m.status === "active");

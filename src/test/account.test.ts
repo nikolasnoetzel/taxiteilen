@@ -26,6 +26,7 @@ import {
   phoneVisibility,
   phoneWindow,
   refundStillDue,
+  SETTLEMENT_REFUND_FINAL,
   REPORT_WINDOW_HOURS,
   shouldSendMail,
   signupUserMetadata,
@@ -266,6 +267,52 @@ describe("deletion preconditions", () => {
       .toBe(false);
   });
 
+  it("on a receipt ride, a held seat waits for its buffer refund until the settlement refund is final", () => {
+    const own = (membership_status: string, settlement_refund_status: string | null, status = "paid", settlement_model = "receipt") => ({
+      ...empty,
+      ownPayments: [{ status, membership_status, membership_role: "rider", ride_status: "locked", settlement_model, settlement_refund_status }],
+    });
+    // T0 + 49 h, receipt not yet settled: the rider is still owed the buffer
+    for (const seat of ["active", "no_show"]) {
+      for (const refund of [null, "pending", "failed", "canceled", "blocked_chargeback"]) {
+        expect(deletionBlockers(own(seat, refund), now), `${seat}/${refund}`).toEqual(["refund_pending"]);
+      }
+      for (const refund of SETTLEMENT_REFUND_FINAL) expect(deletionBlockers(own(seat, refund), now)).toEqual([]);
+    }
+    expect(deletionBlockers(own("cancelled_late", null, "retained"), now)).toEqual(["refund_pending"]);
+    expect(deletionBlockers(own("cancelled_late", "succeeded", "retained"), now)).toEqual([]);
+    // fixed rides: unchanged (nothing owed to an active or no-show seat)
+    expect(deletionBlockers(own("active", null, "paid", "fixed"), now)).toEqual([]);
+    expect(deletionBlockers({
+      ...empty,
+      ownPayments: [{ status: "paid", membership_status: "active", membership_role: "rider", ride_status: "locked" }],
+    }, now)).toEqual([]);
+    // money that already left the platform is not held any more
+    expect(deletionBlockers(own("active", null, "transferred"), now)).toEqual([]);
+  });
+
+  it("blocks while a receipt ride is not settled or an objection is open", () => {
+    expect(deletionBlockers({ ...empty, openSettlements: 1 }, now)).toEqual(["settlement_pending"]);
+    expect(deletionBlockers({ ...empty, openObjections: 1 }, now)).toEqual(["settlement_pending"]);
+    expect(deletionBlockers({ ...empty, openSettlements: 0, openObjections: 0 }, now)).toEqual([]);
+    expect(DELETION_BLOCKER_MESSAGES.settlement_pending).toMatch(/Taxibeleg/);
+  });
+
+  it("an active rider at T0+49h on an unsettled receipt ride is blocked (review repro)", () => {
+    const departure = "2026-07-18T11:00:00Z"; // 49 h before `now`
+    const payoutDue = "2026-07-20T11:00:00Z"; // T0 + 48 h, as create-ride sets it
+    const input: DeletionInput = {
+      ...empty,
+      memberships: [{ status: "active", ride: { status: "locked", departure_at: departure, payout_due_at: payoutDue } }],
+      ownPayments: [{
+        status: "paid", membership_status: "active", membership_role: "rider", ride_status: "locked",
+        settlement_model: "receipt", settlement_refund_status: null,
+      }],
+      openSettlements: 1,
+    };
+    expect(deletionBlockers(input, now)).toEqual(["refund_pending", "settlement_pending"]);
+  });
+
   it("blocks an own upcoming ride and an own ride waiting for its payout", () => {
     expect(deletionBlockers({ ...empty, initiatedRides: [{ status: "open", departure_at: future }] }, now))
       .toEqual(["upcoming_ride"]);
@@ -330,6 +377,8 @@ describe("deletion preconditions", () => {
       payoutPayments: [{ status: "paid", ride_status: "locked" }],
       ownPayments: [{ status: "paid", membership_status: "cancelled_free", membership_role: "rider", ride_status: "open" }],
       openDisputes: 2,
+      openSettlements: 3,
+      openObjections: 1,
     }, now);
     expect(blockers).toEqual([
       "upcoming_ride",
@@ -337,6 +386,7 @@ describe("deletion preconditions", () => {
       "takeover_pending",
       "unsettled_payout",
       "refund_pending",
+      "settlement_pending",
       "open_dispute",
     ]);
   });
@@ -364,6 +414,46 @@ describe("deletion preconditions", () => {
     // both the profile and the login address, read before they are removed
     expect(body.indexOf("lower(u.email)")).toBeGreaterThan(-1);
     expect(body.indexOf("lower(u.email)")).toBeLessThan(body.indexOf("UPDATE public.profiles"));
+  });
+});
+
+describe("anonymize_account after the receipt settlement (20261215130000_account_settlement.sql)", () => {
+  const migrations = readdirSync(join(ROOT, "supabase/migrations")).filter((f) => f.endsWith(".sql")).sort();
+  const defining = migrations.filter((f) =>
+    /CREATE OR REPLACE FUNCTION public\.anonymize_account\(/.test(readFileSync(join(ROOT, "supabase/migrations", f), "utf8")));
+  const latest = readFileSync(join(ROOT, "supabase/migrations", defining[defining.length - 1]), "utf8");
+  const body = latest.slice(latest.indexOf("FUNCTION public.anonymize_account"), latest.indexOf("$$;"));
+
+  it("is the last definition and keeps everything the account migration did", () => {
+    expect(defining[defining.length - 1]).toBe("20261215130000_account_settlement.sql");
+    const old = MIGRATION.slice(MIGRATION.indexOf("FUNCTION public.anonymize_account"));
+    const oldBody = old.slice(0, old.indexOf("$$;"));
+    for (const stmt of [
+      "UPDATE public.profiles", "UPDATE public.memberships", "UPDATE public.chat_messages",
+      "DELETE FROM public.email_change_requests", "UPDATE public.email_send_log",
+    ]) {
+      expect(oldBody).toContain(stmt);
+      expect(body).toContain(stmt);
+    }
+    expect(body.indexOf("lower(u.email)")).toBeLessThan(body.indexOf("UPDATE public.profiles"));
+    expect(body).toContain("'geloescht-' || lower(p_user::text) || '@taxi-teilen.de'");
+    expect(latest).toMatch(/SECURITY DEFINER\s+SET search_path = ''/);
+    expect(latest).toMatch(/REVOKE EXECUTE ON FUNCTION public\.anonymize_account\(uuid\) FROM PUBLIC, anon, authenticated;/);
+  });
+
+  it("clears the user's objection texts and their answers as initiator", () => {
+    expect(body).toMatch(/UPDATE public\.receipt_objections\s+SET note = NULL\s+WHERE user_id = p_user/);
+    expect(body).toMatch(/SET initiator_response = NULL[\s\S]*g\.initiator_id = p_user/);
+  });
+
+  it("masks mails still queued to the old address and scrubs dead letters", () => {
+    expect(body).toContain("'transactional_emails', 'auth_emails'");
+    expect(body).toMatch(/'log_recipient'/);
+    expect(body).toMatch(/message - %L - %L/);
+    // a missing queue or privilege must not fail the deletion
+    expect(body).toMatch(/EXCEPTION WHEN insufficient_privilege OR undefined_table OR undefined_column THEN\s+RAISE WARNING/);
+    // live apply strips whole-line comments: no "--" inside string literals
+    for (const lit of latest.match(/'[^']*'/g) ?? []) expect(lit).not.toContain("--");
   });
 });
 

@@ -2,8 +2,9 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 import { useUpdateMyProfile } from "@/hooks/use-account";
+import { useMyRides } from "@/hooks/use-rides";
 import { useSettlementConfig } from "@/hooks/use-settlement";
-import { optionalMailList, profileUpdateErrorText } from "@/lib/konto";
+import { alwaysSentMailText, optionalMailList, profileUpdateErrorText, receiptMailsApply } from "@/lib/konto";
 import { KontoSection } from "./KontoSection";
 
 /**
@@ -13,8 +14,11 @@ import { KontoSection } from "./KontoSection";
  */
 export function NotificationsSection({ reminderEmails }: { reminderEmails: boolean }) {
   const update = useUpdateMyProfile();
-  // Receipt-ride hints (witness_prompt) are listed only while that model is on
+  // Receipt-ride mails are named while that model is on, or while one of the
+  // user's receipt rides still runs after it was switched off
   const { data: settlement } = useSettlementConfig();
+  const { data: rides } = useMyRides();
+  const receiptRides = receiptMailsApply(settlement?.receiptModelEnabled === true, rides ?? []);
   // Shown at once; set back if saving fails
   const [checked, setChecked] = useState(reminderEmails);
 
@@ -48,14 +52,11 @@ export function NotificationsSection({ reminderEmails }: { reminderEmails: boole
       <div id="konto-reminders-hint" className="mt-1 text-sm leading-relaxed text-muted-foreground">
         <p>Dazu gehören:</p>
         <ul className="mt-1 list-disc space-y-1 pl-5">
-          {optionalMailList({ receiptRides: settlement?.receiptModelEnabled === true }).map((text) => (
+          {optionalMailList({ receiptRides }).map((text) => (
             <li key={text}>{text}</li>
           ))}
         </ul>
-        <p className="mt-3">
-          E-Mails zu Zahlung, Stornierung, Erstattung, Auszahlung und Änderungen an deiner Fahrt bekommst du immer,
-          weil du sie für deine Buchung brauchst.
-        </p>
+        <p className="mt-3">{alwaysSentMailText({ receiptRides })}</p>
       </div>
     </KontoSection>
   );

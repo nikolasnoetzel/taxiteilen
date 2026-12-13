@@ -8,6 +8,7 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { adminClient, handler, json, requireCronSecret } from "../_shared/http.ts";
 import { type GroupContext, loadGroup } from "../_shared/rides.ts";
 import { enqueueEmail, settlementTemplates } from "../_shared/emails.ts";
+import { isOptionalMail } from "../_shared/account.ts";
 import { type Stripe, stripeClient } from "../_shared/stripe.ts";
 import { type SettlementConfig } from "../_shared/settlement.ts";
 import {
@@ -236,7 +237,13 @@ async function act(
   }
 }
 
-/** One mail per marker; the marker is removed again when nothing could be queued. */
+/**
+ * One mail per marker; the marker is removed again when nothing could be
+ * queued because the queue refused it (enqueue_email failed), so the next run
+ * retries. enqueueEmail returns false (it does not throw) for a queue error
+ * and for an optional label the recipient switched off; only the first counts
+ * as a failure. A witness_prompt nobody wants keeps its marker.
+ */
 async function sendOnce(
   admin: SupabaseClient,
   rideId: string,
@@ -246,20 +253,26 @@ async function sendOnce(
   label: string,
 ): Promise<boolean> {
   if (!(await markOnce(admin, rideId, marker))) return false;
+  let queued = 0;
+  let failed = 0;
   try {
     const people = await emailsOf(admin, userIds);
-    let queued = 0;
     for (const id of userIds) {
       const to = people.get(id)?.email;
       if (!to) continue;
       // userId: an optional label (witness_prompt) honours the recipient's opt-out
       if (await enqueueEmail(admin, to, render(), label, { userId: id })) queued++;
+      else if (!isOptionalMail(label)) failed++;
     }
-    return queued > 0;
   } catch (err) {
     await unmark(admin, rideId, marker);
     throw err;
   }
+  if (queued === 0 && failed > 0) {
+    console.warn("settlement mail not queued, marker released for the next run", { ride: rideId, label });
+    await unmark(admin, rideId, marker);
+  }
+  return queued > 0;
 }
 
 /** Refunds failed/canceled, and chargebacks blocking a refund for more than 7 days (B.2, C.4). */

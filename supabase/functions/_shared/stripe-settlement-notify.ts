@@ -42,8 +42,9 @@ export function hasTemplate(key: string): boolean {
 
 /**
  * Render the template `key` with `args` and enqueue it (label = key). False
- * when the template does not exist or cannot be rendered (nothing is queued):
- * a mail must never break a money step.
+ * when the template does not exist, cannot be rendered or the enqueue_email
+ * RPC failed (nothing is queued): a mail must never break a money step, and
+ * the caller releases its marker so a later run retries.
  */
 export async function enqueueTemplate(admin: Admin, to: string, key: string, args: unknown[]): Promise<boolean> {
   const fn = templateFn(key);
@@ -58,8 +59,9 @@ export async function enqueueTemplate(admin: Admin, to: string, key: string, arg
     console.error(`settlement mail '${key}' could not be rendered`, { error: (err as Error).message });
     return false;
   }
-  await enqueueEmail(admin, to, rendered, key);
-  return true;
+  // Every key sent here is transactional (mail-labels.test.ts), so false
+  // means the queue refused it, never an opt-out.
+  return await enqueueEmail(admin, to, rendered, key);
 }
 
 /**
@@ -235,9 +237,8 @@ export async function sendMoneyAlert(
       console.error("ADMIN_ALERT_EMAIL is not configured: settlement alert only logged", { kind });
       return false;
     }
-    if (opts.marker && info.rideId) {
-      if (!(await claimMarker(admin, info.rideId, opts.marker))) return false;
-    }
+    const marked = !!(opts.marker && info.rideId);
+    if (marked && !(await claimMarker(admin, info.rideId!, opts.marker!))) return false;
     const url = adminRideUrl(info.rideId);
     const fn = templateFn("admin_settlement_urgent");
     let rendered: Rendered | null = null;
@@ -248,8 +249,10 @@ export async function sendMoneyAlert(
         console.error("admin_settlement_urgent could not be rendered, using the fallback", { error: (err as Error).message });
       }
     }
-    await enqueueEmail(admin, to, rendered ?? renderMoneyAlert(kind, info, url), `admin_settlement_${kind}`);
-    return true;
+    const queued = await enqueueEmail(admin, to, rendered ?? renderMoneyAlert(kind, info, url), `admin_settlement_${kind}`);
+    // Not queued: free the marker, so the next run that hits the same state alerts again.
+    if (!queued && marked) await releaseMarker(admin, info.rideId!, opts.marker!);
+    return queued;
   } catch (err) {
     console.error("settlement alert failed", { kind, error: (err as Error).message });
     return false;

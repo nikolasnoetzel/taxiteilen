@@ -39,7 +39,16 @@ import {
 } from "./money.ts";
 import { berlinDate, finalCharge, finalSeatShare, type SettlementRefundStatus } from "./settlement.ts";
 import { loadGroup, loadProfiles } from "./rides.ts";
-import { type Admin, claimMarker, enqueueTemplate, markersWithPrefix, sendMoneyAlert, sendOnce } from "./stripe-settlement-notify.ts";
+import {
+  type Admin,
+  claimMarker,
+  enqueueTemplate,
+  hasTemplate,
+  markersWithPrefix,
+  releaseMarker,
+  sendMoneyAlert,
+  sendOnce,
+} from "./stripe-settlement-notify.ts";
 
 /** Executing settlements per run (each costs a few Stripe calls per payment). */
 export const SETTLEMENT_EXEC_BATCH = 50;
@@ -1103,7 +1112,12 @@ async function executeSettlement(
     if (!res.applied) console.warn("refunds_done_at not set this run", { ride: rideId, reason: res.reason ?? null });
     current = (await readSettlement(admin, rideId)) ?? current;
   }
-  if (current.refunds_done_at) await sendRiderResults(admin, rideId, current, settle.map((e) => e.payment));
+  // Result and payout mails are retried while the settlement is executing;
+  // completion below waits for them (bounded by MAIL_RETRY_HOURS).
+  let mailsOwed = false;
+  if (current.refunds_done_at) {
+    if (!(await sendRiderResults(admin, rideId, current, settle.map((e) => e.payment)))) mailsOwed = true;
+  }
 
   // ---- 3. Transfer half --------------------------------------------------
   const transfersDone = await transferHalf(admin, stripe, deps, ride, current, settle, results);
@@ -1114,10 +1128,26 @@ async function executeSettlement(
     current = (await readSettlement(admin, rideId)) ?? current;
   }
   // Once per ride (marker); retried while the ride is still executing.
-  if (current.transfers_done_at) await sendPayoutSent(admin, ride, current, f);
+  if (current.transfers_done_at) {
+    if (!(await sendPayoutSent(admin, ride, current, f))) mailsOwed = true;
+  }
 
   // ---- 4. Completion (transition 15) -------------------------------------
   if (!current.refunds_done_at || !current.transfers_done_at || refundPending > 0) return;
+  // A result or payout mail could not be queued (enqueue_email failed): stay
+  // in 'executing' so the next cron-payout run (every 15 min) sends it. Only
+  // 'executing' settlements are ever re-run, so settling now would lose the
+  // mail for good. The money is done; after MAIL_RETRY_HOURS the ride is
+  // completed anyway, so a queue outage cannot hold it (or trip
+  // stuck_executing, 24 h) forever.
+  if (mailsOwed) {
+    const since = new Date(current.transfers_done_at).getTime();
+    if (Date.now() < since + MAIL_RETRY_HOURS * 3_600_000) {
+      console.warn("Settlement done, completion waits for result/payout mails (retried next run)", { ride: rideId });
+      return;
+    }
+    console.error("Settlement mails still not queued after the retry window: completing without them", { ride: rideId });
+  }
   const { data: completed, error: completeError } = await admin
     .from("ride_groups")
     .update({ status: "completed" })
@@ -1338,23 +1368,34 @@ export async function alertRefundFailed(admin: Admin, rideId: string, paymentId:
   }, { marker: `alert:refund_failed:${paymentId}` });
 }
 
-/** settlement_result_rider once per payment, after refunds_done_at (C.2 step 8). */
-async function sendRiderResults(admin: Admin, rideId: string, s: ExecSettlement, payments: SettlementPaymentRow[]): Promise<void> {
+/**
+ * How long completion waits for result and payout mails whose enqueue failed
+ * (after transfers_done_at). Below STUCK_EXECUTING_HOURS (24 h).
+ */
+export const MAIL_RETRY_HOURS = 6;
+
+/**
+ * settlement_result_rider once per payment, after refunds_done_at (C.2 step 8).
+ * False while a mail that can go out is still unsent (its enqueue failed and
+ * the marker was released): the caller keeps the settlement executing.
+ */
+async function sendRiderResults(admin: Admin, rideId: string, s: ExecSettlement, payments: SettlementPaymentRow[]): Promise<boolean> {
   const mailable = payments.filter((p) =>
     p.status !== "refunded" && p.final_share_cents != null &&
     ["none", "pending", "succeeded", "manual_paid"].includes(p.settlement_refund_status ?? "")
   );
-  if (mailable.length === 0) return;
+  if (mailable.length === 0) return true;
   const sent = await markersWithPrefix(admin, rideId, "settlement_result_rider:");
   const todo = mailable.filter((p) => !sent.has(`settlement_result_rider:${p.id}`));
-  if (todo.length === 0) return;
+  if (todo.length === 0) return true;
   const profiles = await loadProfiles(admin, [...new Set(todo.map((p) => p.user_id))]);
   const { emailCtx } = await loadGroup(admin, rideId);
   const counted = s.counted_amount_cents ?? Math.min(s.approved_amount_cents ?? 0, s.r_cap_cents);
+  let unsent = 0;
   for (const p of todo) {
     const to = profiles.get(p.user_id)?.email;
     if (!to) continue;
-    await sendOnce(admin, rideId, `settlement_result_rider:${p.id}`, to, "settlement_result_rider", [emailCtx, rideId, {
+    const queued = await sendOnce(admin, rideId, `settlement_result_rider:${p.id}`, to, "settlement_result_rider", [emailCtx, rideId, {
       totalCents: s.approved_total_cents,
       sharedCents: s.approved_amount_cents ?? counted,
       countedCents: counted,
@@ -1365,7 +1406,13 @@ async function sendRiderResults(admin: Admin, rideId: string, s: ExecSettlement,
       resold: (p.resold_persons ?? 0) > 0,
       basis: s.decision === "settle_no_receipt" ? "no_receipt" : "receipt",
     }]);
+    if (!queued) unsent++;
   }
+  if (unsent === 0 || !hasTemplate("settlement_result_rider")) return true;
+  // sendOnce is also false when another run holds the marker (sent there):
+  // only a payment whose marker is missing still owes its mail.
+  const now = await markersWithPrefix(admin, rideId, "settlement_result_rider:");
+  return todo.every((p) => !profiles.get(p.user_id)?.email || now.has(`settlement_result_rider:${p.id}`));
 }
 
 /** Why transfers must not run right now, or null (payoutHold of cron-payout plus the receipt gates). */
@@ -1416,7 +1463,10 @@ async function transferHalf(
       if (initiator.email && await claimMarker(admin, ride.id, "payout_blocked_notified")) {
         const owed = ready.reduce((sum, p) => sum + (p.final_share_cents ?? 0), 0);
         const { emailCtx } = await loadGroup(admin, ride.id);
-        await enqueueTemplate(admin, initiator.email, "payout_blocked", [emailCtx, owed]);
+        // Not queued: free the marker, the next run (transfers still blocked) retries.
+        if (!(await enqueueTemplate(admin, initiator.email, "payout_blocked", [emailCtx, owed]))) {
+          await releaseMarker(admin, ride.id, "payout_blocked_notified");
+        }
       }
       return false;
     }
@@ -1448,22 +1498,26 @@ async function transferHalf(
   return allDone;
 }
 
-/** payout_sent for receipt rides (the transition winner sends it, once). */
-async function sendPayoutSent(admin: Admin, ride: RideRow, s: ExecSettlement, f: number): Promise<void> {
+/**
+ * payout_sent for receipt rides (the transition winner sends it, once). False
+ * while the mail is owed but could not be queued or its data not read: the
+ * caller keeps the settlement executing, so the next run retries.
+ */
+async function sendPayoutSent(admin: Admin, ride: RideRow, s: ExecSettlement, f: number): Promise<boolean> {
   const done = await markersWithPrefix(admin, ride.id, "payout_sent_receipt");
-  if (done.size > 0) return;
+  if (done.size > 0) return true;
   const { data: transfers, error } = await admin
     .from("transfers")
     .select("payment_id, amount_cents, status")
     .eq("ride_group_id", ride.id);
   if (error) {
     console.error("payout_sent skipped: transfers lookup failed", { ride: ride.id, error: error.message });
-    return;
+    return false;
   }
   const rows = ((transfers ?? []) as Array<{ payment_id: string; amount_cents: number; status: string }>)
     .filter((t) => t.status === "paid");
   const total = rows.reduce((sum, t) => sum + t.amount_cents, 0);
-  if (total <= 0) return;
+  if (total <= 0) return true;
   const paidIds = rows.map((t) => t.payment_id);
   const { data: paidRows, error: paidError } = await admin
     .from("payments")
@@ -1471,7 +1525,7 @@ async function sendPayoutSent(admin: Admin, ride: RideRow, s: ExecSettlement, f:
     .in("id", paidIds);
   if (paidError) {
     console.error("payout_sent skipped: payments lookup failed", { ride: ride.id, error: paidError.message });
-    return;
+    return false;
   }
   // final_share = f * (p - k): the seats this payout pays for.
   const paidSeats = f > 0
@@ -1482,14 +1536,17 @@ async function sendPayoutSent(admin: Admin, ride: RideRow, s: ExecSettlement, f:
   const netted = ((rec ?? []) as Array<{ amount_cents: number }>).reduce((sum, r) => sum + r.amount_cents, 0);
   const profiles = await loadProfiles(admin, [ride.initiator_id]);
   const to = profiles.get(ride.initiator_id)?.email;
-  if (!to) return;
+  if (!to || !hasTemplate("payout_sent_receipt")) return true;
   const { emailCtx } = await loadGroup(admin, ride.id);
   const counted = s.counted_amount_cents ?? Math.min(s.approved_amount_cents ?? 0, s.r_cap_cents);
-  await sendOnce(admin, ride.id, "payout_sent_receipt", to, "payout_sent_receipt", [emailCtx, total, {
+  if (await sendOnce(admin, ride.id, "payout_sent_receipt", to, "payout_sent_receipt", [emailCtx, total, {
     totalCents: s.decision === "settle_no_receipt" ? null : s.approved_total_cents,
     countedCents: counted,
     seatShareCents: f,
     paidSeats,
     nettedCents: netted,
-  }]);
+  }])) return true;
+  // False from sendOnce: another run holds the marker (sent), or the enqueue
+  // failed and the marker was released (owed).
+  return (await markersWithPrefix(admin, ride.id, "payout_sent_receipt")).size > 0;
 }

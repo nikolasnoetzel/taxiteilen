@@ -7,6 +7,7 @@ import type { RouteWithPlaces } from "@/hooks/use-routes";
 import type { MembershipStatus, MyPaymentRow } from "@/integrations/supabase/types";
 import { OPTIONAL_MAIL_LABELS } from "@/lib/account";
 import {
+  alwaysSentMailText,
   checkName,
   emailCodeDigits,
   exportFileName,
@@ -18,6 +19,7 @@ import {
   paymentEntries,
   profileUpdateErrorText,
   publicName,
+  receiptMailsApply,
   readPhoneInput,
   showPayoutSection,
 } from "@/lib/konto";
@@ -232,6 +234,33 @@ describe("sections", () => {
     expect(withReceipt).toHaveLength(4);
     expect(withReceipt.find((t) => /Taxameter/.test(t))).toMatch(/Abrechnung nach Beleg/);
     expect(list.find((t) => /Taxameter/.test(t))).toBeUndefined();
+  });
+
+  it("names the receipt mails as always sent, including the initiator's reminder before the ride", () => {
+    const base = alwaysSentMailText();
+    // today's sentence, unchanged while there are no receipt rides
+    expect(base).toBe(
+      "E-Mails zu Zahlung, Stornierung, Erstattung, Auszahlung und Änderungen an deiner Fahrt bekommst du immer, " +
+      "weil du sie für deine Buchung brauchst.");
+    const receipt = alwaysSentMailText({ receiptRides: true });
+    expect(receipt.startsWith(base)).toBe(true);
+    expect(receipt).toMatch(/Taxibeleg/);
+    expect(receipt).toMatch(/Erinnerung zwei Tage vor der Abfahrt/);
+    for (const t of [base, receipt]) {
+      expect(t).not.toMatch(/[—–]/);
+      expect(t).not.toMatch(/\b(Sie|Ihr|Ihre)\b/);
+    }
+  });
+
+  it("shows the receipt mails while the model is on or a receipt ride of the user still runs", () => {
+    const ride = (settlement_model: string | null, status: string) => ({ group: { settlement_model, status } });
+    expect(receiptMailsApply(true)).toBe(true);
+    expect(receiptMailsApply(false)).toBe(false);
+    expect(receiptMailsApply(false, [ride("fixed", "locked")])).toBe(false);
+    expect(receiptMailsApply(false, [ride("receipt", "locked")])).toBe(true);
+    expect(receiptMailsApply(false, [ride("receipt", "open")])).toBe(true);
+    expect(receiptMailsApply(false, [ride("receipt", "completed"), ride("receipt", "cancelled")])).toBe(false);
+    expect(receiptMailsApply(false, [{ group: null }])).toBe(false);
   });
 });
 
