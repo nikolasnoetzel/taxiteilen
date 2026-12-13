@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
-import type { ChatMessageRow } from "@/integrations/supabase/types";
+import type { ChatMessageRow } from "@/lib/ride-schema";
 
 export type ChatMessage = ChatMessageRow & {
   profile?: { full_name: string | null };

@@ -8,7 +8,7 @@ import { RideCard } from "@/components/RideCard";
 import { Button } from "@/components/ui/button";
 import { useRideSearch } from "@/hooks/use-rides";
 import { useRoutes } from "@/hooks/use-routes";
-import type { RideDirection } from "@/integrations/supabase/types";
+import type { RideDirection } from "@/lib/ride-schema";
 
 const SearchResults = () => {
   const [params] = useSearchParams();
@@ -65,16 +65,20 @@ const SearchResults = () => {
                 {results.length} {results.length === 1 ? "Fahrt" : "Fahrten"} gefunden
               </p>
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {results.map((ride, i) => (
+                {results.map((ride, i) => {
+                  const route = routeMap.get(ride.route_id);
+                  if (!route) return null;
+                  return (
                   <motion.div
                     key={ride.id}
                     initial={{ opacity: 0, y: 16 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: i * 0.04 }}
                   >
-                    <RideCard ride={ride} route={routeMap.get(ride.route_id)!} />
+                    <RideCard ride={ride} route={route} />
                   </motion.div>
-                ))}
+                  );
+                })}
               </div>
               <div className="mt-10 rounded-2xl border border-dashed border-border p-6 text-center">
                 <p className="text-sm text-muted-foreground">

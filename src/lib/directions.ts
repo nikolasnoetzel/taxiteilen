@@ -1,5 +1,5 @@
 import type { RouteWithPlaces } from "@/hooks/use-routes";
-import type { RideDirection } from "@/integrations/supabase/types";
+import type { RideDirection } from "@/lib/ride-schema";
 
 export interface DirectionalRoute {
   key: string; // `${routeId}:${direction}`

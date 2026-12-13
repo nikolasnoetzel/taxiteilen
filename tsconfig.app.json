@@ -19,7 +19,8 @@
     "paths": {
       "@/*": [
         "./src/*"
-      ]
+      ],
+      "npm:@supabase/supabase-js@2.57.2": ["./node_modules/@supabase/supabase-js"]
     },
     "skipLibCheck": true,
     "strict": false,

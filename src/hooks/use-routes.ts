@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
-import type { CityRow, HubRow, RouteRow, TaxiCompanyRow } from "@/integrations/supabase/types";
+import { rideData as supabase } from "@/lib/ride-data";
+import type { CityRow, HubRow, RouteRow, TaxiCompanyRow } from "@/lib/ride-schema";
 
 export interface RouteWithPlaces extends RouteRow {
   hub: HubRow;
@@ -37,10 +37,11 @@ export function useRouteTaxiCompanies(routeId: string | undefined) {
     enabled: Boolean(routeId),
     staleTime: 5 * 60_000,
     queryFn: async (): Promise<TaxiCompanyRow[]> => {
+      if (!routeId) return [];
       const { data, error } = await supabase
         .from("route_taxi_companies")
         .select("priority, taxi_companies(*)")
-        .eq("route_id", routeId!)
+        .eq("route_id", routeId)
         .order("priority");
       if (error) throw error;
       return (data ?? [])

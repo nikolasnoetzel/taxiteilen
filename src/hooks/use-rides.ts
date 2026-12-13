@@ -1,7 +1,7 @@
 // v2 ride data: search open rides, load one ride with members, my rides.
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { rideData as supabase } from "@/lib/ride-data";
 import { useAuth } from "@/contexts/AuthContext";
 import { berlinDayRange } from "@/lib/format";
 import type {
@@ -9,7 +9,7 @@ import type {
   PaymentRow,
   RideDirection,
   RideGroupRow,
-} from "@/integrations/supabase/types";
+} from "@/lib/ride-schema";
 
 export interface RideSearchParams {
   routeId?: string;
@@ -87,10 +87,11 @@ export function useRideDetail(groupId: string | undefined) {
     queryKey: ["ride-detail", groupId, user?.id],
     enabled: Boolean(groupId),
     queryFn: async (): Promise<RideDetail | null> => {
+      if (!groupId) return null;
       const { data: group, error } = await supabase
         .from("ride_groups")
         .select("*")
-        .eq("id", groupId!)
+        .eq("id", groupId)
         .maybeSingle();
       if (error) throw error;
       if (!group) return null;
@@ -98,7 +99,7 @@ export function useRideDetail(groupId: string | undefined) {
       const { data: members } = await supabase
         .from("memberships")
         .select("*")
-        .eq("ride_group_id", groupId!)
+        .eq("ride_group_id", groupId)
         .in("status", ["active", "pending_payment"])
         .order("joined_at");
 
@@ -123,7 +124,7 @@ export function useRideDetail(groupId: string | undefined) {
           const { data: mine } = await supabase
             .from("memberships")
             .select("*")
-            .eq("ride_group_id", groupId!)
+            .eq("ride_group_id", groupId)
             .eq("user_id", user.id)
             .order("joined_at", { ascending: false })
             .limit(1)
@@ -184,10 +185,11 @@ export function useMyRides() {
     queryKey: ["my-rides", user?.id],
     enabled: Boolean(user),
     queryFn: async (): Promise<MyRide[]> => {
+      if (!user) return [];
       const { data: memberships, error } = await supabase
         .from("memberships")
         .select("*, ride_groups(*), payments(*)")
-        .eq("user_id", user!.id)
+        .eq("user_id", user.id)
         .order("joined_at", { ascending: false })
         .limit(50);
       if (error) throw error;
