@@ -2,6 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 import { useUpdateMyProfile } from "@/hooks/use-account";
+import { useSettlementConfig } from "@/hooks/use-settlement";
 import { optionalMailList, profileUpdateErrorText } from "@/lib/konto";
 import { KontoSection } from "./KontoSection";
 
@@ -12,6 +13,8 @@ import { KontoSection } from "./KontoSection";
  */
 export function NotificationsSection({ reminderEmails }: { reminderEmails: boolean }) {
   const update = useUpdateMyProfile();
+  // Receipt-ride hints (witness_prompt) are listed only while that model is on
+  const { data: settlement } = useSettlementConfig();
   // Shown at once; set back if saving fails
   const [checked, setChecked] = useState(reminderEmails);
 
@@ -45,7 +48,7 @@ export function NotificationsSection({ reminderEmails }: { reminderEmails: boole
       <div id="konto-reminders-hint" className="mt-1 text-sm leading-relaxed text-muted-foreground">
         <p>Dazu gehören:</p>
         <ul className="mt-1 list-disc space-y-1 pl-5">
-          {optionalMailList().map((text) => (
+          {optionalMailList({ receiptRides: settlement?.receiptModelEnabled === true }).map((text) => (
             <li key={text}>{text}</li>
           ))}
         </ul>

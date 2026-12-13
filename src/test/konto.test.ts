@@ -226,6 +226,12 @@ describe("sections", () => {
       expect(text).not.toMatch(/benachrichtigen wir dich|automatisch|immer|garantiert/i);
     }
     expect(list.find((t) => /Flug/.test(t))).toMatch(/falls uns dazu Flugdaten vorliegen/);
+    // Receipt rides (settlement merge): the taximeter photo hint joins the list
+    // only while the receipt model is on
+    const withReceipt = optionalMailList({ receiptRides: true });
+    expect(withReceipt).toHaveLength(4);
+    expect(withReceipt.find((t) => /Taxameter/.test(t))).toMatch(/Abrechnung nach Beleg/);
+    expect(list.find((t) => /Taxameter/.test(t))).toBeUndefined();
   });
 });
 

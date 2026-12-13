@@ -252,8 +252,8 @@ async function sendOnce(
     for (const id of userIds) {
       const to = people.get(id)?.email;
       if (!to) continue;
-      await enqueueEmail(admin, to, render(), label);
-      queued++;
+      // userId: an optional label (witness_prompt) honours the recipient's opt-out
+      if (await enqueueEmail(admin, to, render(), label, { userId: id })) queued++;
     }
     return queued > 0;
   } catch (err) {

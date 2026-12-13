@@ -185,11 +185,20 @@ export const OPTIONAL_MAIL_DESCRIPTIONS: Record<OptionalMailLabel, string> = {
   unfilled_choice: "der Hinweis, wenn bei deiner angebotenen Fahrt noch niemand dabei ist",
   flight_delayed: "Hinweise zum Flug von Mitfahrenden, falls uns dazu Flugdaten vorliegen",
   flight_cancelled: "Hinweise zum Flug von Mitfahrenden, falls uns dazu Flugdaten vorliegen",
+  witness_prompt: "die Bitte, kurz vor dem Ziel ein Foto vom Taxameter zu machen (Fahrten mit Abrechnung nach Beleg)",
 };
 
-/** The descriptions above without repeats, in label order (the two flight mails read the same). */
-export function optionalMailList(): string[] {
-  return [...new Set(OPTIONAL_MAIL_LABELS.map((label) => OPTIONAL_MAIL_DESCRIPTIONS[label]))];
+/** Optional mails that exist only for receipt rides (listed once the receipt model is on). */
+export const RECEIPT_ONLY_OPTIONAL_MAILS: readonly OptionalMailLabel[] = ["witness_prompt"];
+
+/**
+ * The descriptions above without repeats, in label order (the two flight mails
+ * read the same). Receipt-ride mails only while the receipt model is on, so
+ * the list never names a feature that is not there yet.
+ */
+export function optionalMailList(opts: { receiptRides?: boolean } = {}): string[] {
+  const labels = OPTIONAL_MAIL_LABELS.filter((label) => opts.receiptRides || !RECEIPT_ONLY_OPTIONAL_MAILS.includes(label));
+  return [...new Set(labels.map((label) => OPTIONAL_MAIL_DESCRIPTIONS[label]))];
 }
 
 // ---------------------------------------------------------------------------

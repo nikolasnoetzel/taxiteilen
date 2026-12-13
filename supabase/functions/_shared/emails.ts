@@ -946,6 +946,8 @@ export const settlementTemplates = {
         para(t`Wenn du magst, mach ein Foto vom Taxameter. Damit hilfst du, dass die Abrechnung stimmt. Du kannst es später auf der Fahrtseite hochladen.`),
         trip(ctx),
         button("Foto hochladen", settlementUrl(groupId, { foto: "1" })),
+        // Optional mail (OPTIONAL_MAIL_LABELS): says where to switch it off
+        optOutLine(),
       ],
       reason: WHY.rider,
     });

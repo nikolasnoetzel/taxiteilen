@@ -91,9 +91,11 @@ export function phoneVisibility(input: {
 /**
  * Mails a user can switch off (profiles.reminder_emails = false). Labels as
  * passed to enqueueEmail. Everything else is transactional and always goes
- * out: payment, cancellation, refund, payout, disputes and changes to the
- * ride itself (someone joins or leaves, the ride becomes binding, the
- * initiator cancels).
+ * out: payment, cancellation, refund, payout, disputes, changes to the ride
+ * itself (someone joins or leaves, the ride becomes binding, the initiator
+ * cancels) and, for receipt rides, every mail about the receipt, a decision,
+ * a deadline or money. Only pure hints that can be ignored without any
+ * consequence belong here.
  */
 export const OPTIONAL_MAIL_LABELS = [
   /** cron-reminders: "Bald geht's los", 48 h before departure */
@@ -104,9 +106,11 @@ export const OPTIONAL_MAIL_LABELS = [
   "flight_delayed",
   /** cron-flight-status: a co-rider's flight is cancelled (information only) */
   "flight_cancelled",
+  /** cron-settlement (receipt rides): "Wenn du magst, mach ein Foto vom Taxameter" to riders */
+  "witness_prompt",
 ] as const;
 
-/** Every other label enqueueEmail is called with (checked by src/test/account.test.ts). */
+/** Every other fixed label enqueueEmail is called with (checked by src/test/mail-labels.test.ts). */
 export const TRANSACTIONAL_MAIL_LABELS = [
   "join_confirmed",
   "new_rider",
@@ -125,13 +129,53 @@ export const TRANSACTIONAL_MAIL_LABELS = [
   "dispute_resolved_reporter",
   "dispute_resolved_initiator",
   "account_deleted",
+  // Beleg-Abrechnung (receipt rides): the receipt, decisions, deadlines, money
+  /** cron-reminders, initiator of a receipt ride: bring a receipt (missing it costs money) */
+  "reminder_initiator_receipt",
+  /** cron-settlement, initiator at departure: ask for the receipt (payout waits for it) */
+  "receipt_nudge",
+  "receipt_submitted_initiator",
+  "receipt_in_check_initiator",
+  "receipt_submitted_rider",
+  "receipt_present_rider",
+  "receipt_resubmit",
+  "receipt_hold_initiator",
+  "objection_received",
+  "objection_initiator",
+  "settlement_capped_initiator",
+  "settlement_delayed_rider",
+  "settlement_result_rider",
+  "settlement_correction_rider",
+  "payout_sent_receipt",
+  "admin_settlement_digest",
 ] as const;
+
+/**
+ * Label families built at runtime. Always transactional: they are checked
+ * before OPTIONAL_MAIL_LABELS, so the opt-out can never suppress them.
+ * - admin_…: every admin mail, e.g. admin_settlement_${kind} (settlement-io,
+ *   stripe-settlement-notify) and admin_settlement_digest
+ * - receipt_reminder_${n}: cron-settlement's receipt reminders 1 and 2 (deadline
+ *   for the receipt, the payout depends on it)
+ */
+export const TRANSACTIONAL_MAIL_LABEL_PATTERNS: readonly RegExp[] = [
+  /^admin_[a-z0-9_]+$/,
+  /^receipt_reminder_[a-z0-9_]+$/,
+];
 
 export type OptionalMailLabel = typeof OPTIONAL_MAIL_LABELS[number];
 
+/** "optional", "transactional", or null for a label nobody classified yet (sent as transactional). */
+export function mailLabelClass(label: string): "optional" | "transactional" | null {
+  if (TRANSACTIONAL_MAIL_LABEL_PATTERNS.some((pattern) => pattern.test(label))) return "transactional";
+  if ((TRANSACTIONAL_MAIL_LABELS as readonly string[]).includes(label)) return "transactional";
+  if ((OPTIONAL_MAIL_LABELS as readonly string[]).includes(label)) return "optional";
+  return null;
+}
+
 /** True for the mails a user may switch off; unknown labels count as transactional. */
 export function isOptionalMail(label: string): boolean {
-  return (OPTIONAL_MAIL_LABELS as readonly string[]).includes(label);
+  return mailLabelClass(label) === "optional";
 }
 
 /**

@@ -16,6 +16,7 @@ import {
   EMAIL_CHANGE_CODE_LENGTH,
   generateNumericCode,
   isOptionalMail,
+  mailLabelClass,
   maskEmail,
   normalizeEmailChangeCode,
   normalizePhone,
@@ -33,6 +34,7 @@ import {
 import { PAYOUT_DELAY_HOURS } from "../../supabase/functions/_shared/policy";
 import { PROFILE_CLIENT_COLUMNS } from "@/integrations/supabase/types";
 import { FakeDb } from "./fakes";
+import { scanMailCalls } from "./mail-label-scan";
 
 const ROOT = join(__dirname, "../..");
 const MIGRATION = readFileSync(join(ROOT, "supabase/migrations/20261213100000_account.sql"), "utf8");
@@ -460,7 +462,8 @@ describe("e-mail change code", () => {
 
 describe("mail opt-out classification", () => {
   it("treats only reminders and hints as optional", () => {
-    expect([...OPTIONAL_MAIL_LABELS].sort()).toEqual(["flight_cancelled", "flight_delayed", "reminder_48h", "unfilled_choice"]);
+    // witness_prompt: receipt rides (settlement merge), "Wenn du magst, mach ein Foto vom Taxameter"
+    expect([...OPTIONAL_MAIL_LABELS].sort()).toEqual(["flight_cancelled", "flight_delayed", "reminder_48h", "unfilled_choice", "witness_prompt"]);
     for (const label of TRANSACTIONAL_MAIL_LABELS) expect(isOptionalMail(label)).toBe(false);
     expect(OPTIONAL_MAIL_LABELS.filter((l) => (TRANSACTIONAL_MAIL_LABELS as readonly string[]).includes(l))).toEqual([]);
   });
@@ -479,44 +482,27 @@ describe("mail opt-out classification", () => {
 
   // Every enqueueEmail call in the edge functions names a classified label,
   // and every optional one passes the recipient's userId for the lookup.
-  const calls: { file: string; text: string }[] = [];
-  const walk = (dir: string) => {
-    for (const name of readdirSync(dir)) {
-      const path = join(dir, name);
-      if (statSync(path).isDirectory()) walk(path);
-      else if (name.endsWith(".ts")) {
-        const src = readFileSync(path, "utf8");
-        let at = src.indexOf("enqueueEmail(");
-        while (at >= 0) {
-          if (!/function\s+$/.test(src.slice(Math.max(0, at - 20), at))) {
-            let depth = 0;
-            let end = at + "enqueueEmail".length;
-            for (; end < src.length; end++) {
-              if (src[end] === "(") depth++;
-              else if (src[end] === ")" && --depth === 0) break;
-            }
-            calls.push({ file: path.slice(ROOT.length + 1), text: src.slice(at, end + 1) });
-          }
-          at = src.indexOf("enqueueEmail(", at + 1);
-        }
-      }
-    }
-  };
-  walk(join(ROOT, "supabase/functions"));
+  // Labels are resolved from the call's label argument, also when a helper
+  // passes it through (cron-settlement sendOnce, stripe-settlement-notify) or
+  // builds it at runtime (admin_settlement_${kind}); see mail-label-scan.ts
+  // and mail-labels.test.ts.
+  const calls = scanMailCalls(ROOT);
   const classified = new Set<string>([...OPTIONAL_MAIL_LABELS, ...TRANSACTIONAL_MAIL_LABELS]);
 
   it("finds the call sites", () => {
     expect(calls.length).toBeGreaterThanOrEqual(15);
   });
 
-  it.each(calls.map((c) => [c.file, c.text] as const))("classifies the label in %s", (_file, text) => {
-    const labels = [...text.matchAll(/"([a-z][a-z0-9_]*)"/g)].map((m) => m[1]).filter((l) => classified.has(l));
+  it.each(calls.map((c) => [`${c.file}:${c.line}`, c] as const))("classifies the label in %s", (_where, call) => {
+    expect(call.unresolved).toEqual([]);
+    const labels = call.labels.map((l) => l.label);
     expect(labels.length).toBeGreaterThan(0);
-    if (labels.some(isOptionalMail)) expect(text).toMatch(/userId/);
+    for (const label of labels) expect(mailLabelClass(label), label).not.toBeNull();
+    if (labels.some(isOptionalMail)) expect(call.text).toMatch(/userId/);
   });
 
   it("uses every classified label somewhere", () => {
-    const used = new Set(calls.flatMap((c) => [...c.text.matchAll(/"([a-z][a-z0-9_]*)"/g)].map((m) => m[1])));
+    const used = new Set(calls.flatMap((c) => c.labels.map((l) => l.label)));
     for (const label of classified) expect(used.has(label), label).toBe(true);
   });
 });
