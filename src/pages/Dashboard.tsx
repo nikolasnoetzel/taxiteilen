@@ -1,56 +1,44 @@
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, CheckCircle2, CreditCard, Crown, Loader2, Plus } from "lucide-react";
-import { toast } from "sonner";
+import { ArrowRight, Crown, Loader2, Plus, UserRound } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
+import { ConnectStatus } from "@/components/ConnectStatus";
 import { RoutePath } from "@/components/RoutePath";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProfile } from "@/hooks/use-profile";
 import { useMyRides, type MyRide } from "@/hooks/use-rides";
 import { useRoutes } from "@/hooks/use-routes";
-import { api } from "@/lib/api";
+import { moneyOutcome } from "@/lib/money";
 import { formatDepartureShort, formatEuro } from "@/lib/format";
 
+// The badge says what happened to the booking; the money line next to it says
+// what happened to the money (from the payment row, see lib/money.ts — same
+// rule as RideDetail's "Deine Buchung").
 const membershipLabel: Record<string, { label: string; cls: string }> = {
   pending_payment: { label: "Zahlung ausstehend", cls: "bg-accent text-accent-foreground" },
   active: { label: "Dabei", cls: "bg-success text-success-foreground" },
-  cancelled_free: { label: "Storniert (erstattet)", cls: "bg-muted text-muted-foreground" },
-  cancelled_late: { label: "Storniert (einbehalten)", cls: "bg-muted text-muted-foreground" },
+  cancelled_free: { label: "Storniert", cls: "bg-muted text-muted-foreground" },
+  cancelled_late: { label: "Storniert", cls: "bg-muted text-muted-foreground" },
   no_show: { label: "Nicht erschienen", cls: "bg-destructive text-destructive-foreground" },
   expired: { label: "Abgelaufen", cls: "bg-muted text-muted-foreground" },
 };
 
 const Dashboard = () => {
   const { user, loading } = useAuth();
-  const navigate = useNavigate();
   const { data: profile } = useProfile();
   const { data: rides, isLoading } = useMyRides();
   const { data: routes } = useRoutes();
   const routeMap = new Map((routes ?? []).map((r) => [r.id, r]));
 
-  const { data: connect } = useQuery({
-    queryKey: ["connect-status", user?.id],
-    enabled: Boolean(user),
-    queryFn: api.connectStatus,
-  });
-
+  // Signed out: on to the login. <Navigate> navigates in an effect (a
+  // navigate() call during render is ignored on the first render, which left
+  // a blank page), and replace keeps /dashboard out of the history, so Back
+  // from the login returns to the page before instead of to a blank one.
   if (!loading && !user) {
-    navigate("/auth?redirect=/dashboard");
-    return null;
+    return <Navigate to={`/auth?redirect=${encodeURIComponent("/dashboard")}`} replace />;
   }
-
-  const startOnboarding = async () => {
-    try {
-      const res = await api.connectOnboarding();
-      if (res.url) window.location.href = res.url;
-      else toast.success("Zahlungsempfang ist bereits eingerichtet.");
-    } catch (err) {
-      toast.error((err as Error).message);
-    }
-  };
 
   const now = Date.now();
   const upcoming = (rides ?? []).filter(
@@ -70,14 +58,33 @@ const Dashboard = () => {
       ride.group.status === "cancelled"
         ? { label: "Fahrt abgesagt", cls: "bg-muted text-muted-foreground" }
         : membershipLabel[ride.membership.status] ?? membershipLabel.active;
+    const live = ["active", "pending_payment"].includes(ride.membership.status);
+    const outcome = moneyOutcome(ride.membership.status, ride.payment);
+    const amount = ride.payment ? formatEuro(ride.payment.amount_cents) : "";
+    // Initiators pay the driver, not the app: only a refund (after a takeover) concerns them
+    const moneyText =
+      outcome === "refunded"
+        ? `${amount} erstattet`
+        : isInitiator
+          ? null
+          : outcome === "kept"
+            ? `${amount} einbehalten`
+            : outcome === "processing"
+              ? `${amount} in Bearbeitung`
+              : outcome === "paid"
+                ? `${amount} gezahlt`
+                : live
+                  ? null
+                  : "nichts abgebucht";
 
     return (
       <Link
         to={`/fahrt/${ride.group.id}`}
-        className="group flex items-center gap-4 rounded-2xl border border-border/70 bg-card p-5 shadow-lift transition-all hover:-translate-y-0.5 hover:shadow-lift-lg"
+        className="group flex items-center gap-3 rounded-2xl border border-border/70 bg-card p-4 shadow-lift transition-all hover:-translate-y-0.5 hover:shadow-lift-lg max-md:active:scale-[0.99] sm:gap-4 sm:p-5"
       >
         <div className="min-w-0 flex-1">
-          <RoutePath from={from} to={to} compact className="[&_span]:!text-[15px]" />
+          {/* Phones: origin above destination, full names (no truncation) */}
+          <RoutePath from={from} to={to} compact stacked className="[&_span]:!text-[15px]" />
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
             <span className="font-semibold text-muted-foreground">
               {formatDepartureShort(ride.group.departure_at)}
@@ -88,9 +95,7 @@ const Dashboard = () => {
                 <Crown className="h-3 w-3" /> Initiator
               </span>
             )}
-            {ride.payment && ["paid", "retained", "transferred"].includes(ride.payment.status) && !isInitiator && (
-              <span className="text-muted-foreground">{formatEuro(ride.payment.amount_cents)} gezahlt</span>
-            )}
+            {moneyText && <span className="text-muted-foreground">{moneyText}</span>}
           </div>
         </div>
         <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-1" />
@@ -105,41 +110,30 @@ const Dashboard = () => {
       <main className="flex-1">
         <div className="container max-w-3xl py-10 md:py-14">
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
-            <h1 className="text-3xl font-bold md:text-4xl">
+            <h1 className="break-words text-3xl font-bold md:text-4xl">
               Moin{profile?.full_name ? `, ${profile.full_name.split(" ")[0]}` : ""} 👋
             </h1>
-            <p className="mt-2 text-muted-foreground">Deine Fahrten und Einstellungen.</p>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <p className="text-muted-foreground">Deine Fahrten und Einstellungen.</p>
+              <Link
+                to="/konto"
+                className="-my-1 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold underline underline-offset-4"
+              >
+                <UserRound className="h-4 w-4" aria-hidden /> Mein Konto
+              </Link>
+            </div>
           </motion.div>
 
-          {/* Connect status */}
+          {/* Connect status (shared with Mein Konto → Auszahlungen) */}
           <div className="mt-8 rounded-2xl border border-border/70 bg-card p-5 shadow-lift">
-            {connect?.onboarded ? (
-              <p className="flex items-center gap-2.5 text-sm">
-                <CheckCircle2 className="h-5 w-5 text-success" />
-                <span>
-                  <strong>Zahlungsempfang aktiv.</strong>{" "}
-                  <span className="text-muted-foreground">Auszahlungen laufen automatisch auf dein Konto.</span>
-                </span>
-              </p>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="flex items-center gap-2.5 text-sm">
-                  <CreditCard className="h-5 w-5 text-muted-foreground" />
-                  <span>
-                    <strong>Zahlungsempfang einrichten,</strong>{" "}
-                    <span className="text-muted-foreground">um Fahrten anbieten zu können.</span>
-                  </span>
-                </p>
-                <Button size="sm" onClick={startOnboarding}>Einrichten</Button>
-              </div>
-            )}
+            <ConnectStatus returnPath="/dashboard" />
           </div>
 
           {/* Upcoming */}
           <div className="mt-10">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="font-display text-xl font-bold">Kommende Fahrten</h2>
-              <Button size="sm" variant="outline" asChild>
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h2 className="min-w-0 font-display text-xl font-bold">Kommende Fahrten</h2>
+              <Button size="sm" variant="outline" className="h-11 shrink-0 md:h-9" asChild>
                 <Link to="/fahrt-erstellen"><Plus /> Neue Fahrt</Link>
               </Button>
             </div>
@@ -151,7 +145,7 @@ const Dashboard = () => {
               <div className="rounded-2xl border border-dashed border-border p-8 text-center">
                 <p className="text-sm text-muted-foreground">
                   Keine kommenden Fahrten.{" "}
-                  <Link to="/suche" className="font-semibold text-foreground underline underline-offset-4">
+                  <Link to="/suche" className="py-3 font-semibold text-foreground underline underline-offset-4">
                     Jetzt eine finden
                   </Link>
                 </p>

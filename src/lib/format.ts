@@ -47,6 +47,24 @@ export function formatPhoneHref(phone: string): string {
   return `tel:${phone.replace(/[^+\d]/g, "")}`;
 }
 
+// German area codes of the cities we serve (longest first wins). Unknown
+// codes fall back to the plain national number without a space.
+const DE_AREA_CODES = [
+  "6131", "6151", "7071", "9131",
+  "201", "203", "211", "221", "228", "231", "331", "341", "345", "351",
+  "421", "431", "441", "451", "511", "611", "711", "821", "871", "911",
+  "30", "40", "69", "89",
+].sort((a, b) => b.length - a.length);
+
+/** "+4943177070" → "0431 77070"; non-German numbers stay as stored. */
+export function formatPhoneDisplay(phone: string): string {
+  const digits = phone.replace(/[^+\d]/g, "");
+  if (!digits.startsWith("+49")) return phone;
+  const national = digits.slice(3);
+  const code = DE_AREA_CODES.find((c) => national.startsWith(c));
+  return code ? `0${code} ${national.slice(code.length)}` : `0${national}`;
+}
+
 /** Hours until departure, for policy display only (server decides for real). */
 export function hoursUntil(iso: string): number {
   return (new Date(iso).getTime() - Date.now()) / 3_600_000;

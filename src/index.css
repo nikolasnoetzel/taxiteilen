@@ -1,6 +1,4 @@
 @import "@fontsource-variable/schibsted-grotesk";
-@import "@fontsource/instrument-serif";
-@import "@fontsource/instrument-serif/400-italic.css";
 
 @tailwind base;
 @tailwind components;
@@ -51,8 +49,33 @@
     @apply border-border;
   }
 
+  /* Smooth in-page anchor jumps only for people who have not asked for reduced
+     motion. Page changes scroll instantly (src/components/ScrollToTop.tsx). */
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
   html {
-    scroll-behavior: smooth;
+    /* Anchor jumps (/#strecken) land below the sticky navbar */
+    scroll-padding-top: 5rem;
+    /* Native-app feel on iOS/Android: no grey tap flash, no font inflation */
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  /* No double-tap-to-zoom delay on interactive elements */
+  a,
+  button,
+  label,
+  summary,
+  select,
+  input,
+  textarea,
+  [role="button"] {
+    touch-action: manipulation;
   }
 
   body {
@@ -71,14 +94,6 @@
 }
 
 @layer components {
-  /* Serif accent for single words inside display headlines */
-  .serif-accent {
-    font-family: "Instrument Serif", Georgia, serif;
-    font-style: italic;
-    font-weight: 400;
-    letter-spacing: -0.01em;
-  }
-
   /* Soft layered card shadow */
   .shadow-lift {
     box-shadow:
@@ -106,6 +121,14 @@
     background-position: center;
   }
 
+  /* Vertical variant of the route line (stacked A→B on narrow cards) */
+  .route-dash-v {
+    background-image: linear-gradient(to bottom, hsl(var(--foreground) / 0.35) 45%, transparent 45%);
+    background-size: 1.5px 8px;
+    background-repeat: repeat-y;
+    background-position: center;
+  }
+
   /* Ticket edge notches (boarding-pass cards) */
   .ticket-notch {
     position: relative;
@@ -123,4 +146,54 @@
   }
   .ticket-notch::before { left: -9px; }
   .ticket-notch::after { right: -9px; }
+}
+
+/* ---------------------------------------------------------------------------
+   Home hero slideshow (src/components/home/HeroSlideshow.tsx)
+   Object position per slide comes in as custom properties: --pos-l for the
+   landscape files, --pos-p for the portrait crops (same media query as the
+   <source media> in the <picture>).
+--------------------------------------------------------------------------- */
+.hero-img {
+  object-position: var(--pos-l, 50% 50%);
+}
+@media (max-aspect-ratio: 3/4) {
+  .hero-img {
+    object-position: var(--pos-p, 50% 50%);
+  }
+}
+.hero-slide {
+  transition: opacity 1.6s ease-in-out;
+}
+/* Very subtle Ken Burns: only set by JS when motion is allowed. */
+@keyframes hero-kenburns {
+  from { transform: scale(1); }
+  to { transform: scale(1.06); }
+}
+.hero-kenburns {
+  animation: hero-kenburns 10s ease-out forwards;
+  will-change: transform;
+}
+.hero-paused .hero-kenburns {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-slide { transition: none; }
+  .hero-kenburns { animation: none; }
+}
+
+@layer utilities {
+  /* Horizontal scrollers (chip rows) without a visible scrollbar */
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Fixed/sticky bottom UI: keep clear of the iPhone home indicator */
+  .pb-safe {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
 }

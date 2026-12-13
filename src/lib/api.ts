@@ -1,5 +1,8 @@
 // Typed wrappers around the edge functions, with German error translation.
 import { supabase } from "@/integrations/supabase/client";
+import { safeInternalPath } from "@/lib/redirect";
+
+const GENERIC_ERROR = "Etwas ist schiefgelaufen. Bitte versuche es erneut.";
 
 const ERROR_MESSAGES: Record<string, string> = {
   not_authenticated: "Bitte melde dich zuerst an.",
@@ -7,7 +10,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   connect_onboarding_required: "Richte zuerst den Zahlungsempfang ein, um Fahrten anzubieten.",
   group_not_found: "Diese Fahrt existiert nicht mehr.",
   group_not_joinable: "Dieser Fahrt kann nicht mehr beigetreten werden.",
-  too_close_to_departure: "Die Abfahrt ist zu knapp — Beitritt ist bis 1 Stunde vorher möglich.",
+  too_close_to_departure: "Die Abfahrt ist zu knapp. Beitreten kannst du bis 1 Stunde vor Abfahrt.",
   already_member: "Du bist bei dieser Fahrt bereits dabei.",
   not_enough_seats: "Nicht genügend freie Plätze.",
   departure_too_soon: "Die Abfahrt muss mindestens 1 Stunde in der Zukunft liegen.",
@@ -22,10 +25,127 @@ const ERROR_MESSAGES: Record<string, string> = {
   ride_not_departed: "Das geht erst nach der Abfahrt.",
   window_closed: "Das Zeitfenster dafür ist abgelaufen.",
   dispute_already_open: "Du hast bereits ein Problem gemeldet.",
+  dispute_window_closed:
+    "Probleme kannst du nur bis 48 Stunden nach der Abfahrt melden. Diese Frist ist abgelaufen.",
   payout_already_done: "Die Auszahlung ist bereits erfolgt.",
   dispute_not_found: "Dieser Fall ist bereits entschieden oder existiert nicht.",
+  membership_changed:
+    "Deine Buchung hat sich gerade geändert. Bitte lade die Seite neu und prüfe den aktuellen Stand.",
+  // mark-no-show: the initiator marks someone else's seat, so not "Deine Buchung"
+  rider_booking_changed:
+    "Die Buchung dieses Mitfahrers hat sich gerade geändert, zum Beispiel durch eine Stornierung. Bitte lade die Seite neu und prüfe den aktuellen Stand.",
+  // Admin (resolve-dispute). These only stand in when the function sends no
+  // text of its own (see SERVER_TEXT_FIRST).
+  chargeback_decision_required:
+    "Bei einer Kartenrückbuchung entscheidet die Bank über das Geld, erstatten oder auflösen geht hier nicht. Schließe den Fall mit „Auszahlung freigeben“ (Rückbuchung gewonnen oder Verlust übernommen) oder mit „Rückbuchung verloren“.",
+  transfer_exists_check_by_hand:
+    "Die Auszahlung an den Initiator ist doch erfolgt (jetzt vermerkt), deshalb wurde nichts erstattet. Erstatte erst, nachdem du den Transfer im Stripe-Dashboard zurückgebucht hast, oder schließe den Fall mit „Auszahlung freigeben“.",
+  chargeback_open:
+    "Für diese Zahlung läuft eine Kartenrückbuchung, Stripe lässt keine Erstattung zu. Entscheide zuerst die Rückbuchung und dann diesen Fall.",
+  not_a_chargeback: "„Rückbuchung verloren“ gibt es nur für Kartenrückbuchungen.",
+  chargeback_not_found: "Diese Rückbuchung finden wir bei Stripe nicht. Prüfe sie im Stripe-Dashboard.",
+  chargeback_not_lost:
+    "Stripe führt die Rückbuchung noch nicht als verloren. „Rückbuchung verloren“ geht erst, wenn sie verloren oder akzeptiert ist – trägt die Plattform den Verlust, gib stattdessen die Auszahlung frei.",
+  chargeback_payment_not_found: "Zu dieser Rückbuchung gibt es in der Fahrt keine Zahlung.",
+  group_not_dissolvable: "Die Fahrt kann in ihrem jetzigen Status nicht aufgelöst werden. Bitte lade die Seite neu.",
+  // Thrown after the money step: only closing the case failed. The same
+  // decision again is safe (refunds are idempotent, strike and mails follow the close).
+  update_failed:
+    "Die Entscheidung wurde ausgeführt, der Fall konnte aber nicht als entschieden gespeichert werden. Bitte wähle dieselbe Entscheidung noch einmal.",
   forbidden: "Dafür fehlt dir die Berechtigung.",
+  invalid_email: "Bitte gib eine gültige E-Mail-Adresse ein.",
+  weak_password: "Dein Passwort braucht mindestens 8 Zeichen.",
+  invalid_name: "Bitte gib deinen vollständigen Namen ein.",
+  terms_required: "Bitte akzeptiere AGB und Datenschutzerklärung.",
+  rate_limited: "Zu viele Versuche. Bitte warte einen Moment.",
+  signup_failed: "Die Registrierung hat nicht geklappt. Bitte versuche es erneut.",
+  invalid_flight_number: "Bitte gib eine gültige Flugnummer ein, z. B. LH2042.",
+  not_an_airport_pickup: "Flugnummern gibt es nur bei Fahrten ab dem Flughafen.",
+  ride_closed: "Diese Fahrt ist bereits abgeschlossen.",
+  invalid_request: "Ungültige Anfrage.",
+  method_not_allowed: "Ungültige Anfrage.",
+  missing_fields: "Da fehlt noch eine Angabe. Bitte prüfe deine Eingaben.",
+  invalid_direction: "Bitte wähle, ob du zum oder vom Flughafen fährst.",
+  invalid_departure: "Bitte wähle ein gültiges Datum und eine Uhrzeit.",
+  create_failed: "Das hat gerade nicht geklappt. Bitte versuche es erneut.",
+  profile_not_found: "Dein Profil wurde nicht gefunden. Bitte melde dich neu an.",
+  reserve_failed: "Der Platz konnte gerade nicht reserviert werden. Bitte versuche es erneut.",
+  checkout_in_progress: "Deine Zahlung wird gerade schon vorbereitet. Bitte versuche es in ein paar Sekunden erneut.",
+  reservation_expired: "Deine Platzreservierung ist abgelaufen. Bitte lade die Seite neu und versuche es erneut.",
+  email_rate_limited:
+    "An diese Adresse haben wir gerade erst eine E-Mail geschickt. Bitte warte ein wenig und versuch es dann noch einmal.",
+  email_failed: "Wir konnten dir gerade keine E-Mail schicken. Bitte versuch es in ein paar Minuten noch einmal.",
+  // Mein Konto (account-email, account-password, account-export, account-delete, stripe-customer-portal)
+  invalid_phone: "Bitte gib eine gültige Handynummer ein, z. B. 0171 1234567 oder +49 171 1234567.",
+  account_deleted: "Dieses Konto wurde gelöscht.",
+  email_unchanged: "Das ist schon deine aktuelle E-Mail-Adresse.",
+  email_taken: "Mit dieser E-Mail-Adresse gibt es schon ein Konto. Bitte nimm eine andere.",
+  wrong_password: "Das aktuelle Passwort stimmt nicht.",
+  same_password: "Das neue Passwort muss sich vom aktuellen unterscheiden.",
+  reauth_rate_limited: "Zu viele Versuche mit dem aktuellen Passwort. Bitte warte 15 Minuten und versuch es dann noch einmal.",
+  reauth_failed: "Wir konnten dein Passwort gerade nicht prüfen. Bitte versuch es in ein paar Minuten noch einmal.",
+  invalid_code: "Die Codes stimmen nicht. Bitte prüfe die 8 Ziffern aus beiden E-Mails.",
+  invalid_code_new: "Der Code für die neue Adresse stimmt nicht. Bitte prüfe die 8 Ziffern aus der E-Mail an die neue Adresse.",
+  invalid_code_old:
+    "Der Code für deine bisherige Adresse stimmt nicht. Bitte prüfe die 8 Ziffern aus der E-Mail an deine bisherige Adresse.",
+  code_expired: "Der Code ist abgelaufen oder wurde zu oft falsch eingegeben. Bitte fordere einen neuen an.",
+  email_change_failed: "Die E-Mail-Adresse konnte gerade nicht geändert werden. Bitte versuch es erneut.",
+  password_change_failed: "Das Passwort konnte gerade nicht geändert werden. Bitte versuch es erneut.",
+  portal_not_configured: "Die Kartenverwaltung ist gerade nicht verfügbar. Bitte versuch es später noch einmal.",
+  portal_failed: "Die Kartenverwaltung konnte gerade nicht geöffnet werden. Bitte versuch es erneut.",
+  export_failed: "Deine Daten konnten gerade nicht zusammengestellt werden. Bitte versuch es erneut.",
+  deletion_blocked: "Dein Konto kann gerade noch nicht gelöscht werden.",
+  deletion_failed: "Dein Konto konnte gerade nicht gelöscht werden. Bitte versuch es erneut.",
+  stripe_cleanup_failed:
+    "Deine Angaben bei Stripe konnten gerade nicht entfernt werden, deshalb ist dein Konto noch nicht gelöscht. Bitte versuch es in ein paar Minuten noch einmal.",
+  internal: GENERIC_ERROR,
 };
+
+const NETWORK_ERROR = "Keine Verbindung. Bitte prüfe dein Internet und versuche es noch einmal.";
+
+/**
+ * Codes whose server text carries what the reader needs for this very case
+ * (how many payments, which decision is left, how long to wait): that text
+ * wins, the entry in ERROR_MESSAGES is only the fallback. For every other code
+ * our own text wins.
+ */
+const SERVER_TEXT_FIRST = new Set([
+  // claimAddressSlot: "warte eine Minute" vs. "in der letzten Stunde schon mehrere"
+  "email_rate_limited",
+  "chargeback_decision_required",
+  "transfer_exists_check_by_hand",
+  "payout_already_done",
+  "chargeback_open",
+  "not_a_chargeback",
+  "chargeback_not_found",
+  "chargeback_not_lost", // names Stripe's current dispute status
+  "chargeback_payment_not_found",
+  "group_not_dissolvable", // names the ride's status
+  "deletion_blocked", // names every reason that blocks the deletion
+  "email_failed", // account-delete / account-email say what did NOT happen
+]);
+
+function errorText(code: string, serverMessage: string | undefined): string {
+  if (SERVER_TEXT_FIRST.has(code)) return serverMessage ?? ERROR_MESSAGES[code] ?? GENERIC_ERROR;
+  return ERROR_MESSAGES[code] ?? serverMessage ?? GENERIC_ERROR;
+}
+
+/**
+ * A failed edge-function call: the German text as message, plus the backend
+ * error code ("network" when no response arrived) and the HTTP status if one
+ * came back — e.g. to tell a 429 apart (isRateLimitError in lib/otp.ts).
+ */
+export class ApiRequestError extends Error {
+  readonly code: string;
+  readonly status?: number;
+
+  constructor(message: string, code: string, status?: number) {
+    super(message);
+    this.name = "ApiRequestError";
+    this.code = code;
+    this.status = status;
+  }
+}
 
 export interface AdminDispute {
   dispute: {
@@ -35,6 +155,12 @@ export interface AdminDispute {
     reason: string;
     status: string;
     created_at: string;
+    /**
+     * Who opened the case (migration 20261211090000_dispute_integrity).
+     * Missing while an older admin-list-disputes is deployed: then the reason
+     * prefix tells (see disputeKind in Admin.tsx).
+     */
+    source?: "user" | "stripe_chargeback" | "stripe_partial_refund";
   };
   group: {
     id: string;
@@ -51,26 +177,77 @@ export interface AdminDispute {
 async function invoke<T>(fn: string, body: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.functions.invoke(fn, { body });
   if (error) {
-    // supabase-js wraps non-2xx responses; try to extract our error code
+    // No response at all (offline, flaky mobile network): context is the fetch error
+    if (error.name === "FunctionsFetchError") throw new ApiRequestError(NETWORK_ERROR, "network");
+    // supabase-js wraps non-2xx responses; read our { error, message } body if there is one
     let code = "internal";
-    try {
-      const ctx = (error as { context?: Response }).context;
-      if (ctx) {
+    let serverMessage: string | undefined;
+    const ctx = (error as { context?: Partial<Response> }).context;
+    const status = typeof ctx?.status === "number" ? ctx.status : undefined;
+    if (typeof ctx?.json === "function") {
+      try {
         const parsed = await ctx.json();
-        code = parsed.error ?? code;
-        if (!ERROR_MESSAGES[code] && parsed.message) {
-          throw new Error(parsed.message);
+        if (typeof parsed?.error === "string") code = parsed.error;
+        // ApiError(code) without a text sends the code itself as message: never show that raw
+        if (typeof parsed?.message === "string" && parsed.message && parsed.message !== code) {
+          serverMessage = parsed.message;
         }
+      } catch {
+        /* not JSON, e.g. a gateway error page */
       }
-    } catch (inner) {
-      if (inner instanceof Error && inner.message && !("context" in (inner as object))) throw inner;
     }
-    throw new Error(ERROR_MESSAGES[code] ?? "Etwas ist schiefgelaufen. Bitte versuche es erneut.");
+    throw new ApiRequestError(errorText(code, serverMessage), code, status);
   }
   if (data?.error) {
-    throw new Error(ERROR_MESSAGES[data.error] ?? data.message ?? "Etwas ist schiefgelaufen.");
+    const serverMessage =
+      typeof data.message === "string" && data.message && data.message !== data.error ? data.message : undefined;
+    throw new ApiRequestError(errorText(String(data.error), serverMessage), String(data.error));
   }
   return data as T;
+}
+
+/** Where StripeOnboarding continues after Stripe sends the user back. */
+export const ONBOARDING_NEXT_KEY = "taxiteilen.onboarding.next";
+
+/** CreateRide's form draft (sessionStorage), kept across the Stripe onboarding detour. */
+export const CREATE_RIDE_DRAFT_KEY = "taxiteilen.createRide.draft";
+
+/** Stripe's return_url is fixed — remember where onboarding was started (same-site paths only). */
+export function rememberOnboardingReturn(path: string) {
+  const next = safeInternalPath(path, null);
+  try {
+    if (next) sessionStorage.setItem(ONBOARDING_NEXT_KEY, next);
+    else sessionStorage.removeItem(ONBOARDING_NEXT_KEY);
+  } catch {
+    /* private mode: falls back to /fahrt-erstellen */
+  }
+}
+
+/**
+ * Opens an empty tab for a Stripe page right away, inside the tap: Safari/iOS
+ * only allows window.open during the user gesture, not after an awaited
+ * request. The tab shows a short note until the caller sets its location (or
+ * closes it). null when the browser blocked the popup.
+ */
+export function openPendingTab(): Window | null {
+  const tab = window.open("", "_blank");
+  if (!tab) return null;
+  try {
+    tab.opener = null; // the Stripe page must not reach back into ours
+    const doc = tab.document;
+    doc.documentElement.lang = "de"; // screen readers read the note in German
+    const viewport = doc.createElement("meta");
+    viewport.name = "viewport";
+    viewport.content = "width=device-width, initial-scale=1";
+    doc.head.appendChild(viewport);
+    doc.title = "Stripe wird geöffnet …";
+    doc.body.textContent = "Stripe wird geöffnet …";
+    doc.body.style.font = "16px system-ui, sans-serif";
+    doc.body.style.padding = "24px";
+  } catch {
+    /* cosmetic only */
+  }
+  return tab;
 }
 
 export const api = {
@@ -106,14 +283,78 @@ export const api = {
 
   resolveDispute: (input: {
     dispute_id: string;
-    resolution: "resolved_refund" | "resolved_payout" | "resolved_dissolve";
+    // resolved_chargeback_lost: card chargebacks only (resolve-dispute), the bank refunded the rider
+    resolution: "resolved_refund" | "resolved_payout" | "resolved_dissolve" | "resolved_chargeback_lost";
     note?: string;
     strike_initiator?: boolean;
-  }) => invoke<{ status: string }>("resolve-dispute", input),
+  }) =>
+    invoke<{
+      status: string;
+      decision?: string;
+      refunds?: number;
+      /** Dissolve: refunds that failed for a passing reason; cron-payout's sweep finishes them. */
+      refunds_pending?: number;
+      /** Dissolve: refunds Stripe refused because of an open card chargeback; the bank decides. */
+      chargeback_pending?: number;
+    }>("resolve-dispute", input),
 
   connectStatus: () =>
-    invoke<{ onboarded: boolean; has_account: boolean }>("stripe-connect-status", {}),
+    invoke<{
+      onboarded: boolean;
+      has_account: boolean;
+      details_submitted?: boolean;
+      payouts_enabled?: boolean;
+      requirements_due?: number;
+    }>("stripe-connect-status", {}),
 
   connectOnboarding: () =>
-    invoke<{ url?: string; already_complete?: boolean }>("stripe-connect-onboarding", {}),
+    invoke<{ url?: string; already_complete?: boolean; dashboard_url?: string }>("stripe-connect-onboarding", {}),
+
+  setFlight: (ride_group_id: string, flight_number: string | null) =>
+    // monitoring: whether delay alerts actually go out (FLIGHT_API_KEY configured)
+    invoke<{ ok: true; flight_number: string | null; monitoring?: boolean }>("set-flight", { ride_group_id, flight_number }),
+
+  // Account e-mails are sent by our own functions (Resend), not Supabase Auth
+  signUp: (input: { email: string; password: string; full_name: string; phone?: string; terms_accepted: boolean; next?: string }) =>
+    invoke<{ ok: true }>("auth-signup", input),
+
+  resendConfirmation: (email: string, password: string, next?: string) =>
+    invoke<{ ok: true }>("auth-signup", { email, password, resend: true, next }),
+
+  recoverPassword: (email: string) => invoke<{ ok: true }>("auth-recover", { email }),
+
+  // ----- Mein Konto -----
+  /**
+   * Sends one 8-digit code to the NEW and another to the current (old)
+   * address; the current password is required as well. Both codes are needed
+   * to confirm, so a stolen session alone cannot move the login elsewhere.
+   */
+  startEmailChange: (new_email: string, password: string) =>
+    invoke<{ ok: true; email: string; old_email: string; expires_in_seconds: number }>("account-email", {
+      action: "start",
+      new_email,
+      password,
+    }),
+
+  /** Makes the new address the login address; call supabase.auth.refreshSession() afterwards. */
+  confirmEmailChange: (code_new: string, code_old: string) =>
+    invoke<{ ok: true; email: string }>("account-email", { action: "confirm", code_new, code_old }),
+
+  cancelEmailChange: () => invoke<{ ok: true }>("account-email", { action: "cancel" }),
+
+  changePassword: (current_password: string, new_password: string) =>
+    invoke<{ ok: true }>("account-password", { current_password, new_password }),
+
+  /** Stripe Customer Portal for the own saved cards (open the URL in the same tab). */
+  customerPortal: () => invoke<{ url: string }>("stripe-customer-portal", {}),
+
+  /** JSON export of the own data ("Meine Daten herunterladen"). */
+  exportMyData: () => invoke<Record<string, unknown> & { format: string; generated_at: string }>("account-export", {}),
+
+  /** Step 1 of "Konto löschen": what still blocks the deletion (nothing changes). */
+  checkAccountDeletion: () =>
+    invoke<{ can_delete: boolean; blockers: { code: string; message: string }[] }>("account-delete", { check: true }),
+
+  /** Step 2: deletes and anonymises the account; sign out locally afterwards. */
+  deleteAccount: () => invoke<{ ok: true; deleted: true }>("account-delete", { confirm: true }),
 };

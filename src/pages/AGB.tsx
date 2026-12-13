@@ -10,18 +10,19 @@ const AGB = () => {
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <Navbar />
-      <main className="flex-1 px-4 py-12">
+      <main className="flex-1 px-5 py-10 md:px-4 md:py-12">
         <article className="mx-auto max-w-[720px] space-y-8">
           <header className="space-y-3">
-            <h1 className="font-display text-3xl font-bold text-foreground sm:text-4xl">
+            <h1 className="hyphens-auto break-words font-display text-2xl font-bold text-foreground min-[375px]:text-3xl sm:text-4xl">
               Allgemeine Geschäftsbedingungen
             </h1>
             <Badge variant="outline" className="text-muted-foreground">
-              Zuletzt aktualisiert: 7. Juli 2026
+              Zuletzt aktualisiert: 12. Dezember 2026
             </Badge>
           </header>
 
-          <div className="space-y-6 text-base leading-relaxed text-foreground/90">
+          {/* Phones: hyphenation (lang="de") keeps long compound words off the screen edge */}
+          <div className="space-y-6 break-words text-base leading-relaxed text-foreground/90 max-sm:hyphens-auto">
             <section className="space-y-4">
               <h2 className="font-display text-xl font-bold text-foreground">§ 1 Geltungsbereich und Vertragsparteien</h2>
               <p>TaxiTeilen (<Placeholder>[BETREIBER]</Placeholder>) betreibt eine Plattform zur Koordination geteilter Taxifahrten. TaxiTeilen ist ausschließlich Koordinationsdienstleister und weder Beförderungsunternehmen noch Vertragspartner der Taxiunternehmen. Der Beförderungsvertrag kommt ausschließlich zwischen dem Initiator und dem gebuchten Taxiunternehmen zustande.</p>
@@ -42,11 +43,11 @@ const AGB = () => {
               <p>Der Initiator legt eine Fahrt an und ist verpflichtet:</p>
               <ul className="list-disc space-y-2 pl-6">
                 <li>vor Veröffentlichung der Fahrt ein Auszahlungskonto über Stripe einzurichten,</li>
-                <li>das Taxi rechtzeitig — spätestens 60 Minuten vor der geplanten Abfahrt — telefonisch zu bestellen,</li>
+                <li>für die vereinbarte Abfahrt ein Taxi zu bestellen oder am Taxistand zu nehmen,</li>
                 <li>den Taxifahrer direkt zu bezahlen und</li>
                 <li>die Gruppe über Treffpunkt und Details zu informieren.</li>
               </ul>
-              <p>Als Gegenleistung erhält der Initiator die Fahrtanteile aller zahlenden Mitfahrenden automatisch ausgezahlt (ca. 48 Stunden nach Abfahrt). Sagt der Initiator eine Fahrt weniger als 24 Stunden vor Abfahrt ab oder erscheint er nicht, erhalten alle Mitfahrenden ihre Zahlung vollständig zurück; das Konto des Initiators wird verwarnt und nach drei Verwarnungen gesperrt.</p>
+              <p>Als Gegenleistung erhält der Initiator die Fahrtanteile aller zahlenden Mitfahrenden automatisch ausgezahlt, frühestens 48 Stunden nach Abfahrt. Meldet ein Nutzer bis dahin, dass die Fahrt nicht stattgefunden hat, wird die Auszahlung bis zur Klärung ausgesetzt (§ 6). Sagt der Initiator eine Fahrt weniger als 24 Stunden vor Abfahrt ab oder erscheint er nicht, erhalten alle Mitfahrenden ihre Zahlung vollständig zurück; das Konto des Initiators wird verwarnt und nach drei Verwarnungen gesperrt.</p>
             </section>
 
             <section className="space-y-4">
@@ -55,36 +56,36 @@ const AGB = () => {
               <div className="rounded-lg border border-border bg-card p-4">
                 <p className="text-sm"><strong>Beispiel:</strong> Strecke mit Festpreis 120 €, 4 Plätze → Anteil 30 € pro Platz. Ein Mitfahrender zahlt 34,50 € (30 € Anteil + 4,50 € Servicegebühr). Der Initiator zahlt das Taxi (120 €) und erhält je Mitfahrenden 30 € ausgezahlt.</p>
               </div>
-              <p>Der Anteil pro Platz richtet sich nach den angebotenen Plätzen, nicht nach der tatsächlichen Belegung. Weicht der Taxameterpreis vom Festpreis ab, geht dies zu Lasten bzw. zu Gunsten des Initiators.</p>
+              <p>Der Anteil pro Platz richtet sich nach den angebotenen Plätzen, nicht nach der tatsächlichen Belegung. Einen Platz, der frei bleibt, trägt der Initiator. Die Anteile der Mitfahrenden richten sich immer nach dem Festpreis und ändern sich nicht, wenn der Fahrer einen anderen Betrag verlangt. Wo mit dem Taxiunternehmen ein Festpreis vereinbart werden kann, vereinbart der Initiator ihn bei der Bestellung. Verlangt der Fahrer mehr als den Festpreis, trägt der Initiator die Differenz.</p>
               <p>Die Zahlung erfolgt über Stripe (Karte, Apple Pay, Google Pay). Die Beträge werden bis zur Auszahlung an den Initiator treuhänderisch auf dem Stripe-Konto der Plattform gehalten. TaxiTeilen ist kein Zahlungsdienstleister im Sinne des Zahlungsdiensteaufsichtsgesetzes (ZAG), da die Zahlungsabwicklung ausschließlich durch Stripe als lizenziertem Zahlungsdienstleister erfolgt.</p>
             </section>
 
             <section className="space-y-4">
               <h2 className="font-display text-xl font-bold text-foreground">§ 6 Stornierung und Rücktritt</h2>
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-sm">
-                  <thead>
+              <div className="sm:overflow-x-auto">
+                <table className="block w-full border-collapse text-base sm:table sm:text-sm">
+                  <thead className="hidden sm:table-header-group">
                     <tr className="border-b border-border">
                       <th className="p-3 text-left font-semibold text-foreground">Fall</th>
                       <th className="p-3 text-left font-semibold text-foreground">Folge</th>
                     </tr>
                   </thead>
-                  <tbody>
-                    <tr className="border-b border-border">
-                      <td className="p-3">Mitfahrender storniert mindestens 24 Stunden vor Abfahrt</td>
-                      <td className="p-3">Kostenfrei; vollständige Rückerstattung (Anteil + Servicegebühr)</td>
+                  <tbody className="block sm:table-row-group">
+                    <tr className="block border-b border-border py-3.5 sm:table-row sm:py-0">
+                      <td className="block p-0 font-semibold text-foreground sm:table-cell sm:p-3 sm:font-normal sm:text-inherit">Mitfahrender storniert mindestens 24 Stunden vor Abfahrt</td>
+                      <td className="mt-1 block p-0 sm:mt-0 sm:table-cell sm:p-3">Kostenfrei; vollständige Rückerstattung (Anteil + Servicegebühr)</td>
                     </tr>
-                    <tr className="border-b border-border">
-                      <td className="p-3">Mitfahrender storniert weniger als 24 Stunden vor Abfahrt oder erscheint nicht</td>
-                      <td className="p-3">Keine Rückerstattung; der Anteil wird dem Initiator ausgezahlt, die Servicegebühr verbleibt bei TaxiTeilen</td>
+                    <tr className="block border-b border-border py-3.5 sm:table-row sm:py-0">
+                      <td className="block p-0 font-semibold text-foreground sm:table-cell sm:p-3 sm:font-normal sm:text-inherit">Mitfahrender storniert weniger als 24 Stunden vor Abfahrt oder erscheint nicht</td>
+                      <td className="mt-1 block p-0 sm:mt-0 sm:table-cell sm:p-3">Keine Rückerstattung; der Anteil wird dem Initiator ausgezahlt, die Servicegebühr verbleibt bei TaxiTeilen</td>
                     </tr>
-                    <tr className="border-b border-border">
-                      <td className="p-3">Initiator sagt mindestens 24 Stunden vor Abfahrt ab</td>
-                      <td className="p-3">Mitfahrende können die Fahrt als neuer Initiator übernehmen; andernfalls wird die Fahrt aufgelöst und alle Zahlungen werden vollständig erstattet</td>
+                    <tr className="block border-b border-border py-3.5 sm:table-row sm:py-0">
+                      <td className="block p-0 font-semibold text-foreground sm:table-cell sm:p-3 sm:font-normal sm:text-inherit">Initiator sagt mindestens 24 Stunden vor Abfahrt ab</td>
+                      <td className="mt-1 block p-0 sm:mt-0 sm:table-cell sm:p-3">Mitfahrende können die Fahrt als neuer Initiator übernehmen; andernfalls wird die Fahrt aufgelöst und alle Zahlungen werden vollständig erstattet</td>
                     </tr>
-                    <tr>
-                      <td className="p-3">Initiator sagt weniger als 24 Stunden vor Abfahrt ab oder erscheint nicht</td>
-                      <td className="p-3">Vollständige Rückerstattung an alle Mitfahrenden; Verwarnung des Initiators (drei Verwarnungen führen zur Kontosperrung)</td>
+                    <tr className="block pt-3.5 sm:table-row sm:pt-0">
+                      <td className="block p-0 font-semibold text-foreground sm:table-cell sm:p-3 sm:font-normal sm:text-inherit">Initiator sagt weniger als 24 Stunden vor Abfahrt ab oder erscheint nicht</td>
+                      <td className="mt-1 block p-0 sm:mt-0 sm:table-cell sm:p-3">Vollständige Rückerstattung an alle Mitfahrenden; Verwarnung des Initiators (drei Verwarnungen führen zur Kontosperrung)</td>
                     </tr>
                   </tbody>
                 </table>
@@ -116,8 +117,8 @@ const AGB = () => {
 
             <section className="space-y-4">
               <h2 className="font-display text-xl font-bold text-foreground">§ 10 Anwendbares Recht und Gerichtsstand</h2>
-              <p>Es gilt deutsches Recht unter Ausschluss des UN-Kaufrechts. Gerichtsstand für Kaufleute ist <Placeholder>[STADT des Betreibers]</Placeholder>.</p>
-              <p>Stand: 7. Juli 2026</p>
+              <p>Es gilt deutsches Recht unter Ausschluss des UN-Kaufrechts. Gerichtsstand für Kaufleute ist München.</p>
+              <p>Stand: 12. Dezember 2026</p>
             </section>
           </div>
         </article>

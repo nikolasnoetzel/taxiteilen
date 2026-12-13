@@ -5,10 +5,15 @@ export default {
   darkMode: ["class"],
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   prefix: "",
+  future: {
+    // Touch devices: no "sticky" hover styles after a tap (desktop unchanged)
+    hoverOnlyWhenSupported: true,
+  },
   theme: {
     container: {
       center: true,
-      padding: "1.25rem",
+      // 1.25rem everywhere; grows only for the notch in iPhone landscape (viewport-fit=cover)
+      padding: "max(1.25rem, env(safe-area-inset-left), env(safe-area-inset-right))",
       screens: {
         "2xl": "1200px",
       },
@@ -17,7 +22,6 @@ export default {
       fontFamily: {
         display: ["'Schibsted Grotesk Variable'", "system-ui", "sans-serif"],
         body: ["'Schibsted Grotesk Variable'", "system-ui", "sans-serif"],
-        serif: ["'Instrument Serif'", "Georgia", "serif"],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -56,6 +60,11 @@ export default {
         card: {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
+        },
+        /* Deep night ink for photo overlays and the night section (always dark). */
+        night: {
+          DEFAULT: "hsl(24 12% 6%)",
+          soft: "hsl(24 9% 11%)",
         },
       },
       borderRadius: {

@@ -102,16 +102,17 @@ try {
 
   // 1. Landing
   await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
-  // Unterhalb des Folds animiert framer-motion per whileInView — die Knoten
-  // sind da, aber (noch) nicht "visible"; daher state: attached prüfen.
-  await check("Landing: Beliebte Strecken mit Routen-Karte", async () => {
-    await page.getByText("Beliebte Strecken", { exact: false }).first().waitFor({ state: "attached", timeout: 15000 });
+  // Die Startseite liest Strecken und Preise aus dem committeten Snapshot
+  // (src/content/routes.snapshot.json), nicht aus den Fixtures. Kiel ↔ HAM
+  // kostet dort ebenfalls 150 €, zu viert also 43,13 € pro Person.
+  await check("Landing: Streckenverzeichnis mit allen Flughäfen", async () => {
+    await page.getByText(/\d+ Flughäfen, \d+ Strecken/).first().waitFor({ state: "attached", timeout: 15000 });
     await page.getByText("Hamburg Airport", { exact: false }).first().waitFor({ state: "attached", timeout: 15000 });
   });
   await check("Landing: Preis pro Person = 43,13 € (37,50 € + 15 %)", () =>
-    page.getByText("43,13", { exact: false }).first().waitFor({ timeout: 15000 }));
+    page.getByText("43,13", { exact: false }).first().waitFor({ state: "attached", timeout: 15000 }));
   await check("Landing: 15 %-Servicegebühr kommuniziert", () =>
-    page.getByText("15 % Servicegebühr", { exact: false }).first().waitFor({ timeout: 5000 }));
+    page.getByText(/15\s*%\s*Servicegebühr/).first().waitFor({ state: "attached", timeout: 5000 }));
   await page.screenshot({ path: `${SCREEN_DIR}/landing.png`, fullPage: false });
 
   // 2. Suche

@@ -15,7 +15,7 @@ export function LogoMark({ className }: { className?: string }) {
         strokeDasharray="0.1 4.4"
       />
       <circle cx="9" cy="22.5" r="2.6" fill="#141414" />
-      <circle cx="23" cy="9.5" r="2.6" fill="none" stroke="#141414" strokeWidth="2.2" />
+      <circle cx="23" cy="9.5" r="2.6" fill="#F5C518" stroke="#141414" strokeWidth="2.2" />
     </svg>
   );
 }

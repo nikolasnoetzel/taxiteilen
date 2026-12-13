@@ -2,23 +2,36 @@
 <html lang="de">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TaxiTeilen — Ein Taxi. Geteilt ist es fair.</title>
-    <meta name="description" content="Teile dein Flughafen-Taxi und spare bis zu 75 %. Fester Streckenpreis, faire Aufteilung, sichere Bezahlung, kostenlose Stornierung bis 24 h vor Abfahrt.">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!--app-head:start-->
+    <!-- Defaults for the dev server and dist/spa.html. scripts/prerender.mjs
+         replaces everything between the two app-head markers with the page's
+         own head tags (src/prerender/entries.ts → renderHeadTags). -->
+    <title>TaxiTeilen</title>
+    <meta name="description" content="Teil dir das Taxi vom Flughafen in die Stadt. Fester Streckenpreis, Anteil vorab bezahlt." />
+    <!--app-head:end-->
+    <!-- iOS Safari must not turn phone numbers in the prerendered text into links before hydration -->
+    <meta name="format-detection" content="telephone=no" />
     <meta name="author" content="TaxiTeilen" />
     <meta name="theme-color" content="#FAF9F5" />
-
-    <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta property="og:title" content="TaxiTeilen — Ein Taxi. Geteilt ist es fair.">
-    <meta name="twitter:title" content="TaxiTeilen — Ein Taxi. Geteilt ist es fair.">
-    <meta property="og:description" content="Teile dein Flughafen-Taxi und spare bis zu 75 %. Fester Streckenpreis, faire Aufteilung, sichere Bezahlung.">
-    <meta name="twitter:description" content="Teile dein Flughafen-Taxi und spare bis zu 75 %. Fester Streckenpreis, faire Aufteilung, sichere Bezahlung.">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!-- Home-screen icon (iOS + Android). Deliberately no standalone mode
+         (manifest display "browser", no *-web-app-capable): Stripe Checkout,
+         Stripe Connect onboarding and the e-mail links leave the app, and an
+         iOS standalone web app does not share its login with Safari, so
+         users would come back logged out. On Android and up to iOS 18 the
+         icon then opens the site in the browser. iOS 26 preselects "Open as
+         Web App" for every site added to the Home Screen; we just don't ask
+         for it, and users can switch it off. -->
+    <meta name="application-name" content="TaxiTeilen" />
+    <meta name="apple-mobile-web-app-title" content="TaxiTeilen" />
   </head>
 
   <body>
-    <div id="root"></div>
+    <div id="root"><!--app-html--></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

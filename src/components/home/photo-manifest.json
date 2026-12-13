@@ -1,0 +1,214 @@
+{
+  "generated": "2026-12-12",
+  "heroes": [
+    {
+      "slot": "hero-1",
+      "id": "C09",
+      "width": 2400,
+      "height": 1600,
+      "widths": [
+        640,
+        960,
+        1440,
+        1920
+      ],
+      "portrait": {
+        "widths": [
+          480,
+          720,
+          960
+        ],
+        "aspect": 0.6,
+        "crop": {
+          "left": 23,
+          "width": 960,
+          "height": 1600
+        }
+      },
+      "posL": "8% 50%",
+      "posP": "49.8% 50%"
+    },
+    {
+      "slot": "hero-2",
+      "id": "U07",
+      "width": 2000,
+      "height": 1333,
+      "widths": [
+        640,
+        960,
+        1440,
+        1920
+      ],
+      "portrait": {
+        "widths": [
+          480,
+          720,
+          800
+        ],
+        "aspect": 0.6,
+        "crop": {
+          "left": 434,
+          "width": 800,
+          "height": 1333
+        }
+      },
+      "posL": "38% 50%",
+      "posP": "50% 50%"
+    },
+    {
+      "slot": "hero-3",
+      "id": "C26",
+      "width": 2400,
+      "height": 1748,
+      "widths": [
+        640,
+        960,
+        1440,
+        1920
+      ],
+      "portrait": {
+        "widths": [
+          480,
+          720,
+          960
+        ],
+        "aspect": 0.6,
+        "crop": {
+          "left": 676,
+          "width": 1049,
+          "height": 1748
+        }
+      },
+      "posL": "50% 50%",
+      "posP": "49.8% 50%"
+    },
+    {
+      "slot": "hero-4",
+      "id": "C02",
+      "width": 1920,
+      "height": 1280,
+      "widths": [
+        640,
+        960,
+        1440,
+        1920
+      ],
+      "portrait": {
+        "widths": [
+          480,
+          720
+        ],
+        "aspect": 0.6,
+        "crop": {
+          "left": 762,
+          "width": 768,
+          "height": 1280
+        }
+      },
+      "posL": "64% 50%",
+      "posP": "50% 50%"
+    },
+    {
+      "slot": "hero-5",
+      "id": "U10",
+      "width": 2000,
+      "height": 1126,
+      "widths": [
+        640,
+        960,
+        1440,
+        1920
+      ],
+      "portrait": {
+        "widths": [
+          480,
+          676
+        ],
+        "aspect": 0.6,
+        "crop": {
+          "left": 662,
+          "width": 676,
+          "height": 1126
+        }
+      },
+      "posL": "50% 50%",
+      "posP": "50% 50%"
+    },
+    {
+      "slot": "hero-6",
+      "id": "U01",
+      "width": 2000,
+      "height": 1391,
+      "widths": [
+        640,
+        960,
+        1440,
+        1920
+      ],
+      "portrait": {
+        "widths": [
+          480,
+          720,
+          835
+        ],
+        "aspect": 0.6,
+        "crop": {
+          "left": 643,
+          "width": 835,
+          "height": 1391
+        }
+      },
+      "posL": "62% 50%",
+      "posP": "49.7% 50%"
+    }
+  ],
+  "problems": [
+    {
+      "slot": "problem-1",
+      "id": "U03",
+      "widths": [
+        480,
+        800,
+        1200
+      ],
+      "aspect": 0.8,
+      "crop": {
+        "left": 0,
+        "top": 309,
+        "width": 2000,
+        "height": 2500
+      }
+    },
+    {
+      "slot": "problem-2",
+      "id": "U49",
+      "widths": [
+        480,
+        800,
+        1200
+      ],
+      "aspect": 0.8,
+      "crop": {
+        "left": 0,
+        "top": 340,
+        "width": 2000,
+        "height": 2500
+      }
+    },
+    {
+      "slot": "problem-3",
+      "id": "U40",
+      "widths": [
+        480,
+        800
+      ],
+      "aspect": 0.8,
+      "crop": {
+        "left": 431,
+        "top": 0,
+        "width": 918,
+        "height": 1147
+      }
+    }
+  ]
+}

@@ -1,5 +1,5 @@
-// Hand-maintained v2 schema types (mirrors supabase/migrations/20260707100000_v2_rebuild.sql).
-// Regenerate with `supabase gen types typescript` once connected to the live project.
+// Hand-maintained schema types (mirror supabase/migrations/, verified against
+// the generated types of project bkkvhislnpgfbcnarsls).
 export type Json =
   | string
   | number
@@ -19,7 +19,12 @@ export type ProfileRow = {
   id: string
   user_id: string
   full_name: string | null
+  // email, phone, stripe_customer_id, stripe_connect_account_id,
+  // reminder_emails, deleted_at: NOT selectable by anon/authenticated (column
+  // grants, migration 20261213100000_account). Read the own values via
+  // get_my_account(), the ride group's phone numbers via get_ride_phones().
   email: string | null
+  /** E.164 (+49…), normalised by a trigger; client updates with an invalid number fail with 'invalid_phone'. */
   phone: string | null
   terms_accepted_at: string | null
   stripe_customer_id: string | null
@@ -27,8 +32,58 @@ export type ProfileRow = {
   stripe_connect_onboarding_complete: boolean
   blocked_at: string | null
   is_admin: boolean
+  /** false: no reminders/hints (OPTIONAL_MAIL_LABELS); transactional mails always go out. */
+  reminder_emails: boolean
+  /** Account deleted and anonymised (account-delete). */
+  deleted_at: string | null
   created_at: string
   updated_at: string
+}
+
+/** Profile columns a signed-in client may select (own row and co-members' rows). */
+export const PROFILE_CLIENT_COLUMNS =
+  "id, user_id, full_name, terms_accepted_at, stripe_connect_onboarding_complete, blocked_at, is_admin, created_at, updated_at" as const
+
+export type ProfileClientRow = Pick<
+  ProfileRow,
+  | 'id'
+  | 'user_id'
+  | 'full_name'
+  | 'terms_accepted_at'
+  | 'stripe_connect_onboarding_complete'
+  | 'blocked_at'
+  | 'is_admin'
+  | 'created_at'
+  | 'updated_at'
+>
+
+/** Profile columns a signed-in client may update on its own row. */
+export type ProfileClientUpdate = Partial<Pick<ProfileRow, 'full_name' | 'phone' | 'terms_accepted_at' | 'reminder_emails'>>
+
+/** Row of get_my_account(): the caller's own profile incl. private columns. */
+export type MyAccountRow = {
+  user_id: string
+  full_name: string | null
+  email: string | null
+  phone: string | null
+  reminder_emails: boolean
+  terms_accepted_at: string | null
+  created_at: string
+  has_payment_customer: boolean
+  has_connect_account: boolean
+  connect_onboarding_complete: boolean
+  initiated_rides: number
+}
+
+/**
+ * Row of get_ride_phones(p_group): phone numbers of the other confirmed
+ * members, only for a confirmed member of the ride and only from 24 h before
+ * to 6 h after departure (empty otherwise). Ordered initiator first.
+ */
+export type RidePhoneRow = {
+  user_id: string
+  role: 'initiator' | 'rider'
+  phone: string
 }
 
 export type HubRow = {
@@ -36,6 +91,7 @@ export type HubRow = {
   code: string
   name: string
   city_name: string
+  city_id: string | null
   active: boolean
   created_at: string
 }
@@ -114,6 +170,23 @@ export type MembershipRow = {
   pending_expires_at: string | null
   joined_at: string
   cancelled_at: string | null
+  // flight_*: NOT selectable by anon/authenticated (column grants, migration
+  // 20261210130000_flight_privacy) — clients read them via get_ride_flights().
+  flight_number: string | null
+  flight_scheduled_at: string | null
+  flight_estimated_at: string | null
+  flight_status: string | null
+  flight_checked_at: string | null
+}
+
+/** Row of get_ride_flights(p_group): flight data the caller may see. */
+export type RideFlightRow = {
+  membership_id: string
+  flight_number: string | null
+  flight_scheduled_at: string | null
+  flight_estimated_at: string | null
+  flight_status: string | null
+  flight_checked_at: string | null
 }
 
 export type PaymentStatus =
@@ -143,6 +216,19 @@ export type PaymentRow = {
   refunded_at: string | null
   created_at: string
   updated_at: string
+}
+
+/**
+ * One own payment as "Mein Konto → Bezahlen" reads it (usePaymentHistory):
+ * the payment with its seat status and ride embedded (FKs membership_id and
+ * ride_group_id; RLS "Users view own payments").
+ */
+export type MyPaymentRow = Pick<
+  PaymentRow,
+  'id' | 'status' | 'amount_cents' | 'paid_at' | 'refunded_at' | 'created_at'
+> & {
+  memberships: { status: MembershipStatus } | null
+  ride_groups: Pick<RideGroupRow, 'id' | 'route_id' | 'direction' | 'departure_at'> | null
 }
 
 export type TransferRow = {
@@ -205,7 +291,20 @@ export type Database = {
       chat_messages: TableDef<ChatMessageRow>
     }
     Views: { [_ in never]: never }
-    Functions: { [_ in never]: never }
+    Functions: {
+      get_ride_flights: {
+        Args: { p_group: string }
+        Returns: RideFlightRow[]
+      }
+      get_ride_phones: {
+        Args: { p_group: string }
+        Returns: RidePhoneRow[]
+      }
+      get_my_account: {
+        Args: Record<PropertyKey, never>
+        Returns: MyAccountRow[]
+      }
+    }
     Enums: { [_ in never]: never }
     CompositeTypes: { [_ in never]: never }
   }

@@ -44,8 +44,10 @@ ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Service role manages settings" ON public.app_settings
   FOR ALL USING (auth.role() = 'service_role') WITH CHECK (auth.role() = 'service_role');
 
+-- edge_base_url is project-specific and set at deploy time
+-- (invoke_edge_function() is a no-op until it exists):
+--   INSERT INTO app_settings VALUES ('edge_base_url', to_jsonb('https://<ref>.supabase.co/functions/v1'::text));
 INSERT INTO public.app_settings (key, value) VALUES
-  ('edge_base_url', to_jsonb('https://gabdgtrutcbozhpltxxn.supabase.co/functions/v1'::text)),
   ('cron_secret', to_jsonb(gen_random_uuid()::text))
 ON CONFLICT (key) DO NOTHING;
 

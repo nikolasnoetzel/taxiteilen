@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
+import { loadConfig } from "./config.ts";
 
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -54,13 +55,16 @@ export function handler(fn: (req: Request) => Promise<Response>) {
   return async (req: Request): Promise<Response> => {
     if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
     try {
+      await loadConfig();
       return await fn(req);
     } catch (err) {
       if (err instanceof ApiError) {
         return json({ error: err.code, message: err.message }, err.status);
       }
+      // Internal details (DB, Stripe, Resend responses) stay in the logs; the
+      // client only gets a stable code and a generic German message.
       console.error("Unhandled error:", err);
-      return json({ error: "internal", message: (err as Error).message }, 500);
+      return json({ error: "internal", message: "Etwas ist schiefgelaufen. Bitte versuche es erneut." }, 500);
     }
   };
 }

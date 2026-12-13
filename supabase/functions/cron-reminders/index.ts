@@ -38,7 +38,7 @@ serve(handler(async (req) => {
     const profiles = await loadProfiles(admin, (members ?? []).map((m) => m.user_id));
     for (const m of members ?? []) {
       const email = profiles.get(m.user_id)?.email;
-      if (email) await enqueueEmail(admin, email, templates.reminder(emailCtx), "reminder_48h");
+      if (email) await enqueueEmail(admin, email, templates.reminder(emailCtx), "reminder_48h", { userId: m.user_id });
     }
     results.reminded++;
   }

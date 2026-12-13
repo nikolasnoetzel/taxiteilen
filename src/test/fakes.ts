@@ -1,7 +1,8 @@
 // In-Memory-Fakes für die Lebenszyklus-Simulation (src/test/lifecycle.sim.test.ts).
 //
 // FakeDb bildet genau die Query-Builder-Teilmenge nach, die die Module unter
-// supabase/functions/_shared/ benutzen (select/eq/in/single, update, upsert,
+// supabase/functions/_shared/ benutzen (select/eq/in/is/single/maybeSingle,
+// update mit und ohne .select(), upsert, delete, injizierte DB-Fehler,
 // rpc). FakeStripe führt ein Geld-Ledger, damit Tests Erhaltungssätze prüfen
 // können ("kein Cent entsteht oder verschwindet").
 
@@ -9,22 +10,30 @@ type Row = Record<string, unknown>;
 
 class FakeQuery {
   private filters: Array<(r: Row) => boolean> = [];
-  private mode: "select" | "update" | "upsert" = "select";
+  private mode: "select" | "update" | "upsert" | "delete" = "select";
   private patch: Row = {};
   private upsertRow: Row = {};
   private conflictKey = "id";
   private wantSingle = false;
+  private wantMaybeSingle = false;
+  /** update/upsert followed by .select(): return the written rows (PostgREST "returning"). */
+  private returning = false;
   private selectCols = "*";
 
   constructor(private db: FakeDb, private table: string) {}
 
-  select(cols = "*") {
-    this.selectCols = cols;
+  select(cols = "*", _opts?: unknown) {
+    if (this.mode !== "select") this.returning = true;
+    else this.selectCols = cols;
     return this;
   }
   update(patch: Row) {
     this.mode = "update";
     this.patch = patch;
+    return this;
+  }
+  delete() {
+    this.mode = "delete";
     return this;
   }
   upsert(row: Row, opts?: { onConflict?: string }) {
@@ -41,8 +50,17 @@ class FakeQuery {
     this.filters.push((r) => values.includes(r[key]));
     return this;
   }
+  /** Only `.is(col, null)` is used: SQL "IS NULL" (a missing key counts as NULL). */
+  is(key: string, value: null) {
+    this.filters.push((r) => (r[key] ?? null) === value);
+    return this;
+  }
   single() {
     this.wantSingle = true;
+    return this;
+  }
+  maybeSingle() {
+    this.wantMaybeSingle = true;
     return this;
   }
 
@@ -51,10 +69,32 @@ class FakeQuery {
     return rows.filter((r) => this.filters.every((f) => f(r)));
   }
 
+  private shape(rows: Row[]): { data: unknown; error: null | { message: string } } {
+    if (this.wantMaybeSingle) {
+      if (rows.length > 1) return { data: null, error: { message: `expected 0..1 rows, got ${rows.length}` } };
+      return { data: rows[0] ?? null, error: null };
+    }
+    if (this.wantSingle) {
+      if (rows.length !== 1) return { data: null, error: { message: `expected 1 row, got ${rows.length}` } };
+      return { data: rows[0], error: null };
+    }
+    return { data: rows, error: null };
+  }
+
   private execute(): { data: unknown; error: null | { message: string } } {
+    const injected = this.db.takeFailure(this.table, this.mode);
+    if (injected) return { data: null, error: injected };
     if (this.mode === "update") {
       const rows = this.matches();
       for (const r of rows) Object.assign(r, this.patch);
+      this.db.onWrite?.(this.table, rows);
+      if (this.returning) return this.shape(rows.map((r) => ({ ...r })));
+      return { data: null, error: null };
+    }
+    if (this.mode === "delete") {
+      const rows = this.db.tables[this.table] ?? [];
+      const gone = this.matches();
+      this.db.tables[this.table] = rows.filter((r) => !gone.includes(r));
       return { data: null, error: null };
     }
     if (this.mode === "upsert") {
@@ -72,11 +112,7 @@ class FakeQuery {
         routes: (this.db.tables["routes"] ?? []).find((rt) => rt.id === r.route_id) ?? null,
       }));
     }
-    if (this.wantSingle) {
-      if (rows.length !== 1) return { data: null, error: { message: `expected 1 row, got ${rows.length}` } };
-      return { data: rows[0], error: null };
-    }
-    return { data: rows, error: null };
+    return this.shape(rows);
   }
 
   // thenable → `await query` funktioniert wie beim echten Client
@@ -88,6 +124,20 @@ class FakeQuery {
 export class FakeDb {
   tables: Record<string, Row[]> = {};
   rpcCalls: Array<{ fn: string; args: Row }> = [];
+  /** Injected DB errors: the next query on (table, mode) answers with an error. */
+  private failures: Array<{ table: string; mode: string }> = [];
+  /** Called after every update (e.g. to simulate a webhook racing a flow). */
+  onWrite?: (table: string, rows: Row[]) => void;
+
+  failNext(table: string, mode: "select" | "update" | "upsert" | "delete") {
+    this.failures.push({ table, mode });
+  }
+  takeFailure(table: string, mode: string): { message: string } | null {
+    const i = this.failures.findIndex((f) => f.table === table && f.mode === mode);
+    if (i < 0) return null;
+    this.failures.splice(i, 1);
+    return { message: `injected ${mode} failure on ${table}` };
+  }
 
   from(table: string) {
     return new FakeQuery(this, table);
@@ -113,6 +163,16 @@ export interface StripeCall {
   idempotencyKey?: string;
 }
 
+export interface FakeTransfer {
+  id: string;
+  amount: number;
+  destination: string;
+  transfer_group: string | null;
+  metadata: Record<string, string>;
+  reversed: boolean;
+  idempotencyKey?: string;
+}
+
 export class FakeStripe {
   calls: StripeCall[] = [];
   /** Ledger in Cents: was die Plattform je payment_intent eingenommen hat. */
@@ -120,10 +180,26 @@ export class FakeStripe {
   refundedCents = 0;
   transferredCents = 0;
   failNextTransfer = false;
+  /** Der nächste Transfer wird bei Stripe angelegt, die Antwort geht aber verloren (Netzwerkfehler). */
+  loseNextTransferResponse = false;
+  /** Alle bei "Stripe" existierenden Transfers (auch die mit verlorener Antwort). */
+  transferLedger: FakeTransfer[] = [];
+  /** payment_intent → Stripe-Fehlercode, mit dem refunds.create abgelehnt wird (z. B. charge_disputed). */
+  refundErrors = new Map<string, string>();
+  /** Wird vor jeder Erstattung aufgerufen (Zustand prüfen / Race simulieren). */
+  onRefund?: (paymentIntent: string) => void;
+  /** Wird bei jedem transfers.list aufgerufen (Race während der Transfer-Suche simulieren). */
+  onTransferList?: () => void;
+  /** Idempotency: Stripe liefert für denselben Key dasselbe Ergebnis. */
+  private transfersByKey = new Map<string, FakeTransfer>();
+  private transferErrorsByKey = new Map<string, string>();
 
   refunds = {
     create: (params: { payment_intent: string }, opts?: { idempotencyKey?: string }) => {
       this.calls.push({ api: "refunds.create", params, idempotencyKey: opts?.idempotencyKey });
+      this.onRefund?.(params.payment_intent);
+      const code = this.refundErrors.get(params.payment_intent);
+      if (code) return Promise.reject(Object.assign(new Error(code), { code }));
       const amount = this.charged.get(params.payment_intent) ?? 0;
       this.refundedCents += amount;
       this.charged.set(params.payment_intent, 0);
@@ -132,14 +208,46 @@ export class FakeStripe {
   };
 
   transfers = {
-    create: (params: { amount: number }, opts?: { idempotencyKey?: string }) => {
+    create: (
+      params: { amount: number; destination?: string; transfer_group?: string; metadata?: Record<string, string> },
+      opts?: { idempotencyKey?: string },
+    ) => {
       this.calls.push({ api: "transfers.create", params: params as Record<string, unknown>, idempotencyKey: opts?.idempotencyKey });
+      const key = opts?.idempotencyKey;
+      // Stripe speichert auch 4xx-Antworten je Key (24 h) und spielt sie erneut ab
+      if (key && this.transferErrorsByKey.has(key)) return Promise.reject(new Error(this.transferErrorsByKey.get(key)!));
       if (this.failNextTransfer) {
         this.failNextTransfer = false;
+        if (key) this.transferErrorsByKey.set(key, "balance_insufficient");
         return Promise.reject(new Error("balance_insufficient"));
       }
+      if (key && this.transfersByKey.has(key)) return Promise.resolve({ ...this.transfersByKey.get(key)! });
+      const transfer: FakeTransfer = {
+        id: `tr_${this.calls.length}`,
+        amount: params.amount,
+        destination: params.destination ?? "acct_unknown",
+        transfer_group: params.transfer_group ?? null,
+        metadata: { ...(params.metadata ?? {}) },
+        reversed: false,
+        idempotencyKey: key,
+      };
+      this.transferLedger.push(transfer);
+      if (key) this.transfersByKey.set(key, transfer);
       this.transferredCents += params.amount;
-      return Promise.resolve({ id: `tr_${this.calls.length}` });
+      if (this.loseNextTransferResponse) {
+        this.loseNextTransferResponse = false;
+        return Promise.reject(new Error("socket hang up")); // angelegt, Antwort verloren
+      }
+      return Promise.resolve({ ...transfer });
+    },
+    list: (params: { transfer_group?: string; limit?: number; starting_after?: string }) => {
+      this.calls.push({ api: "transfers.list", params: params as Record<string, unknown> });
+      this.onTransferList?.();
+      const all = this.transferLedger.filter((t) => !params.transfer_group || t.transfer_group === params.transfer_group);
+      const start = params.starting_after ? all.findIndex((t) => t.id === params.starting_after) + 1 : 0;
+      const limit = params.limit ?? 10;
+      const data = all.slice(start, start + limit).map((t) => ({ ...t }));
+      return Promise.resolve({ object: "list", data, has_more: start + limit < all.length });
     },
   };
 
@@ -151,6 +259,14 @@ export class FakeStripe {
       },
     },
   };
+
+  /** Admin bucht einen Transfer im Stripe-Dashboard vollständig zurück: der Anteil liegt wieder bei der Plattform. */
+  reverseTransfer(transferId: string) {
+    const transfer = this.transferLedger.find((t) => t.id === transferId);
+    if (!transfer || transfer.reversed) throw new Error(`no standing transfer ${transferId}`);
+    transfer.reversed = true;
+    this.transferredCents -= transfer.amount;
+  }
 
   of(api: string): StripeCall[] {
     return this.calls.filter((c) => c.api === api);
