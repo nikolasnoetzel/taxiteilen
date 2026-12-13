@@ -15,6 +15,8 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useProfile } from "@/hooks/use-profile";
 import { api, type AdminDispute } from "@/lib/api";
 import { formatEuro, formatDepartureLong } from "@/lib/format";
+import { AdminReceipts, useAdminReceiptCount } from "@/components/settlement/AdminReceipts";
+import { useSettlementConfig } from "@/hooks/use-settlement";
 
 type DisputeKind = "user" | "stripe_chargeback" | "stripe_partial_refund";
 
@@ -223,6 +225,11 @@ const Admin = () => {
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["admin-disputes"] });
   const disputes = data?.disputes ?? [];
+  // Tab "Belege" (F.7): only once receipt settlement is switched on or a case exists
+  const { data: settlementConfig } = useSettlementConfig(Boolean(profile?.is_admin));
+  const { data: receiptCount } = useAdminReceiptCount(Boolean(profile?.is_admin));
+  const showTabs = settlementConfig?.receiptModelEnabled === true || (receiptCount ?? 0) > 0;
+  const [tab, setTab] = useState<"cases" | "receipts">("cases");
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -238,7 +245,31 @@ const Admin = () => {
           </div>
         </div>
 
-        {isLoading || profileLoading ? (
+        {showTabs && (
+          <div className="mb-6 flex gap-2" role="tablist" aria-label="Bereich">
+            <Button
+              role="tab"
+              aria-selected={tab === "cases"}
+              variant={tab === "cases" ? "default" : "outline"}
+              className="h-11"
+              onClick={() => setTab("cases")}
+            >
+              Fälle ({disputes.length})
+            </Button>
+            <Button
+              role="tab"
+              aria-selected={tab === "receipts"}
+              variant={tab === "receipts" ? "default" : "outline"}
+              className="h-11"
+              onClick={() => setTab("receipts")}
+            >
+              Belege ({receiptCount ?? 0})
+            </Button>
+          </div>
+        )}
+        {showTabs && tab === "receipts" ? (
+          <AdminReceipts />
+        ) : isLoading || profileLoading ? (
           <p className="py-12 text-center text-muted-foreground">Fälle werden geladen…</p>
         ) : error ? (
           <p className="py-12 text-center text-destructive">

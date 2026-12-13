@@ -7,10 +7,15 @@
 // dashboard partial refund carry the rider as raised_by, but they are not the
 // rider's report and never keep them from reporting. The unique index
 // idx_disputes_one_open_user_report backs this up against double clicks.
+//
+// Receipt rides (spec E.2): the payout is the settlement run, so the window
+// runs until the settlement starts executing (not 48 h); an open dispute
+// keeps the settlement from being approved or executed (settlement_transition).
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { loadGroup, loadProfiles } from "../_shared/rides.ts";
 import { enqueueEmail, templates } from "../_shared/emails.ts";
+import { isReceiptRide, loadSettlement } from "../_shared/settlement-io.ts";
 
 /** Postgres unique_violation. */
 const UNIQUE_VIOLATION = "23505";
@@ -64,8 +69,20 @@ serve(handler(async (req) => {
   if (group.status === "completed") throw new ApiError("payout_already_done", 409);
 
   // P8: reports are accepted until 48h after departure (= payout_due_at,
-  // when cron-payout may start transferring).
-  if (Date.now() > new Date(group.payout_due_at).getTime()) {
+  // when cron-payout may start transferring). Receipt rides: until the
+  // settlement starts executing.
+  const settlement = isReceiptRide(group as { settlement_model?: string | null })
+    ? await loadSettlement(admin, ride_group_id)
+    : null;
+  if (settlement) {
+    if (["executing", "settled", "void"].includes(settlement.status)) {
+      throw new ApiError(
+        "objection_window_closed",
+        409,
+        "Die Frist ist abgelaufen. Schreib uns an info@taxi-teilen.de, wir schauen es uns trotzdem an.",
+      );
+    }
+  } else if (Date.now() > new Date(group.payout_due_at).getTime()) {
     throw new ApiError(
       "dispute_window_closed",
       409,

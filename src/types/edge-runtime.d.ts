@@ -27,6 +27,7 @@ declare module "https://esm.sh/stripe@18.5.0" {
     type Account = Record<string, any>;
     type Transfer = Record<string, any>;
     type TransferListParams = Record<string, any>;
+    type RefundListParams = Record<string, any>;
     type ApiList<T> = { data: T[]; has_more: boolean; [key: string]: any };
     type Address = Record<string, any>;
     type Customer = Record<string, any>;
@@ -34,7 +35,15 @@ declare module "https://esm.sh/stripe@18.5.0" {
     type PaymentMethod = Record<string, any>;
     type PaymentIntent = Record<string, any>;
     type Charge = Record<string, any>;
-    type Refund = Record<string, any>;
+    // Settlement code picks fields of a refund (Pick<Refund, "id" | ...>), so
+    // the ones it names are declared; everything else stays loose.
+    type Refund = {
+      id: string;
+      status: string | null;
+      amount: number;
+      failure_reason?: string | null;
+      [key: string]: any;
+    };
     type Dispute = Record<string, any>;
     type Balance = Record<string, any>;
     type Event = Record<string, any>;
@@ -45,6 +54,7 @@ declare module "https://esm.sh/stripe@18.5.0" {
     }
     namespace BillingPortal {
       type Session = Record<string, any>;
+      type SessionCreateParams = Record<string, any>;
     }
   }
   export default Stripe;

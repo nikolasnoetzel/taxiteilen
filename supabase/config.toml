@@ -31,3 +31,11 @@ verify_jwt = true
 verify_jwt = true
 [functions.stripe-customer-portal]
 verify_jwt = true
+
+# Beleg-Abrechnung: crons check the cron secret in code.
+[functions.cron-settlement]
+verify_jwt = false
+[functions.extract-receipt]
+verify_jwt = false
+[functions.cron-receipt-retention]
+verify_jwt = false

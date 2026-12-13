@@ -63,6 +63,7 @@ describe("moneyOutcome", () => {
       stripe_charge_id: "ch_1",
       share_cents: 2000,
       fee_cents: 300,
+      buffer_cents: 0,
       amount_cents: 2300,
       currency: "eur",
       status: "paid" as const,
@@ -71,6 +72,19 @@ describe("moneyOutcome", () => {
       refunded_at: null,
       created_at: "2026-12-01T09:55:00Z",
       updated_at: "2026-12-01T10:00:00Z",
+      // Beleg-Abrechnung: Festpreis-Zahlungen lassen diese Spalten leer
+      final_share_cents: null,
+      final_fee_cents: null,
+      settlement_refund_cents: null,
+      prior_refunded_cents: null,
+      platform_absorbed_cents: null,
+      resold_persons: null,
+      settlement_refund_status: null,
+      stripe_settlement_refund_id: null,
+      settlement_refunded_at: null,
+      last_refund_event_at: null,
+      out_of_band_paid_cents: null,
+      tos_accepted_via_checkout: null,
     };
     expect(moneyOutcome("active", full)).toBe("paid");
     expect(moneyOutcome("cancelled_free", full)).toBe("processing");

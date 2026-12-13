@@ -8,6 +8,12 @@
 // payments.stripe_checkout_session_id. stripe-webhook frees the seat only
 // when THAT session expires, so a superseded session (expired by the retry
 // path below) can never take the reused reservation down with it.
+//
+// Receipt rides (ride_groups.settlement_model = 'receipt', spec C.1; only
+// created while settlement_config.receipt_model_enabled is on) are charged the
+// cap amount (share + fee at the Richtpreis + 10 % buffer) with two line
+// items, the "Heute zahlst du" text and the AGB consent. Fixed-price rides
+// build exactly the session they always did.
 import { siteUrl, trustedOrigin } from "../_shared/config.ts";
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
@@ -16,6 +22,41 @@ import { createStripeCustomer, isMissingCustomerError, type Stripe, stripeClient
 import { riderCharge } from "../_shared/pricing.ts";
 import { CHECKOUT_SESSION_MINUTES, isFreeCancellation, PENDING_PAYMENT_TTL_MINUTES } from "../_shared/policy.ts";
 import { loadGroup, loadProfile } from "../_shared/rides.ts";
+import { parseSettlementConfig, upfrontCharge } from "../_shared/settlement.ts";
+import { checkoutContent } from "../_shared/stripe-checkout.ts";
+
+/** Settlement fields of ride_groups (loadGroup selects `*`). */
+interface SettlementFields {
+  settlement_model?: string | null;
+  seat_cap_cents?: number | null;
+  fee_pct?: number | null;
+}
+
+/**
+ * H.3: a receipt ride may only be booked by someone who accepted the AGB
+ * version with § 5 (terms_acceptances row for TERMS_VERSION_RECEIPT). The
+ * Checkout consent is the second, Stripe-side record. A read error is an
+ * internal error, never "accepted".
+ */
+async function requireReceiptTerms(admin: SupabaseClient, userId: string): Promise<void> {
+  const { data: row, error: configError } = await admin
+    .from("settlement_config")
+    .select("key, value")
+    .eq("key", "terms_version_receipt")
+    .maybeSingle();
+  if (configError) throw dbFailure("read terms version", configError);
+  const version = parseSettlementConfig(row ? [row as { key: string; value: unknown }] : []).terms_version_receipt;
+  const { data: accepted, error } = await admin
+    .from("terms_acceptances")
+    .select("version")
+    .eq("user_id", userId)
+    .eq("version", version)
+    .maybeSingle();
+  if (error) throw dbFailure("read terms acceptance", error);
+  if (!accepted) {
+    throw new ApiError("terms_update_required", 409, "Unsere AGB haben sich geändert. Bitte lies und bestätige sie, dann geht es weiter.");
+  }
+}
 
 /** DB failure: log the details, give the rider a retryable German message. */
 function dbFailure(step: string, error: { message: string }): ApiError {
@@ -70,11 +111,14 @@ serve(handler(async (req) => {
 
   const { group, routeName } = await loadGroup(admin, ride_group_id);
   if (group.initiator_id === user.id) throw new ApiError("already_member");
+  const settlement = group as typeof group & SettlementFields;
+  const receipt = settlement.settlement_model === "receipt";
+  if (receipt) await requireReceiptTerms(admin, user.id);
 
   // Retry path: an unpaid reservation already exists → reuse it with a fresh session
   const { data: existing } = await admin
     .from("memberships")
-    .select("id, num_persons, payments(id, status, amount_cents, share_cents, fee_cents, stripe_checkout_session_id)")
+    .select("id, num_persons, payments(id, status, amount_cents, share_cents, fee_cents, buffer_cents, stripe_checkout_session_id)")
     .eq("ride_group_id", ride_group_id)
     .eq("user_id", user.id)
     .eq("status", "pending_payment")
@@ -84,10 +128,22 @@ serve(handler(async (req) => {
   let paymentId: string;
   let amountCents: number;
   let productPersons: number;
+  // Parts of amountCents (receipt rides: share + fee at the Richtpreis, buffer).
+  let shareCents = 0;
+  let feeCents = 0;
+  let bufferCents = 0;
 
   // payments.membership_id is UNIQUE → PostgREST embeds an object; normalise
   // defensively in case it is ever returned as a one-element array.
-  type PendingPayment = { id: string; status: string; amount_cents: number; stripe_checkout_session_id: string | null };
+  type PendingPayment = {
+    id: string;
+    status: string;
+    amount_cents: number;
+    share_cents: number;
+    fee_cents: number;
+    buffer_cents: number | null;
+    stripe_checkout_session_id: string | null;
+  };
   const rawPayment = existing?.payments as unknown as PendingPayment | PendingPayment[] | null | undefined;
   const existingPayment = Array.isArray(rawPayment) ? rawPayment[0] : rawPayment;
 
@@ -96,6 +152,9 @@ serve(handler(async (req) => {
     membershipId = existing.id;
     paymentId = payment.id;
     amountCents = payment.amount_cents;
+    shareCents = payment.share_cents;
+    feeCents = payment.fee_cents;
+    bufferCents = payment.buffer_cents ?? 0;
     productPersons = existing.num_persons;
     const oldSessionId = payment.stripe_checkout_session_id;
 
@@ -154,6 +213,21 @@ serve(handler(async (req) => {
       throw await conflictError(admin, paymentId, membershipId);
     }
   } else {
+    // Receipt rides: the upfront amount (A.3) from the ride's frozen terms,
+    // computed before the seat is reserved so bad terms never hold a seat.
+    let upfront: ReturnType<typeof upfrontCharge> | null = null;
+    if (receipt) {
+      try {
+        upfront = upfrontCharge({
+          seatShareCents: group.seat_price_cents,
+          seatCapCents: Number(settlement.seat_cap_cents),
+          feePct: Number(settlement.fee_pct),
+        }, persons);
+      } catch (err) {
+        throw dbFailure("receipt ride terms", err as Error);
+      }
+    }
+
     // Atomic seat reservation (row lock prevents overbooking)
     const { data: reservedId, error: reserveError } = await admin.rpc("reserve_membership", {
       p_group: ride_group_id,
@@ -170,8 +244,11 @@ serve(handler(async (req) => {
     membershipId = reservedId as string;
     productPersons = persons;
 
-    const charge = riderCharge(group.seat_price_cents, persons);
+    const charge = upfront ?? riderCharge(group.seat_price_cents, persons);
     amountCents = charge.amount_cents;
+    shareCents = charge.share_cents;
+    feeCents = charge.fee_cents;
+    bufferCents = upfront?.buffer_cents ?? 0;
     const { data: payment, error: paymentError } = await admin
       .from("payments")
       .insert({
@@ -181,6 +258,7 @@ serve(handler(async (req) => {
         share_cents: charge.share_cents,
         fee_cents: charge.fee_cents,
         amount_cents: charge.amount_cents,
+        ...(upfront ? { buffer_cents: upfront.buffer_cents } : {}),
         status: "requires_payment",
       })
       .select("id")
@@ -198,16 +276,35 @@ serve(handler(async (req) => {
     paymentId = payment.id;
   }
 
-  // `replacing`: the stale id Stripe no longer knows (null for a first customer)
+  // `replacing`: the stale id Stripe no longer knows (null for a first customer).
+  // Receipt rides also ask Stripe for German customer mails (settlement).
   const createCustomer = (replacing: string | null = null) =>
-    createStripeCustomer(admin, stripe, user.id, user.email, profile.full_name, replacing);
+    createStripeCustomer(admin, stripe, user.id, user.email, profile.full_name, replacing,
+      receipt ? { preferredLocales: ["de"] } : {});
 
   const origin = trustedOrigin(req);
   // Stripe fetches the icon itself, so it must come from the public site.
   const brandIcon = `${siteUrl()}/icon-512.png`;
-  const cancelNote = isFreeCancellation(group.departure_at)
-    ? "Kostenlose Stornierung bis 24h vor Abfahrt."
-    : "Weniger als 24h bis zur Abfahrt: bei Stornierung wird der Betrag einbehalten.";
+  let content: ReturnType<typeof checkoutContent>;
+  try {
+    content = checkoutContent({
+      model: receipt ? "receipt" : "fixed",
+      routeName,
+      persons: productPersons,
+      amountCents,
+      shareCents,
+      feeCents,
+      bufferCents,
+      feePct: Number(settlement.fee_pct ?? 15),
+      freeCancellation: isFreeCancellation(group.departure_at),
+      siteUrl: siteUrl(),
+    });
+  } catch (err) {
+    // Amounts that do not add up are never sent to Stripe. The reservation
+    // expires on its own (pending_expires_at); nothing was charged.
+    throw dbFailure("checkout content", err as Error);
+  }
+  const metadata = { payment_id: paymentId, membership_id: membershipId, ride_group_id, ...content.extraMetadata };
   const sessionParams = (customer: string): Stripe.Checkout.SessionCreateParams => ({
     customer,
     mode: "payment",
@@ -241,22 +338,15 @@ serve(handler(async (req) => {
     payment_intent_data: {
       receipt_email: user.email,
       transfer_group: ride_group_id,
-      metadata: { payment_id: paymentId, membership_id: membershipId, ride_group_id },
+      metadata,
     },
-    metadata: { payment_id: paymentId, membership_id: membershipId, ride_group_id },
-    line_items: [
-      {
-        price_data: {
-          currency: "eur",
-          product_data: {
-            name: `TaxiTeilen — ${routeName}`,
-            description: `Fester Anteil für ${productPersons} Person${productPersons > 1 ? "en" : ""} inkl. 15% Servicegebühr. ${cancelNote}`,
-          },
-          unit_amount: amountCents,
-        },
-        quantity: 1,
-      },
-    ],
+    metadata,
+    line_items: content.line_items,
+    // Receipt rides only (C.1): "Heute zahlst du …" above the pay button, the
+    // AGB consent (needs the terms URL in the Stripe dashboard) and German.
+    ...(content.custom_text ? { custom_text: content.custom_text } : {}),
+    ...(content.consent_collection ? { consent_collection: content.consent_collection } : {}),
+    ...(content.locale ? { locale: content.locale } : {}),
     success_url: `${origin}/fahrt/${ride_group_id}?payment=success`,
     cancel_url: `${origin}/fahrt/${ride_group_id}?payment=cancelled`,
   });

@@ -116,6 +116,14 @@ const ROUTE: RouteWithPlaces = {
   distance_km: 90,
   active: true,
   created_at: "2026-01-01T00:00:00Z",
+  // Settlement columns (receipt rides); unused by the account helpers
+  richtpreis_to_hub_cents: null,
+  richtpreis_from_hub_cents: null,
+  large_vehicle_surcharge_cents: 0,
+  fare_low_to_hub_cents: null,
+  fare_low_from_hub_cents: null,
+  fare_high_to_hub_cents: null,
+  fare_high_from_hub_cents: null,
   hub: { id: "hub-1", code: "HAM", name: "Hamburg Flughafen", city_name: "Hamburg", city_id: null, active: true, created_at: "" },
   city: { id: "city-1", slug: "kiel", name: "Kiel", active: true, created_at: "" },
 };

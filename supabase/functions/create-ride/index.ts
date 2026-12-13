@@ -1,11 +1,18 @@
 // Creates a ride group. The caller becomes the initiator; their own share is
 // never charged (they pay the driver in the cab and receive co-rider shares).
+//
+// Receipt settlement (spec E.2, B.1): only while
+// settlement_config.receipt_model_enabled = true, a new ride is created by
+// create_ride_with_settlement (settlement_model 'receipt', frozen terms,
+// settlement row) after a server-side terms check and the receipt duty
+// checkbox. With the flag off the fixed-price path below runs as before.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { seatPriceCents } from "../_shared/pricing.ts";
 import { MIN_LEAD_TIME_MINUTES, payoutDueAt } from "../_shared/policy.ts";
 import { loadProfile } from "../_shared/rides.ts";
 import { stripeClient, syncConnectStatus } from "../_shared/stripe.ts";
+import { loadSettlementConfig, requireReceiptTerms } from "../_shared/settlement-io.ts";
 
 const MAX_ADVANCE_DAYS = 90;
 
@@ -13,7 +20,8 @@ serve(handler(async (req) => {
   const user = await requireUser(req);
   const admin = adminClient();
 
-  const { route_id, direction, departure_at, meeting_point, seats_total, num_persons } = await req.json();
+  const body = await req.json();
+  const { route_id, direction, departure_at, meeting_point, seats_total, num_persons } = body;
   if (!route_id || !direction || !departure_at) throw new ApiError("missing_fields");
   if (!["to_hub", "from_hub"].includes(direction)) throw new ApiError("invalid_direction");
 
@@ -48,6 +56,29 @@ serve(handler(async (req) => {
     .eq("id", route_id)
     .single();
   if (routeError || !route || !route.active) throw new ApiError("route_not_found", 404);
+
+  const settlementConfig = await loadSettlementConfig(admin);
+  if (settlementConfig.receipt_model_enabled) {
+    await requireReceiptTerms(admin, user.id, settlementConfig, body, "create_ride");
+    const { data: rideId, error: rpcError } = await admin.rpc("create_ride_with_settlement", {
+      p_route: route_id,
+      p_direction: direction,
+      p_departure_at: departure.toISOString(),
+      p_meeting_point: typeof meeting_point === "string" ? meeting_point.slice(0, 200) : null,
+      p_seats_total: seats,
+      p_initiator: user.id,
+      p_persons: persons,
+      p_payout_due_at: payoutDueAt(departure.toISOString()).toISOString(),
+    });
+    if (rpcError || !rideId) {
+      const code = rpcError?.message.match(/route_not_found|invalid_direction/)?.[0];
+      if (code === "route_not_found") throw new ApiError("route_not_found", 404);
+      if (code === "invalid_direction") throw new ApiError("invalid_direction");
+      console.error("create-ride: create_ride_with_settlement failed", { user: user.id, error: rpcError });
+      throw new ApiError("create_failed", 500);
+    }
+    return json({ ride_group_id: rideId, settlement_model: "receipt" });
+  }
 
   const seatPrice = seatPriceCents(route.fixed_price_cents, seats);
 

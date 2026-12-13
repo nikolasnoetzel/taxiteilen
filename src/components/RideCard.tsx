@@ -6,6 +6,8 @@ import { formatDate, formatTime } from "@/lib/format";
 import type { RideGroupWithSeats } from "@/hooks/use-rides";
 import type { RouteWithPlaces } from "@/hooks/use-routes";
 import { cn } from "@/lib/utils";
+import { receiptTermsOf } from "@/lib/settlement-view";
+import { ReceiptCardPrice } from "@/components/settlement/ReceiptPriceBreakdown";
 
 /**
  * Vertical variant of the A→B route motif for narrow (phone) cards:
@@ -56,6 +58,8 @@ export function RideCard({
   const to = ride.direction === "to_hub" ? route.hub.name : route.city.name;
   const seatsLeft = Math.max(ride.seats_total - ride.seats_taken, 0);
   const price = riderCharge(ride.seat_price_cents, 1).amount_cents;
+  // settlement_model = 'receipt' only (F.3); fixed rides render exactly as before
+  const receiptTerms = receiptTermsOf(ride);
 
   return (
     <Link
@@ -84,10 +88,19 @@ export function RideCard({
       <div className="ticket-notch border-t border-dashed border-border mx-0" />
 
       <div className="flex items-center justify-between gap-3 p-4 pt-4 sm:p-5 sm:pt-4">
-        <div className="min-w-0">
-          <p className="font-display text-xl font-bold">{formatEuro(price)}</p>
-          <p className="text-xs text-muted-foreground">pro Person, alles inklusive</p>
-        </div>
+        {receiptTerms ? (
+          <div className="min-w-0">
+            <span className="mb-1 inline-block rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-accent-foreground">
+              Richtpreis
+            </span>
+            <ReceiptCardPrice terms={receiptTerms} />
+          </div>
+        ) : (
+          <div className="min-w-0">
+            <p className="font-display text-xl font-bold">{formatEuro(price)}</p>
+            <p className="text-xs text-muted-foreground">pro Person, alles inklusive</p>
+          </div>
+        )}
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-secondary group-hover:bg-accent group-active:bg-accent transition-colors">
           <ArrowRight className="h-4 w-4" aria-hidden />
         </span>

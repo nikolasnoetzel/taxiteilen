@@ -20,6 +20,8 @@ export function isMissingCustomerError(err: unknown): boolean {
  * Create the user's Stripe customer and store its id in profiles. Callers use
  * it when profiles.stripe_customer_id is empty (`replacing` null) or when
  * Stripe no longer knows the stored id (`replacing` = that id).
+ * `opts.preferredLocales` only for receipt rides (join-ride); every other
+ * caller creates exactly the customer it always did.
  *
  * The id is stored only if the profile still holds what the caller saw (null
  * or the stale id). When another request stored its customer first (two
@@ -34,11 +36,14 @@ export async function createStripeCustomer(
   email: string | null | undefined,
   name: string | null | undefined,
   replacing: string | null = null,
+  opts: { preferredLocales?: string[] } = {},
 ): Promise<string> {
   const customer = await stripe.customers.create({
     email: email ?? undefined,
     name: name ?? undefined,
     metadata: { user_id: userId },
+    // Receipt rides (settlement): Stripe's own mails to the customer in German
+    ...(opts.preferredLocales?.length ? { preferred_locales: opts.preferredLocales } : {}),
   });
   const write = admin.from("profiles").update({ stripe_customer_id: customer.id }).eq("user_id", userId);
   const { data: stored, error } = await (replacing

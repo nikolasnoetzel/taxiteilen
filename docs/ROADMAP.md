@@ -1,8 +1,10 @@
 # Roadmap & Handoff
 
-Stand: 12.12.2026 (Session 6: SEO/GEO-Seiten, Preise, Live-Audit, Mein
-Konto; Beleg-Abrechnung in Arbeit, noch nicht gemergt). Einstieg für die nächste Arbeits-Session: erst `README.md`,
-dann `docs/policies.md`, dann dieses Dokument, dann `docs/go-live.md`.
+Stand: 13.12.2026 (Session 6: SEO/GEO-Seiten, Preise, Live-Audit, Mein
+Konto; Beleg-Abrechnung auf den Live-Stand gemergt, aus, nicht ausgerollt).
+Einstieg für die nächste Arbeits-Session: erst `README.md`, dann
+`docs/policies.md`, dann dieses Dokument, dann `docs/go-live.md`; für die
+Beleg-Abrechnung `docs/settlement.md`.
 
 **Arbeits-Branch:** `claude/taxi-talen-rebuild-rfp67x` — das ist der Stand,
 der auf Vercel und dem neuen Supabase-Projekt läuft. `main` wird noch von
@@ -27,20 +29,20 @@ Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
   speichern/ungültig/entfernen, Export, Lösch-Prüfung (ohne Bestätigung),
   Kundenportal.
 
-### Beleg-Abrechnung (gebaut, nicht gemergt, nicht live)
+### Beleg-Abrechnung (gemergt, nicht live)
 
-- Stand gesichert auf Branch `claude/settlement-wip` (gleicher Inhalt wie
-  der lokale Review-Stand `9ceb41e`): Datenmodell, Geldfluss mit 10 %
-  Puffer, Belege hochladen und prüfen, Admin-Prüfung, Mitfahrer-Ansicht,
-  Policies P9 bis P14, Entwürfe für AGB/Datenschutz, 794 Tests grün.
-  Fünf Review-Winkel, 36 bestätigte Befunde behoben.
+- Lokaler Branch `settlement-merge` (Worktree `/home/user/tt-merge`):
+  `settlement-build` (`9ceb41e`) auf den Live-Stand (`2b16481`) gemergt.
+  „Mein Konto", Live-Audit-Fixes, SEO-Seiten und Preise bleiben wie live;
+  `enqueueEmail` hat eine Options-Form `{ userId, logAs, ttlMinutes, notice }`,
+  jedes Mail-Label ist transaktional oder abschaltbar eingeteilt (Test
+  `mail-labels.test.ts`), keine Gedankenstriche mehr in Mails und im
+  Checkout-Produktnamen (`check:content` prüft das). Backup des
+  Bau-Stands weiter auf `claude/settlement-wip`.
 - Bleibt per `settlement_config.receipt_model_enabled = false` aus, bis
   Anwalt und Steuerberater zugestimmt haben.
-- Vor jedem Deploy: auf `claude/taxi-talen-rebuild-rfp67x` mergen
-  (rund 11 Konflikte, Anleitung in `docs/settlement.md` K.1 auf dem
-  Backup-Branch), etwa 20 neue Mail-Labels in transaktional und abschaltbar
-  einteilen, alle Checks neu laufen lassen, Functions am gemergten SHA
-  ausrollen.
+- Ausrollen nur von diesem gemergten SHA (`docs/settlement.md`, Abschnitt 4,
+  Schritte 4 bis 7), nie direkt von `settlement-build`.
 
 ### Offen aus „Mein Konto"
 
@@ -55,8 +57,54 @@ Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
   „Vorname N."). Copy ist angepasst; technisch per View lösbar.
 - [C] Support-Weg, wenn jemand das alte Postfach verloren hat
   (E-Mail-Wechsel braucht beide Codes).
-- [C] Gedankenstriche in `_shared/emails.ts` und im Checkout-Produktnamen
-  (nach dem Merge der Beleg-Abrechnung).
+- [C] Gedankenstriche in `_shared/emails.ts` und im Checkout-Produktnamen:
+  im Merge-Stand entfernt, live erst mit dem nächsten Functions-Deploy.
+## Beleg-Abrechnung (12.12.2026): gebaut, gemergt, ausgeschaltet, nicht ausgerollt
+
+Richtpreis je Richtung + 10 % Puffer, Abrechnung nach Taxibeleg, Prüfung
+durch einen Admin (Regeln und KI vorbereitet, aber aus). Entscheidungen des
+Inhabers vom 12.12.2026: Preisanzeige „Heute zahlst du …" als größte Zahl,
+Beleg nur über der Obergrenze wird automatisch gedeckelt, ohne Beleg
+entscheidet nach 5 Tagen eine Regel, realistische Richtpreise je Richtung für
+alle 28 Strecken (Kiel 160 € / 210 €), alles dunkel bis zur Freigabe durch
+Anwalt und Steuerberater.
+
+- **Stand:** gemergt auf `settlement-merge` (siehe Handoff oben); gebaut auf
+  dem lokalen Branch `settlement-build` (eigener Worktree), Commits
+  `49bd3fd` (Fundament: Migration, Rechenkern, Typen, Tests), `6b204f1`
+  (Geldweg: Checkout mit Puffer, Erstattungen und Transfers, Rückbuchungen,
+  Abgleich, Bootstrap), `1c368a3` (Ablauf: Beleg-Upload und Prüfung, Fristen,
+  Meldungen, Korrekturen, Aufbewahrung, Mails), dazu Regeln/Rechtsentwürfe/
+  Betriebshandbuch und die Frontend-Stufe. **Nicht gepusht, nicht deployt,
+  keine Migration angewendet.** Mit `receipt_model_enabled = false` laufen alle
+  Festpreis-Abläufe wie heute; jede bestehende Fahrt bleibt `fixed`.
+- **Prüfungen beim Bau:** `tsc`, Vitest (alle `settlement-*`-Tests inkl.
+  Property-Tests zum Geld-Erhaltungssatz), Build, `deno check` der
+  geänderten und neuen Functions, SQL-Prüfstand mit allen Migrationen in
+  PGlite. Nicht geprüft: echtes `pg_cron`/`pg_net`/Storage, gleichzeitige
+  Läufe, echtes Stripe.
+- **Dokumente:** Betriebshandbuch mit Freigabe-Reihenfolge, Schaltern,
+  Admin-Alltag, Aufwand und KI-Toren `docs/settlement.md`; Regeln P9 bis P14
+  in `docs/policies.md` (markiert „gilt erst ab Einschalten"); Entwürfe für den
+  Anwalt `docs/drafts/agb-beleg-abrechnung.md` und
+  `docs/drafts/datenschutz-belege.md`; Stripe-Einrichtung in
+  `docs/stripe-setup.md`, „Beleg-Abrechnung".
+- **Nächste Schritte (Reihenfolge in `docs/settlement.md`, Abschnitt 4):**
+  1. Branch-Review, dann Anwalt (AGB, Datenschutz, Preisanzeige) und
+     Steuerberater (Umsatzsteuer auf die Gebühr, Aufbewahrung der Belege).
+  2. Stripe: Plattform-Auszahlungen manuell, Erstattungs-Mails aus, AGB-Link,
+     Bootstrap mit `--verify`.
+  3. Migrationen `20261215100000`, `20261215110000` (und die der
+     Frontend-Stufe), dann `stripe-webhook`, dann alle geänderten und neuen
+     Functions am selben SHA, `ADMIN_ALERT_EMAIL` und `SUPPORT_EMAIL` in den
+     Vault, Frontend.
+  4. AGB-Mitteilung an alle Nutzer mindestens 30 Tage vor dem Einschalten.
+  5. Probelauf in der Sandbox, dann Schalter an.
+- **Vor dem Einschalten offen** (Details `docs/settlement.md`, Abschnitt 5
+  und 10): Mail-Vorlage und Versandweg für die
+  AGB-Mitteilung; PDF-Abrechnungsbeleg (nach Steuerberater); Entscheidung zur
+  Neubuchungs-Regel für Festpreis-Fahrten (`fixed_resale_cap_enabled`, aus);
+  KI-Anbieter (erst für spätere Stufen).
 
 ## Handoff 11.12.2026
 
@@ -171,7 +219,11 @@ Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
 
 ## Offene Punkte
 
-1. **Ausrollen Runde 3** (siehe oben).
+1. **Ausrollen Runde 3** (siehe oben). Danach die **Beleg-Abrechnung**
+   freigeben und ausrollen (Abschnitt oben, `docs/settlement.md`).
+   Unabhängig davon offen: Entscheidung des Inhabers, ob spät stornierte und
+   neu verkaufte Plätze bei Festpreis-Fahrten künftig voll erstattet werden
+   (heute bekommt der Initiator beide Anteile).
 2. **Echter iPhone-Test** (Safari und Home-Bildschirm-Icon): Beitritt über
    Stripe Checkout, Express-Onboarding, Mail-Links (Bestätigung, Passwort,
    Fahrt-Links) — kommt man jeweils eingeloggt zurück? Besonders **iOS 26**:

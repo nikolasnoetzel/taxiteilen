@@ -36,6 +36,8 @@ export type ProfileRow = {
   reminder_emails: boolean
   /** Account deleted and anonymised (account-delete). */
   deleted_at: string | null
+  // Beleg-Abrechnung: payout_bank_fingerprint und objections_suspended_until
+  // liegen in profile_settlement_private (nur service_role, nicht lesbar).
   created_at: string
   updated_at: string
 }
@@ -108,11 +110,36 @@ export type RouteRow = {
   id: string
   hub_id: string
   city_id: string
+  /** Richtpreis-Fallback für beide Richtungen (Festpreis-Fahrten rechnen weiter damit). */
   fixed_price_cents: number
   duration_min: number
   distance_km: number | null
   active: boolean
   created_at: string
+  // Beleg-Abrechnung: Richtpreis und Seed-Spanne je Richtung, Großraum-Zuschlag
+  richtpreis_to_hub_cents: number | null
+  richtpreis_from_hub_cents: number | null
+  large_vehicle_surcharge_cents: number
+  fare_low_to_hub_cents: number | null
+  fare_low_from_hub_cents: number | null
+  fare_high_to_hub_cents: number | null
+  fare_high_from_hub_cents: number | null
+}
+
+export type VehicleClass = 'standard' | 'large'
+export type TariffPeriod = 'day' | 'night'
+
+export type RouteFareStatsRow = {
+  route_id: string
+  direction: RideDirection
+  tariff_period: TariffPeriod
+  vehicle_class: VehicleClass
+  n: number
+  median_cents: number | null
+  mad_cents: number | null
+  p25_cents: number | null
+  p90_cents: number | null
+  computed_at: string
 }
 
 export type TaxiCompanyRow = {
@@ -133,6 +160,7 @@ export type RouteTaxiCompanyRow = {
 
 export type RideGroupStatus = 'open' | 'initiator_needed' | 'locked' | 'completed' | 'cancelled'
 export type RideDirection = 'to_hub' | 'from_hub'
+export type SettlementModel = 'fixed' | 'receipt'
 
 export type RideGroupRow = {
   id: string
@@ -150,6 +178,15 @@ export type RideGroupRow = {
   payout_due_at: string
   created_at: string
   updated_at: string
+  // Beleg-Abrechnung: beim Anlegen eingefroren (Default 'fixed', Dark Launch)
+  settlement_model: SettlementModel
+  richtpreis_cents: number | null
+  fee_pct: number
+  buffer_pct: number
+  seat_cap_cents: number | null
+  vehicle_class: VehicleClass
+  quoted_fare_cents: number | null
+  quoted_at: string | null
 }
 
 export type MembershipStatus =
@@ -198,6 +235,17 @@ export type PaymentStatus =
   | 'transferred'
   | 'transfer_failed'
 
+export type SettlementRefundStatus =
+  | 'none'
+  | 'pending'
+  | 'succeeded'
+  | 'failed'
+  | 'canceled'
+  | 'manual_paid'
+  | 'blocked_chargeback'
+  | 'not_needed_chargeback'
+  | 'not_needed_refunded'
+
 export type PaymentRow = {
   id: string
   membership_id: string
@@ -208,6 +256,8 @@ export type PaymentRow = {
   stripe_charge_id: string | null
   share_cents: number
   fee_cents: number
+  /** amount_cents = share_cents + fee_cents + buffer_cents (Festpreis: buffer 0). */
+  buffer_cents: number
   amount_cents: number
   currency: string
   status: PaymentStatus
@@ -216,6 +266,20 @@ export type PaymentRow = {
   refunded_at: string | null
   created_at: string
   updated_at: string
+  // Beleg-Abrechnung: beim Einfrieren (C.2) gemeinsam gesetzt, sonst alle null
+  final_share_cents: number | null
+  final_fee_cents: number | null
+  settlement_refund_cents: number | null
+  prior_refunded_cents: number | null
+  platform_absorbed_cents: number | null
+  resold_persons: number | null
+  settlement_refund_status: SettlementRefundStatus | null
+  stripe_settlement_refund_id: string | null
+  settlement_refunded_at: string | null
+  last_refund_event_at: string | null
+  out_of_band_paid_cents: number | null
+  // card_fingerprint liegt in payment_signals (nur service_role)
+  tos_accepted_via_checkout: boolean | null
 }
 
 /**
@@ -242,11 +306,13 @@ export type TransferRow = {
   created_at: string
 }
 
+export type StrikeReason = 'late_cancel_initiator' | 'no_show_initiator' | 'receipt_fraud'
+
 export type StrikeRow = {
   id: string
   user_id: string
   ride_group_id: string | null
-  reason: string
+  reason: StrikeReason
   created_at: string
 }
 
@@ -260,6 +326,431 @@ export type DisputeRow = {
   resolved_by: string | null
   resolved_at: string | null
   created_at: string
+}
+
+// ---------------------------------------------------------------------------
+// Beleg-Abrechnung (20261215100000_receipt_settlement). Tabellen sind für
+// authenticated nur über RLS lesbar (Admins, eigene Meldungen/Bestätigungen/
+// AGB-Zustimmungen); geschrieben wird ausschließlich mit service_role.
+// Mitglieder lesen ihre Sicht über get_ride_settlement().
+// ---------------------------------------------------------------------------
+export type SettlementStatus =
+  | 'pending_ride'
+  | 'awaiting_receipt'
+  | 'extracting'
+  | 'in_review'
+  | 'escalated'
+  | 'resubmit_requested'
+  | 'no_receipt_hold'
+  | 'approved'
+  | 'executing'
+  | 'settled'
+  | 'void'
+
+export type SettlementDecision =
+  | 'approve'
+  | 'adjust'
+  | 'approve_capped'
+  | 'settle_no_receipt'
+  | 'resubmit'
+  | 'dissolve'
+
+export type DecidedByKind = 'admin' | 'rules' | 'ai' | 'backstop'
+
+export type RideSettlementRow = {
+  ride_group_id: string
+  status: SettlementStatus
+  richtpreis_cents: number
+  seats_total: number
+  seat_cap_cents: number
+  r_cap_cents: number
+  fare_low_cents: number | null
+  quoted_fare_cents: number | null
+  effective_departure_at: string
+  receipt_due_at: string
+  trip_shape: 'single_cab' | 'two_cabs' | null
+  common_destination: boolean | null
+  declared_total_cents: number | null
+  declared_tip_cents: number | null
+  declared_private_extra_cents: number | null
+  no_receipt_declared_reason: 'forgot' | 'driver_no_receipt' | 'app_receipt_pending' | 'other' | null
+  receipts_count: number
+  submitted_at: string | null
+  rider_notified_at: string | null
+  amount_notified_at: string | null
+  shown_amount_cents: number | null
+  objection_deadline: string | null
+  settle_due_at: string | null
+  hold_started_at: string | null
+  hold_backstop_at: string | null
+  escalation_reasons: string[]
+  recommendation: Json | null
+  approved_total_cents: number | null
+  approved_tip_cents: number
+  approved_private_extra_cents: number
+  approved_amount_cents: number | null
+  counted_amount_cents: number | null
+  final_seat_share_cents: number | null
+  decision: SettlementDecision | null
+  decided_by_kind: DecidedByKind | null
+  decided_by: string | null
+  decided_at: string | null
+  decision_reason_code: string | null
+  decision_note: string | null
+  execution_started_at: string | null
+  refunds_done_at: string | null
+  transfers_done_at: string | null
+  settled_at: string | null
+  version: number
+  created_at: string
+  updated_at: string
+}
+
+export type ReceiptDeclaredKind =
+  | 'meter_print_tse'
+  | 'meter_print'
+  | 'handwritten_or_stamped'
+  | 'app_ereceipt'
+  | 'alt_proof'
+
+export type ReceiptRow = {
+  id: string
+  ride_group_id: string
+  cab_index: number
+  uploaded_by: string
+  storage_path: string | null
+  mime_type: 'image/jpeg' | 'image/webp' | 'image/png'
+  size_bytes: number
+  width: number | null
+  height: number | null
+  sha256: string
+  /** bigint (64-bit dHash): PostgREST liefert ihn als Zahl, Präzision nicht garantiert. */
+  phash: number | null
+  original_sha256: string | null
+  original_mime: string | null
+  exif_datetime: string | null
+  exif_time_in_window: boolean | null
+  gps_present: boolean | null
+  gps_near_route_end: boolean | null
+  c2pa_status: 'absent' | 'valid' | 'invalid' | 'unsupported' | null
+  capture_source: 'camera' | 'library' | 'digital' | null
+  client_captured_at: string | null
+  declared_kind: ReceiptDeclaredKind
+  declared_total_cents: number
+  declared_tip_cents: number
+  declared_receipt_date: string
+  declared_taxi_number: string | null
+  tse_serial: string | null
+  tse_tx_number: string | null
+  tse_public_key_hash: string | null
+  content_key: string | null
+  status: 'active' | 'superseded' | 'rejected'
+  uploaded_at: string
+  image_deleted_at: string | null
+  retention_until: string | null
+}
+
+export type ReceiptReviewKind = 'rules' | 'blind_read' | 'ai_extraction' | 'admin_decision' | 'backstop'
+
+export type ReceiptReviewRow = {
+  id: string
+  receipt_id: string | null
+  ride_group_id: string
+  kind: ReceiptReviewKind
+  blind: boolean
+  amount_total_cents: number | null
+  tip_cents: number | null
+  receipt_datetime: string | null
+  trip_start_at: string | null
+  trip_end_at: string | null
+  taxi_number: string | null
+  company: string | null
+  receipt_kind: string | null
+  distance_km: number | null
+  tse_present: boolean | null
+  tse: Json | null
+  checks: Json
+  recommendation: SettlementDecision | 'escalate' | null
+  recommended_amount_cents: number | null
+  decision: SettlementDecision | 'reopen' | 'refund_rider' | 'reclassify_no_show' | null
+  reason_code: string | null
+  fraud_label: 'genuine' | 'inflated' | 'reused' | 'other_trip' | 'edited_image' | 'tip_included' | 'typo' | 'unknown' | null
+  ground_truth_amount_cents: number | null
+  decided_by: DecidedByKind | null
+  decided_by_user: string | null
+  time_to_decision_ms: number | null
+  input_snapshot: Json | null
+  input_sha256: string | null
+  rule_set_version: string
+  model: string | null
+  model_version: string | null
+  prompt_version: string | null
+  confidence: number | null
+  field_confidence: Json | null
+  raw_output: Json | null
+  latency_ms: number | null
+  note: string | null
+  drill_id: string | null
+  created_at: string
+}
+
+export type RiderAttestationRow = {
+  ride_group_id: string
+  user_id: string
+  membership_status_at_answer: string
+  witness: boolean
+  linked_to_initiator: boolean
+  ride_happened: 'yes' | 'no' | 'not_there' | null
+  receipt_answer: 'confirm' | 'deny' | 'did_not_see' | null
+  confirmed_amount_cents: number | null
+  seen_amount_cents: number | null
+  in_cab_until_end: boolean | null
+  meter_photo_path: string | null
+  answered_at: string
+}
+
+export type ObjectionReasonCode = 'amount_wrong' | 'date_wrong' | 'not_our_taxi' | 'detour' | 'other_taxi' | 'other'
+export type ObjectionStatus = 'open' | 'upheld' | 'rejected' | 'withdrawn'
+
+export type ReceiptObjectionRow = {
+  id: string
+  ride_group_id: string
+  receipt_id: string | null
+  user_id: string
+  phase: 'pre_settlement' | 'post_settlement'
+  reason_code: ObjectionReasonCode
+  witness: boolean
+  linked_to_initiator: boolean
+  seen_amount_cents: number | null
+  in_cab_until_end: boolean | null
+  meter_photo_path: string | null
+  note: string | null
+  initiator_response: string | null
+  initiator_responded_at: string | null
+  recommendation: Json | null
+  status: ObjectionStatus
+  resolved_by: string | null
+  resolved_at: string | null
+  created_at: string
+}
+
+export type SettlementEventKind =
+  | 'transition'
+  | 'membership_change'
+  | 'attestation'
+  | 'objection'
+  | 'notice_sent'
+  | 'refund_status'
+  | 'correction'
+  | 'config'
+
+export type SettlementActorKind = 'initiator' | 'rider' | 'admin' | 'rules' | 'ai' | 'cron' | 'system' | 'backstop'
+
+export type SettlementEventRow = {
+  id: number
+  /** null nur für kind = 'config' */
+  ride_group_id: string | null
+  kind: SettlementEventKind
+  from_status: string | null
+  to_status: string | null
+  actor_kind: SettlementActorKind
+  actor_id: string | null
+  payload: Json
+  created_at: string
+}
+
+export type ReviewDrillRow = {
+  id: string
+  image_path: string
+  ride_context: Json
+  truth: Json
+  created_by: string
+  shown_at: string | null
+  answered_at: string | null
+  answer: Json | null
+  created_at: string
+}
+
+export type SettlementCorrectionRow = {
+  id: string
+  payment_id: string
+  ride_group_id: string
+  amount_cents: number
+  reason_code: 'objection_upheld_late' | 'duplicate_found' | 'fraud' | 'other'
+  stripe_refund_id: string | null
+  status: 'pending' | 'succeeded' | 'failed' | 'canceled' | 'manual_paid'
+  last_refund_event_at: string | null
+  created_by: string
+  created_at: string
+}
+
+export type InitiatorReceivableRow = {
+  id: string
+  user_id: string
+  source_ride_group_id: string
+  correction_id: string | null
+  amount_cents: number
+  recovered_cents: number
+  status: 'open' | 'recovered' | 'written_off'
+  created_at: string
+}
+
+export type ReceivableRecoveryRow = {
+  receivable_id: string
+  payment_id: string
+  amount_cents: number
+}
+
+export type TermsAcceptanceRow = {
+  user_id: string
+  version: string
+  accepted_at: string
+  source: 'signup' | 'terms_gate' | 'checkout' | 'takeover' | 'create_ride'
+}
+
+export type SettlementConfigRow = {
+  key: string
+  value: Json
+  description: string | null
+  updated_by: string | null
+  updated_at: string
+}
+
+/** Zeile der View settlement_reconciliation (nur service_role). */
+export type SettlementReconciliationRow = {
+  payment_id: string
+  ride_group_id: string
+  settlement_status: SettlementStatus
+  settled_at: string | null
+  payment_status: PaymentStatus
+  settlement_refund_status: SettlementRefundStatus | null
+  amount_cents: number
+  final_share_cents: number
+  final_fee_cents: number
+  settlement_refund_cents: number
+  prior_refunded_cents: number
+  platform_absorbed_cents: number
+  out_of_band_paid_cents: number | null
+  resold_persons: number | null
+  identity_ok: boolean
+  transferred_cents: number
+  corrected_cents: number
+}
+
+/** Rückgabe von get_ride_settlement(p_group) für eine Belegfahrt (D.7). */
+export type RideSettlementMine = {
+  amount_cents: number
+  buffer_cents: number
+  expected_share_cents: number | null
+  expected_fee_cents: number | null
+  expected_refund_cents: number | null
+  refund_status: SettlementRefundStatus | null
+  refunded_cents: number | null
+  witness: boolean
+  attestation: {
+    ride_happened: 'yes' | 'no' | 'not_there' | null
+    receipt_answer: 'confirm' | 'deny' | 'did_not_see' | null
+    confirmed_amount_cents: number | null
+    answered_at: string
+  } | null
+  can_object: boolean
+  objection: {
+    id: string
+    status: ObjectionStatus
+    reason_code: ObjectionReasonCode
+    phase: 'pre_settlement' | 'post_settlement'
+    created_at: string
+    resolved_at: string | null
+  } | null
+}
+
+export type RideSettlementInitiator = {
+  expected_payout_cents: number | null
+  expected_label: 'voraussichtlich' | 'ausgezahlt'
+  /** mit offenen Forderungen verrechnet (G.6); Auszahlung = expected_payout_cents - netted_cents */
+  netted_cents?: number
+  objections_open: number
+  can_upload: boolean
+  next_action: 'upload_receipt' | 'respond_objection' | null
+}
+
+export type RideSettlementView =
+  | { model: 'fixed' }
+  | {
+      model: 'receipt'
+      status: SettlementStatus | null
+      richtpreis_cents?: number
+      r_cap_cents?: number
+      quoted_fare_cents?: number | null
+      receipts?: { id: string; cab_index: number; image_available: boolean; uploaded_at: string }[]
+      amount_final?: boolean
+      shared_amount_cents?: number | null
+      final_seat_share_cents?: number | null
+      objection_deadline?: string | null
+      /** Regeln ohne Beleg gelten (Sperre, oder "kein Beleg" erklärt und noch kein Beleg) */
+      no_receipt_hold?: boolean
+      settle_due_at?: string | null
+      receipt_due_at?: string
+      effective_departure_at?: string
+      is_initiator?: boolean
+      my?: RideSettlementMine | null
+      initiator?: RideSettlementInitiator | null
+    }
+
+/** Zeile von get_my_settlement_actions() (Dashboard "Zu erledigen" und Chips, F.8). */
+export type SettlementActionRow = {
+  ride_group_id: string
+  role: 'initiator' | 'rider'
+  action: 'upload_receipt' | 'check_receipt' | 'attest_ride' | 'respond_objection' | null
+  chip:
+    | 'receipt_missing'
+    | 'resubmit_needed'
+    | 'receipt_in_review'
+    | 'payout_expected'
+    | 'paid_out'
+    | 'waiting_for_receipt'
+    | 'in_review'
+    | 'refund_expected'
+    | 'refund_delayed'
+    | 'refunded'
+    | null
+  status: SettlementStatus
+  due_at: string | null
+  amount_cents: number | null
+}
+
+/** Zeile von ride_resale_allocation(p_group) (A.6, nur service_role). */
+export type RideResaleAllocationRow = {
+  membership_id: string
+  payment_id: string
+  user_id: string
+  kind: 'active' | 'no_show' | 'cancelled_late'
+  num_persons: number
+  cancelled_at: string | null
+  payment_status: PaymentStatus
+  resold_persons: number
+  capacity: number
+  held_persons: number
+  unassigned_excess: number
+}
+
+export type SettlementTransitionResult = {
+  applied: boolean
+  reason?:
+    | 'not_found'
+    | 'unchanged'
+    | 'settlement_executing'
+    | 'status_mismatch'
+    | 'version_conflict'
+    | 'ride_not_locked'
+    | 'not_departed'
+    | 'not_due'
+    | 'open_dispute'
+    | 'open_objection'
+    | 'initiator_blocked'
+  from: SettlementStatus | null
+  status: SettlementStatus | null
+  version: number | null
 }
 
 export type ChatMessageRow = {
@@ -289,8 +780,26 @@ export type Database = {
       strikes: TableDef<StrikeRow>
       disputes: TableDef<DisputeRow>
       chat_messages: TableDef<ChatMessageRow>
+      route_fare_stats: TableDef<RouteFareStatsRow>
+      ride_settlements: TableDef<RideSettlementRow>
+      receipts: TableDef<ReceiptRow>
+      receipt_reviews: TableDef<ReceiptReviewRow>
+      rider_attestations: TableDef<RiderAttestationRow>
+      receipt_objections: TableDef<ReceiptObjectionRow>
+      settlement_events: TableDef<SettlementEventRow>
+      review_drills: TableDef<ReviewDrillRow>
+      settlement_corrections: TableDef<SettlementCorrectionRow>
+      initiator_receivables: TableDef<InitiatorReceivableRow>
+      receivable_recoveries: TableDef<ReceivableRecoveryRow>
+      terms_acceptances: TableDef<TermsAcceptanceRow>
+      settlement_config: TableDef<SettlementConfigRow>
     }
-    Views: { [_ in never]: never }
+    Views: {
+      settlement_reconciliation: {
+        Row: SettlementReconciliationRow
+        Relationships: []
+      }
+    }
     Functions: {
       get_ride_flights: {
         Args: { p_group: string }
@@ -303,6 +812,175 @@ export type Database = {
       get_my_account: {
         Args: Record<PropertyKey, never>
         Returns: MyAccountRow[]
+      }
+      // Beleg-Abrechnung: für authenticated freigegeben
+      get_ride_settlement: {
+        Args: { p_group: string }
+        Returns: RideSettlementView | null
+      }
+      get_my_settlement_actions: {
+        Args: Record<PropertyKey, never>
+        Returns: SettlementActionRow[]
+      }
+      is_admin: {
+        Args: { p_user: string }
+        Returns: boolean
+      }
+      receipt_ride_id: {
+        Args: { p_name: string }
+        Returns: string | null
+      }
+      can_upload_receipt: {
+        Args: { p_ride: string }
+        Returns: boolean
+      }
+      can_upload_witness_photo: {
+        Args: { p_ride: string }
+        Returns: boolean
+      }
+      can_view_receipt_image: {
+        Args: { p_ride: string }
+        Returns: boolean
+      }
+      // Beleg-Abrechnung: nur service_role (Edge Functions)
+      settlement_config_int: {
+        Args: { p_key: string; p_default: number }
+        Returns: number
+      }
+      settlement_config_bool: {
+        Args: { p_key: string; p_default: boolean }
+        Returns: boolean
+      }
+      settlement_config_text: {
+        Args: { p_key: string; p_default: string }
+        Returns: string
+      }
+      settlement_div_round: {
+        Args: { a: number; b: number }
+        Returns: number
+      }
+      settlement_terms: {
+        Args: { p_richtpreis: number; p_seats: number; p_fee_pct: number; p_buffer_pct: number }
+        Returns: { seat_share_cents: number; r_cap_cents: number; seat_cap_cents: number }[]
+      }
+      settlement_upfront: {
+        Args: { p_seat_share: number; p_seat_cap: number; p_fee_pct: number; p_persons: number }
+        Returns: { share_cents: number; fee_cents: number; buffer_cents: number; amount_cents: number }[]
+      }
+      settlement_final_charge: {
+        Args: {
+          p_amount: number
+          p_seat_share: number
+          p_persons: number
+          p_resold: number
+          p_fee_pct: number
+          p_prior_refunded: number
+        }
+        Returns: {
+          final_share_cents: number
+          final_fee_cents: number
+          settlement_refund_cents: number
+          platform_absorbed_cents: number
+        }[]
+      }
+      route_richtpreis: {
+        Args: { p_route: string; p_direction: RideDirection; p_seats: number }
+        Returns: { richtpreis_cents: number; base_cents: number; surcharge_cents: number; vehicle_class: VehicleClass }[]
+      }
+      settlement_transition_allowed: {
+        Args: { p_from: string; p_to: string }
+        Returns: boolean
+      }
+      settlement_refund_transition_allowed: {
+        Args: { p_from: string; p_to: string }
+        Returns: boolean
+      }
+      ride_resale_allocation: {
+        Args: { p_group: string }
+        Returns: RideResaleAllocationRow[]
+      }
+      compute_effective_departure: {
+        Args: { p_ride: string }
+        Returns: string
+      }
+      settlement_transition: {
+        Args: {
+          p_ride: string
+          p_from: SettlementStatus[]
+          p_to: SettlementStatus
+          p_patch?: Json
+          p_actor_kind?: SettlementActorKind
+          p_actor_id?: string | null
+          p_expected_version?: number | null
+        }
+        Returns: SettlementTransitionResult
+      }
+      set_settlement_refund_status: {
+        Args: {
+          p_payment: string
+          p_to: SettlementRefundStatus
+          p_event_created?: string | null
+          p_out_of_band_paid_cents?: number | null
+        }
+        Returns: 'applied' | 'unchanged' | 'ignored_stale' | 'ignored_sticky' | 'not_allowed' | 'not_found'
+      }
+      settlement_refresh_due: {
+        Args: { p_ride: string }
+        Returns: Json
+      }
+      mark_settlement_notice_sent: {
+        Args: { p_ride: string; p_kind: 'receipt' | 'amount'; p_shown_amount_cents?: number | null }
+        Returns: Json
+      }
+      find_similar_receipts: {
+        Args: {
+          p_phash: number
+          p_sha: string
+          p_exclude_ride: string | null
+          p_max_distance?: number
+          p_since?: string
+        }
+        Returns: {
+          receipt_id: string
+          ride_group_id: string
+          uploaded_by: string
+          uploaded_at: string
+          status: ReceiptRow['status']
+          distance: number
+          same_sha: boolean
+        }[]
+      }
+      tse_key_reputation: {
+        Args: { p_key_hash: string }
+        Returns: {
+          receipts: number
+          distinct_initiators: number
+          distinct_companies: number
+          first_seen: string | null
+          last_seen: string | null
+        }[]
+      }
+      initiator_signals: {
+        Args: { p_user: string; p_exclude_ride?: string | null }
+        Returns: Json
+      }
+      create_ride_with_settlement: {
+        Args: {
+          p_route: string
+          p_direction: RideDirection
+          p_departure_at: string
+          p_meeting_point: string | null
+          p_seats_total: number
+          p_initiator: string
+          p_persons: number
+          p_payout_due_at: string
+          p_fee_pct?: number
+        }
+        Returns: string
+      }
+      refresh_route_fare_stats: {
+        Args: Record<PropertyKey, never>
+        Returns: number
       }
     }
     Enums: { [_ in never]: never }

@@ -8,6 +8,8 @@
 // (and so `reporter`) is the affected rider, not someone who wrote a report.
 // A failed read is an error, never an empty list — "no open disputes" would
 // hide paused payouts from the admin.
+// Receipt rides (spec E.2): the group carries settlement_model and the
+// settlement status, so the dispute card can link to the receipt card.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { loadGroup, loadProfile, loadProfiles } from "../_shared/rides.ts";
@@ -53,7 +55,17 @@ serve(handler(async (req) => {
         status: ctx.group.status,
         payout_due_at: ctx.group.payout_due_at,
         initiator_id: ctx.group.initiator_id,
+        settlement_model: (ctx.group as { settlement_model?: string }).settlement_model ?? "fixed",
       };
+      if (group.settlement_model === "receipt") {
+        const { data: settlement, error: settlementError } = await admin
+          .from("ride_settlements")
+          .select("status, settle_due_at, hold_backstop_at, version")
+          .eq("ride_group_id", ctx.group.id)
+          .maybeSingle();
+        if (settlementError) throw new Error(`ride_settlements read failed: ${settlementError.message}`);
+        group.settlement = settlement ?? null;
+      }
     } catch (err) {
       // Show the dispute anyway (its payments below still tell the money
       // side), but leave a trace: disputes are deleted with their ride, so

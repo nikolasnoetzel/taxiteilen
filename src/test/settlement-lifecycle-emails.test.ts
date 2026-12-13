@@ -1,0 +1,121 @@
+// Receipt settlement mails (spec E.4): settlementTemplates in
+// supabase/functions/_shared/emails.ts. Copy rules: informal "du", no em
+// dash, brand TaxiTeilen, every "Schreib uns" names the support address,
+// user text escaped, amounts in euro. The fixed-price templates are covered
+// by emails.test.ts and stay untouched.
+import { describe, expect, it, vi } from "vitest";
+import type { Rendered } from "../../supabase/functions/_shared/emails";
+
+// siteUrl()/supportEmail() read Deno.env and fall back to their defaults.
+// The templates are needed while the tests are collected (it.each), so the
+// module is loaded at the top level.
+vi.stubGlobal("Deno", { env: { get: () => undefined } });
+vi.spyOn(console, "warn").mockImplementation(() => {});
+const { settlementTemplates: s, templates: fixed } = await import("../../supabase/functions/_shared/emails");
+
+const ID = "6f1c2a9e-3b7d-4c11-9a0e-2d5f8b7c4e10";
+const ctx = { routeName: "Kiel → Hamburg Airport", departureLabel: "Mo., 14. Dez. um 06:30 Uhr", rideUrl: `https://taxi-teilen.de/fahrt/${ID}` };
+const amounts = { totalCents: 15000, sharedCents: 15000, countedCents: 15000, rCapCents: 17600, shareCents: 3750, feeCents: 563, refundCents: 431 };
+
+const all = (): [string, Rendered][] => [
+  ["receipt_nudge", s.receipt_nudge(ctx, ID)],
+  ["witness_prompt", s.witness_prompt(ctx, ID)],
+  ["receipt_reminder_1", s.receipt_reminder(ctx, ID, 1, 14900, "Do., 17. Dez. um 06:30 Uhr")],
+  ["receipt_reminder_2", s.receipt_reminder(ctx, ID, 2, 14900, "Do., 17. Dez. um 06:30 Uhr")],
+  ["receipt_submitted_initiator", s.receipt_submitted_initiator(ctx, ID, { totalCents: 15000, countedCents: 15000, payoutCents: 11250, settleDateLabel: "Mi., 16. Dez." })],
+  ["receipt_in_check_initiator", s.receipt_in_check_initiator(ctx, ID)],
+  ["receipt_submitted_rider", s.receipt_submitted_rider(ctx, ID, { ...amounts, deadlineLabel: "Mi., 16. Dez. um 08:56 Uhr", witness: true })],
+  ["receipt_submitted_rider_capped", s.receipt_submitted_rider(ctx, ID, { ...amounts, totalCents: 19000, sharedCents: 19000, countedCents: 17600, refundCents: 0, deadlineLabel: null, witness: false })],
+  ["receipt_present_rider", s.receipt_present_rider(ctx, ID, "Lena", true)],
+  ["objection_received", s.objection_received(ctx, ID)],
+  ["objection_initiator", s.objection_initiator(ctx, ID, "Di., 15. Dez. um 10:00 Uhr")],
+  ["receipt_resubmit", s.receipt_resubmit(ctx, ID, "unreadable", "Mi., 16. Dez. um 10:00 Uhr")],
+  ["receipt_hold_initiator", s.receipt_hold_initiator(ctx, ID, "Di., 22. Dez. um 06:30 Uhr", 14900)],
+  ["settlement_delayed_rider", s.settlement_delayed_rider(ctx, ID, "Di., 22. Dez. um 06:30 Uhr")],
+  ["settlement_result_rider", s.settlement_result_rider(ctx, ID, amounts)],
+  ["settlement_result_rider_resold", s.settlement_result_rider(ctx, ID, { ...amounts, resold: true })],
+  ["payout_sent_receipt", s.payout_sent_receipt(ctx, 11250, { totalCents: 15000, countedCents: 15000, seatShareCents: 3750, paidSeats: 3 })],
+  ["settlement_capped_initiator", s.settlement_capped_initiator(ctx, ID, 17600)],
+  ["join_confirmed_receipt", s.join_confirmed_receipt(ctx, 4744, 4313)],
+  ["cancelled_late_receipt", s.cancelled_late_receipt(ctx, 4744)],
+  ["ride_locked_rider_receipt", s.ride_locked_rider_receipt(ctx, "Kiel Hbf, Taxistand")],
+  ["ride_locked_initiator_receipt", s.ride_locked_initiator_receipt(ctx, ID, 3, 11250, 16000)],
+  ["reminder_initiator_receipt", s.reminder_initiator_receipt(ctx, ID)],
+  ["no_show_marked_receipt", s.no_show_marked_receipt(ctx, ID, 4744)],
+  ["settlement_correction_rider", s.settlement_correction_rider(ctx, ID, 500)],
+  ["admin_settlement_digest", s.admin_settlement_digest({ escalated: 2, in_review: 1 }, [{ label: "Fahrt 6f1c2a9e", status: "escalated", due: "Mi., 16. Dez." }], "https://taxi-teilen.de/admin?tab=belege")],
+  ["admin_settlement_urgent", s.admin_settlement_urgent("deadline_soon", ["Frist bald"], "https://taxi-teilen.de/admin?tab=belege")],
+];
+
+const RIDER_AND_INITIATOR = (name: string) => !name.startsWith("admin_");
+
+describe("settlement templates", () => {
+  it("cover every settlement template", () => {
+    const names = new Set(all().map(([n]) => n.replace(/_(1|2|capped|resold)$/, "")));
+    expect([...names].sort()).toEqual(Object.keys(s).sort());
+  });
+
+  it("keep the fixed-price templates as they are (no new keys there)", () => {
+    expect(Object.keys(fixed)).toHaveLength(24);
+    for (const key of Object.keys(s)) expect(Object.keys(fixed)).not.toContain(key);
+  });
+
+  it.each(all().map(([n, m]) => [n, m] as const))("%s: layout, no em dash, du-form", (name, mail) => {
+    expect(mail.html.startsWith("<!doctype html>")).toBe(true);
+    expect(mail.html).not.toMatch(/<(img|script|link|iframe)\b/i);
+    // The shared plain-text footer starts with a lone "—" separator line
+    // (email-layout.ts, used by every mail); the copy itself has none.
+    const copy = mail.text.replace(/\n\n\u2014\n/, "\n\n");
+    expect(mail.html.replace(/<[^>]+>/g, " ")).not.toContain("\u2014");
+    for (const part of [mail.subject, copy]) {
+      expect(part).not.toContain("—");
+      expect(part).not.toMatch(/\b(Sie|Ihnen|Ihr|Ihre)\b/);
+      expect(part).not.toMatch(/bis zu 75/i);
+      expect(part).not.toMatch(/BlaBlaCar|Uber|FREE NOW|Bolt/i);
+    }
+    expect(mail.text).not.toMatch(/&(#\d+|#x[0-9a-f]+|[a-z]+);/i);
+    if (RIDER_AND_INITIATOR(name)) expect(mail.text).toContain("Du bekommst diese E-Mail, weil");
+  });
+
+  it.each(all().map(([n, m]) => [n, m] as const))("%s: every 'Schreib uns' names the support address", (_name, mail) => {
+    if (/Schreib uns/.test(mail.text)) expect(mail.text).toContain("info@taxi-teilen.de");
+  });
+
+  it("puts the figures riders need into the receipt notice (E.4)", () => {
+    const mail = s.receipt_submitted_rider(ctx, ID, { ...amounts, deadlineLabel: "Mi., 16. Dez. um 08:56 Uhr", witness: true });
+    expect(mail.text).toContain("150,00 €");
+    expect(mail.text).toContain("37,50 €");
+    expect(mail.text).toContain("5,63 €");
+    expect(mail.text).toContain("4,31 €");
+    expect(mail.text).toContain("Mi., 16. Dez. um 08:56 Uhr");
+  });
+
+  it("names the cap when the receipt was above it", () => {
+    const mail = s.receipt_submitted_rider(ctx, ID, { ...amounts, totalCents: 19000, sharedCents: 19000, countedCents: 17600, refundCents: 0, deadlineLabel: null, witness: false });
+    expect(mail.text).toContain("176,00 €");
+    expect(mail.text).toMatch(/Richtpreis plus 10\s?%/);
+  });
+
+  it("states the no-receipt amount and the deadline in the reminder", () => {
+    const mail = s.receipt_reminder(ctx, ID, 1, 14900, "Do., 17. Dez. um 06:30 Uhr");
+    expect(mail.text).toContain("149,00 €");
+    expect(mail.text).toContain("Do., 17. Dez. um 06:30 Uhr");
+    expect(s.receipt_reminder(ctx, ID, 2, 14900, "x").subject).not.toBe(mail.subject);
+  });
+
+  it("links to the receipt card of the ride through the login (E.4)", () => {
+    expect(s.receipt_nudge(ctx, ID).html).toContain(`/auth?redirect=${encodeURIComponent(`/fahrt/${ID}?beleg=1`)}`);
+  });
+
+  it("escapes the initiator's name", () => {
+    const mail = s.receipt_present_rider(ctx, ID, `<img src=x onerror=alert(1)>"Lena"`, false);
+    expect(mail.html).not.toContain("<img");
+    expect(mail.html).toMatch(/&lt;img/);
+  });
+
+  it("escapes admin alert lines", () => {
+    const mail = s.admin_settlement_urgent("objection", ["<b>x</b>"], "https://taxi-teilen.de/admin?tab=belege");
+    expect(mail.html).not.toContain("<b>x</b>");
+    expect(mail.subject).toContain("[TaxiTeilen Admin]");
+  });
+});

@@ -1,8 +1,19 @@
 // Typed wrappers around the edge functions, with German error translation.
 import { supabase } from "@/integrations/supabase/client";
 import { safeInternalPath } from "@/lib/redirect";
+import type {
+  AdminSettlementCard,
+  AdminSettlementList,
+  BlindReadInput,
+  NoReceiptReason,
+  ObjectionReasonCode,
+  ReviewDecisionInput,
+  SubmitReceiptInput,
+  SubmitReceiptResult,
+} from "@/lib/settlement-api";
 
 const GENERIC_ERROR = "Etwas ist schiefgelaufen. Bitte versuche es erneut.";
+const SUPPORT_EMAIL = "info@taxi-teilen.de";
 
 const ERROR_MESSAGES: Record<string, string> = {
   not_authenticated: "Bitte melde dich zuerst an.",
@@ -98,6 +109,43 @@ const ERROR_MESSAGES: Record<string, string> = {
   deletion_failed: "Dein Konto konnte gerade nicht gelöscht werden. Bitte versuch es erneut.",
   stripe_cleanup_failed:
     "Deine Angaben bei Stripe konnten gerade nicht entfernt werden, deshalb ist dein Konto noch nicht gelöscht. Bitte versuch es in ein paar Minuten noch einmal.",
+  // Abrechnung nach Taxibeleg (Spec F.4)
+  settlement_not_open: "Gerade kannst du keinen Beleg hochladen.",
+  receipt_upload_closed: "Für diese Fahrt ist die Abrechnung schon abgeschlossen.",
+  receipt_replace_limit: `Du hast den Beleg schon ersetzt. Schreib uns an ${SUPPORT_EMAIL}, wenn noch etwas nicht stimmt.`,
+  receipt_file_missing: "Das Foto ist nicht angekommen. Bitte lade es noch einmal hoch.",
+  receipt_file_invalid: "Das Foto konnten wir nicht lesen. Bitte mach ein neues Foto.",
+  receipt_amount_invalid: "Bitte gib den Betrag so ein, wie er auf dem Beleg steht.",
+  receipt_tip_invalid: "Das Trinkgeld kann nicht höher sein als der Betrag.",
+  receipt_date_invalid: "Das Datum passt nicht zu eurer Fahrt. Bitte prüf das Datum auf dem Beleg.",
+  receipt_parts_invalid: "Bei zwei Taxis brauchen wir zwei Belege.",
+  confirm_required: "Bitte bestätige, dass das der Originalbeleg ist.",
+  receipt_duty_required: "Bitte bestätige, dass du eine Quittung vom Taxameter verlangst.",
+  objection_window_closed: `Die Frist ist abgelaufen. Schreib uns an ${SUPPORT_EMAIL}, wir schauen es uns trotzdem an.`,
+  objection_already_open: "Du hast dich schon gemeldet. Wir melden uns.",
+  objections_suspended: `Bitte nutze „Die Fahrt hat nicht stattgefunden“ oder schreib uns an ${SUPPORT_EMAIL}.`,
+  objection_not_found: "Diese Meldung gibt es nicht mehr.",
+  objection_response_closed: "Auf diese Meldung kannst du nicht mehr antworten.",
+  no_receipt_yet: "Es gibt noch keinen Beleg.",
+  attestation_closed: "Für diese Fahrt kannst du gerade nichts mehr angeben.",
+  quote_closed: "Den Preis der Zentrale kannst du jetzt nicht mehr ändern.",
+  terms_update_required: "Unsere AGB haben sich geändert. Bitte lies und bestätige sie, dann geht es weiter.",
+  payout_account_blocked: `Dieses Auszahlungskonto können wir nicht verwenden. Schreib uns an ${SUPPORT_EMAIL}.`,
+  settlement_locked: "Die Abrechnung läuft schon und kann nicht mehr geändert werden.",
+  // Admin-Prüfung
+  version_conflict: "Jemand hat den Fall gerade bearbeitet. Wir haben ihn neu geladen.",
+  blind_read_required: "Bitte lies zuerst den Beleg ab.",
+  attestation_required: "Ohne Bestätigung eines Mitfahrers geht das nicht.",
+  amount_required: "Bitte gib den Betrag an.",
+  amount_invalid: "Dieser Betrag passt nicht.",
+  objections_unresolved: "Bitte entscheide zuerst jede offene Meldung.",
+  label_required: "Bei Betrug bitte einen Strike setzen oder begründen, warum nicht.",
+  correction_window_closed: "Eine Korrektur geht nur bis 30 Tage nach der Abrechnung.",
+  correction_failed: "Stripe hat die Erstattung abgelehnt. Bitte prüfe Betrag und Zahlung im Stripe-Dashboard.",
+  correction_pending: "Für diese Zahlung ist noch eine Korrektur offen. Schick dieselbe Korrektur noch einmal, dann prüfen wir bei Stripe nach.",
+  conflict_of_interest: "Diese Fahrt betrifft dich selbst. Die Prüfung macht ein anderer Admin.",
+  config_invalid: "Dieser Wert passt nicht zu dieser Einstellung.",
+  legal_gate_missing: "Für diesen Prüfmodus fehlt noch die rechtliche Freigabe.",
   internal: GENERIC_ERROR,
 };
 
@@ -123,6 +171,8 @@ const SERVER_TEXT_FIRST = new Set([
   "group_not_dissolvable", // names the ride's status
   "deletion_blocked", // names every reason that blocks the deletion
   "email_failed", // account-delete / account-email say what did NOT happen
+  "amount_invalid", // settlement-correction names the refundable rest
+  "correction_pending", // names the open correction's amount
 ]);
 
 function errorText(code: string, serverMessage: string | undefined): string {
@@ -258,7 +308,11 @@ export const api = {
     meeting_point?: string;
     seats_total: number;
     num_persons: number;
-  }) => invoke<{ ride_group_id: string }>("create-ride", input),
+    // Nur bei eingeschalteter Beleg-Abrechnung gesetzt (H.3); sonst bleibt der
+    // Request-Body genau wie bisher (undefined fällt beim Serialisieren weg).
+    receipt_duty_accepted?: boolean;
+    accepted_terms_version?: string;
+  }) => invoke<{ ride_group_id: string; settlement_model?: "fixed" | "receipt" }>("create-ride", input),
 
   joinRide: (ride_group_id: string, num_persons: number) =>
     invoke<{ url: string }>("join-ride", { ride_group_id, num_persons }),
@@ -269,8 +323,8 @@ export const api = {
   cancelRide: (ride_group_id: string) =>
     invoke<{ status: string; refunds: number; strike: boolean }>("cancel-ride", { ride_group_id }),
 
-  takeoverInitiator: (ride_group_id: string) =>
-    invoke<{ status: string }>("takeover-initiator", { ride_group_id }),
+  takeoverInitiator: (ride_group_id: string, terms?: { receipt_duty_accepted: boolean; accepted_terms_version?: string }) =>
+    invoke<{ status: string }>("takeover-initiator", { ride_group_id, ...terms }),
 
   markNoShow: (ride_group_id: string, rider_user_id: string) =>
     invoke<{ status: string }>("mark-no-show", { ride_group_id, rider_user_id }),
@@ -357,4 +411,68 @@ export const api = {
 
   /** Step 2: deletes and anonymises the account; sign out locally afterwards. */
   deleteAccount: () => invoke<{ ok: true; deleted: true }>("account-delete", { confirm: true }),
+  // --- Abrechnung nach Taxibeleg (Spec E.1; nur für settlement_model = 'receipt') ---
+  acceptTerms: (version: string) => invoke<{ version: string; accepted: true }>("accept-terms", { version }),
+
+  submitReceipt: (input: SubmitReceiptInput) => invoke<SubmitReceiptResult>("submit-receipt", { ...input }),
+
+  declareNoReceipt: (input: { ride_group_id: string; reason: NoReceiptReason; total_cents?: number }) =>
+    invoke<{ settlement_status: string; hold_backstop_at: string | null; no_receipt_cents: number | null }>(
+      "declare-no-receipt",
+      input,
+    ),
+
+  attestRide: (input: {
+    ride_group_id: string;
+    ride_happened?: "yes" | "no" | "not_there";
+    receipt_answer?: "confirm" | "deny" | "did_not_see";
+    seen_amount_cents?: number;
+    in_cab_until_end?: boolean;
+    meter_photo_path?: string;
+  }) => invoke<{ recorded: boolean; settlement_status: string; witness: boolean }>("attest-ride", input),
+
+  objectReceipt: (input: {
+    ride_group_id: string;
+    reason_code: ObjectionReasonCode;
+    seen_amount_cents?: number;
+    in_cab_until_end?: boolean;
+    meter_photo_path?: string;
+    note?: string;
+  }) => invoke<{ objection_id: string; phase: string; settlement_status: string }>("object-receipt", input),
+
+  respondObjection: (objection_id: string, response: string) =>
+    invoke<{ ok: true }>("respond-objection", { objection_id, response }),
+
+  setQuote: (ride_group_id: string, quoted_fare_cents: number) =>
+    invoke<{ quoted_fare_cents: number; quoted_at: string; change_left: boolean }>("set-quote", {
+      ride_group_id,
+      quoted_fare_cents,
+    }),
+
+  getReceiptImage: (ride_group_id: string) =>
+    invoke<{ images: { receipt_id: string; cab_index: number; url: string | null; deleted: boolean }[]; expires_in: number }>(
+      "get-receipt-image",
+      { ride_group_id },
+    ),
+
+  adminListSettlements: (input: { status?: string[]; limit?: number; cursor?: string | null } = {}) =>
+    invoke<AdminSettlementList>("admin-list-settlements", input),
+
+  adminReceiptImage: (input: { receipt_id: string } | { path: string; ride_group_id: string } | { drill_id: string }) =>
+    invoke<{ url: string | null; expires_in: number; deleted: boolean }>("admin-receipt-image", input),
+
+  reviewBlindRead: (input: { ride_group_id: string; blind_read: BlindReadInput; time_to_decision_ms?: number }) =>
+    invoke<{ card: AdminSettlementCard }>("review-receipt", { phase: "blind_read", ...input }),
+
+  reviewDecide: (input: ReviewDecisionInput) =>
+    invoke<{
+      settlement_status: string;
+      version: number | null;
+      approved_amount_cents: number | null;
+      settle_due_at: string | null;
+      new_objection_window: boolean;
+    }>("review-receipt", { phase: "decide", ...input }),
+
+  reviewDrill: (input: { drill_id: string; decision: string; blind_read: { amount_total_cents: number }; fraud_label?: string; time_to_decision_ms?: number }) =>
+    invoke<{ drill: string; correct: boolean; truth: Record<string, unknown> }>("review-receipt", input),
 };

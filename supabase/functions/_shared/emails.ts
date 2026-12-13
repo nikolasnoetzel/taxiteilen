@@ -3,7 +3,7 @@
 // address is server config — EMAIL_FROM — never part of the payload).
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { formatEuro } from "./pricing.ts";
-import { siteUrl } from "./config.ts";
+import { siteUrl, supportEmail } from "./config.ts";
 import { PAYOUT_DELAY_HOURS, STRIKES_UNTIL_BLOCKED } from "./policy.ts";
 import { EMAIL_CHANGE_CODE_TTL_MINUTES, isOptionalMail, maskEmail, shouldSendMail } from "./account.ts";
 import {
@@ -842,6 +842,595 @@ export const templates = {
   },
 };
 
+// ===========================================================================
+// Beleg-Abrechnung (receipt rides, spec E.4 and F.9). Only rides with
+// settlement_model = 'receipt' get these; fixed rides keep `templates` above
+// byte for byte. No em dashes in this block (E.4 copy rule).
+// ===========================================================================
+
+/** Link to the settlement card (`/fahrt/{id}?beleg=1`) through the login page. */
+export function settlementUrl(groupId: string, params: Record<string, string> = {}): string {
+  const query = new URLSearchParams({ beleg: "1", ...params }).toString();
+  return `${siteUrl()}/auth?redirect=${encodeURIComponent(`/fahrt/${groupId}?${query}`)}`;
+}
+
+/** "Schreib uns an …" with the support address (E.4: every "Schreib uns" names it). */
+function writeUs(): Rich {
+  const address = supportEmail();
+  return t`Schreib uns an ${inlineLink(address, `mailto:${address}`)}.`;
+}
+
+const WHY_ADMIN = "Du bekommst diese E-Mail, weil du bei TaxiTeilen Belege prüfst.";
+
+/** Figures of a receipt settlement as riders see them (F.5). */
+export interface RiderAmounts {
+  /** printed total of the receipt(s); null for a settlement without receipt */
+  totalCents: number | null;
+  /** F, the shared fare */
+  sharedCents: number;
+  /** F_eff, what is actually split (min(F, R_cap)) */
+  countedCents: number;
+  /** R_cap, shown when the receipt was above it */
+  rCapCents: number;
+  /** final_share: this rider's part of the fare */
+  shareCents: number;
+  /** final_fee */
+  feeCents: number;
+  /** expected (or done) settlement refund */
+  refundCents: number;
+}
+
+/** Reasons for "Bitte lade den Beleg noch einmal hoch" (fixed text per reason, E.4). */
+export type ResubmitReason = "unreadable" | "wrong_date" | "cut_off" | "other";
+const RESUBMIT_TEXT: Record<ResubmitReason, string> = {
+  unreadable: "Auf dem Foto können wir den Betrag oder das Datum nicht lesen.",
+  wrong_date: "Das Datum auf dem Beleg passt nicht zu eurer Fahrt.",
+  cut_off: "Auf dem Foto fehlt ein Teil des Belegs.",
+  other: "Mit dem Foto können wir die Fahrt noch nicht abrechnen.",
+};
+
+/** Admin alert kinds (admin_settlement_urgent). */
+export type SettlementAlertKind =
+  | "deadline_soon"
+  | "objection"
+  | "refund_failed"
+  | "notice_not_sent"
+  | "stuck_executing"
+  | "blocked_chargeback"
+  | "review_mode_downgraded"
+  | "hold_started"
+  | "duplicate_found"
+  | "post_settlement_complaint"
+  | "other";
+const ALERT_LABEL: Record<SettlementAlertKind, string> = {
+  deadline_soon: "Frist läuft bald ab",
+  objection: "Meldung zu einem Beleg",
+  refund_failed: "Erstattung fehlgeschlagen",
+  notice_not_sent: "Mitteilung an Mitfahrer nicht verschickt",
+  stuck_executing: "Abrechnung hängt",
+  blocked_chargeback: "Rückbuchung blockiert Erstattung",
+  review_mode_downgraded: "Prüfmodus auf manuell zurückgestuft",
+  hold_started: "Beleg fehlt",
+  duplicate_found: "Beleg doppelt verwendet",
+  post_settlement_complaint: "Beschwerde nach der Abrechnung",
+  other: "Hinweis",
+};
+
+export const settlementTemplates = {
+  // ----- before and right after the ride -----
+
+  /** T0 - 30 min, initiator (B.2 receipt nudge). */
+  receipt_nudge(ctx: RideEmailContext, groupId: string): Rendered {
+    return renderMail({
+      subject: "Gleich geht's los: Quittung nicht vergessen",
+      preheader: "Lass dir am Ende eine Quittung vom Taxameter geben.",
+      kicker: { label: "Abrechnung nach Beleg", tone: "neutral" },
+      headline: "Quittung nicht vergessen",
+      blocks: [
+        para(t`Lass dir am Ende vom Fahrer eine Quittung vom Taxameter geben und fotografiere sie direkt in der App. Ohne Beleg verzögert sich deine Auszahlung.`),
+        trip(ctx),
+        button("Zur Fahrt", settlementUrl(groupId)),
+      ],
+      reason: WHY.initiator,
+    });
+  },
+
+  /** T0' + duration, active riders (witness prompt). */
+  witness_prompt(ctx: RideEmailContext, groupId: string): Rendered {
+    return renderMail({
+      subject: "Kurz vor dem Ziel?",
+      preheader: "Wenn du magst, mach ein Foto vom Taxameter.",
+      kicker: { label: "Abrechnung nach Beleg", tone: "neutral" },
+      headline: "Kurz vor dem Ziel?",
+      blocks: [
+        para(t`Wenn du magst, mach ein Foto vom Taxameter. Damit hilfst du, dass die Abrechnung stimmt. Du kannst es später auf der Fahrtseite hochladen.`),
+        trip(ctx),
+        button("Foto hochladen", settlementUrl(groupId, { foto: "1" })),
+      ],
+      reason: WHY.rider,
+    });
+  },
+
+  /** T0' + 2 h (n = 1) and + 24 h (n = 2), initiator. */
+  receipt_reminder(ctx: RideEmailContext, groupId: string, n: 1 | 2, noReceiptCents: number, deadlineLabel: string): Rendered {
+    const fnr = formatEuro(noReceiptCents);
+    return renderMail({
+      subject: n === 1 ? "Lade jetzt den Taxibeleg hoch" : "Erinnerung: Dein Taxibeleg fehlt noch",
+      preheader: `Frist: ${deadlineLabel}. Ein Foto vom Beleg genügt.`,
+      kicker: { label: "Beleg fehlt", tone: n === 1 ? "neutral" : "warning" },
+      headline: n === 1 ? "Lade jetzt den Taxibeleg hoch" : "Dein Taxibeleg fehlt noch",
+      blocks: [
+        para(t`Danke, dass du die Fahrt organisiert hast. Mach bitte ein Foto vom Taxibeleg und trag den Betrag ein. Das dauert eine Minute.`),
+        trip(ctx, [{ label: "Frist", value: deadlineLabel, wide: true }]),
+        note(t`Ohne Beleg verzögert sich deine Auszahlung, bis wir den Fall geprüft haben, und wir können dann höchstens ${strong(fnr)} verteilen.`),
+        button("Beleg hochladen", settlementUrl(groupId)),
+      ],
+      reason: WHY.initiator,
+    });
+  },
+
+  // ----- after the upload -----
+
+  /** submit without a hard check failing (in_review / approved), initiator. */
+  receipt_submitted_initiator(
+    ctx: RideEmailContext,
+    groupId: string,
+    a: { totalCents: number; countedCents: number; payoutCents: number; settleDateLabel: string | null },
+  ): Rendered {
+    const total = formatEuro(a.totalCents);
+    const shared = formatEuro(a.countedCents);
+    const payout = formatEuro(a.payoutCents);
+    const when = a.settleDateLabel ? t` am ${strong(a.settleDateLabel)}` : t` nach Ablauf der Frist für deine Mitfahrer`;
+    return renderMail({
+      subject: "Dein Beleg ist da",
+      preheader: `Beleg über ${total} erhalten. Voraussichtlich bekommst du ${payout}.`,
+      kicker: { label: "Beleg eingereicht", tone: "success" },
+      headline: "Dein Beleg ist da",
+      blocks: [
+        para(t`Wir haben deinen Beleg über ${strong(total)} erhalten. Verteilt werden ${strong(shared)}. Voraussichtlich bekommst du ${strong(payout)}${when}.`),
+        trip(ctx, [
+          { label: "Laut Beleg", value: total },
+          { label: "Verteilt", value: shared },
+          { label: "Voraussichtliche Auszahlung", value: payout, wide: true, big: true },
+        ]),
+        note(t`Heb den Beleg auf, bis die Abrechnung durch ist.`),
+        button("Zur Fahrt", settlementUrl(groupId)),
+      ],
+      reason: WHY.initiator,
+    });
+  },
+
+  /** submit -> escalated, initiator. Never says which check failed (G.1 layer 11). */
+  receipt_in_check_initiator(ctx: RideEmailContext, groupId: string): Rendered {
+    return renderMail({
+      subject: "Wir prüfen deinen Beleg",
+      preheader: "Wir schauen uns deinen Beleg kurz genauer an.",
+      kicker: { label: "Beleg in Prüfung", tone: "neutral" },
+      headline: "Wir prüfen deinen Beleg",
+      blocks: [
+        para(t`Danke für deinen Beleg. Wir schauen ihn uns kurz genauer an und melden uns, falls wir etwas brauchen. Heb den Beleg bitte auf.`),
+        trip(ctx),
+        button("Zur Fahrt", settlementUrl(groupId)),
+      ],
+      reason: WHY.initiator,
+    });
+  },
+
+  /**
+   * Riders with a held payment: the figures (submit without hard fail, or the
+   * decision after an escalation). basis 'no_receipt': settled without a
+   * receipt after a rider confirmed the ride (A.9).
+   */
+  receipt_submitted_rider(
+    ctx: RideEmailContext,
+    groupId: string,
+    a: RiderAmounts & { deadlineLabel: string | null; witness: boolean; basis?: "receipt" | "no_receipt" },
+  ): Rendered {
+    const shared = formatEuro(a.countedCents);
+    const refund = formatEuro(a.refundCents);
+    const noReceipt = a.basis === "no_receipt";
+    const capped = !noReceipt && a.sharedCents > a.rCapCents;
+    const facts: Fact[] = [];
+    if (!noReceipt && a.totalCents != null) facts.push({ label: "Laut Beleg", value: formatEuro(a.totalCents) });
+    facts.push({ label: "Verteilt", value: shared });
+    facts.push({ label: "Dein Anteil", value: `${formatEuro(a.shareCents)} + ${formatEuro(a.feeCents)} Gebühr`, wide: true });
+    facts.push({ label: "Zurück an dich (voraussichtlich)", value: refund, wide: true, big: true });
+    const blocks: Block[] = [
+      noReceipt
+        ? para(t`Für eure Fahrt gibt es keinen Taxibeleg. Ein Mitfahrer hat bestätigt, dass die Fahrt stattgefunden hat. Wir rechnen deshalb mit ${strong(shared)} ab. Dein Anteil: ${formatEuro(a.shareCents)} plus ${formatEuro(a.feeCents)} Servicegebühr. Du bekommst voraussichtlich ${strong(refund)} zurück.`)
+        : para(t`Das Taxi hat laut Beleg ${strong(formatEuro(a.totalCents ?? a.sharedCents))} gekostet, verteilt werden ${strong(shared)}. Dein Anteil: ${formatEuro(a.shareCents)} plus ${formatEuro(a.feeCents)} Servicegebühr. Du bekommst voraussichtlich ${strong(refund)} zurück.`),
+      trip(ctx, facts),
+    ];
+    if (capped) blocks.push(note(t`Verteilt werden höchstens ${strong(formatEuro(a.rCapCents))} (Richtpreis plus 10 %).`));
+    if (!noReceipt) {
+      blocks.push(para(t`Passt der Beleg zu eurer Fahrt?`));
+      blocks.push(button("Ja, passt", settlementUrl(groupId, { antwort: "passt" })));
+      blocks.push(linkLine(t`${inlineLink("Stimmt nicht", settlementUrl(groupId, { antwort: "stimmt-nicht" }))}`));
+      blocks.push(a.witness
+        ? linkLine(t`${inlineLink("Beleg ansehen", settlementUrl(groupId, { bild: "1" }))}`)
+        : fine(t`Den Beleg zeigen wir dir auf Nachfrage.`));
+    } else {
+      blocks.push(linkLine(t`${inlineLink("Stimmt etwas nicht?", settlementUrl(groupId, { antwort: "stimmt-nicht" }))}`));
+    }
+    if (a.deadlineLabel) blocks.push(fine(t`Melden kannst du dich bis ${a.deadlineLabel}. Bis dahin wird nichts abgerechnet.`));
+    return renderMail({
+      subject: noReceipt ? "Abrechnung deiner Fahrt ohne Beleg" : "Der Taxibeleg für deine Fahrt ist da",
+      preheader: `Du bekommst voraussichtlich ${refund} zurück.`,
+      kicker: { label: noReceipt ? "Ohne Beleg" : "Beleg da", tone: "neutral" },
+      headline: noReceipt ? "So rechnen wir ab" : "Der Taxibeleg ist da",
+      blocks,
+      reason: WHY.rider,
+    });
+  },
+
+  /** Riders: receipt with a hard check failing, no figures yet. */
+  receipt_present_rider(ctx: RideEmailContext, groupId: string, rawInitiatorName: string, witness: boolean): Rendered {
+    const name = cleanName(rawInitiatorName) || "Der Initiator";
+    const blocks: Block[] = [
+      para(t`${strong(name)} hat den Beleg hochgeladen. Den Betrag prüfen wir noch.${witness ? " Du kannst den Beleg schon ansehen und uns sagen, ob er zu eurer Fahrt passt." : " Du kannst uns schon sagen, ob etwas nicht stimmt."}`),
+      trip(ctx),
+      button(witness ? "Beleg ansehen" : "Zur Fahrt", settlementUrl(groupId, witness ? { bild: "1" } : {})),
+    ];
+    return renderMail({
+      subject: "Der Taxibeleg ist da",
+      preheader: `${name} hat den Beleg hochgeladen. Den Betrag prüfen wir noch.`,
+      kicker: { label: "Beleg da", tone: "neutral" },
+      headline: "Der Taxibeleg ist da",
+      blocks,
+      reason: WHY.rider,
+    });
+  },
+
+  /** object-receipt, to the objector. */
+  objection_received(ctx: RideEmailContext, groupId: string): Rendered {
+    return renderMail({
+      subject: "Deine Meldung ist angekommen",
+      preheader: "Wir prüfen den Beleg. Bis dahin wird nichts abgerechnet.",
+      kicker: { label: "Meldung erhalten", tone: "neutral" },
+      headline: "Deine Meldung ist angekommen",
+      blocks: [
+        para(t`Danke. Wir prüfen den Beleg und melden uns. Bis dahin wird nichts abgerechnet.`),
+        trip(ctx),
+        button("Zur Fahrt", settlementUrl(groupId)),
+      ],
+      reason: WHY.reporter,
+    });
+  },
+
+  /** object-receipt, to the initiator (may respond within 24 h). */
+  objection_initiator(ctx: RideEmailContext, groupId: string, deadlineLabel: string): Rendered {
+    return renderMail({
+      subject: "Ein Mitfahrer hat eine Frage zum Beleg",
+      preheader: `Wenn du etwas ergänzen willst, antworte bis ${deadlineLabel}.`,
+      kicker: { label: "Frage zum Beleg", tone: "warning" },
+      headline: "Eine Frage zum Beleg",
+      blocks: [
+        para(t`Wir schauen uns den Beleg und die Meldung an. Wenn du etwas ergänzen willst, kannst du bis ${strong(deadlineLabel)} antworten.`),
+        trip(ctx),
+        button("Antworten", settlementUrl(groupId, { antwort: "meldung" })),
+      ],
+      reason: WHY.initiator,
+    });
+  },
+
+  /** review-receipt decision resubmit, initiator. */
+  receipt_resubmit(ctx: RideEmailContext, groupId: string, reason: ResubmitReason, deadlineLabel: string): Rendered {
+    return renderMail({
+      subject: "Bitte lade den Beleg noch einmal hoch",
+      preheader: `Neues Foto bis ${deadlineLabel}.`,
+      kicker: { label: "Neues Foto nötig", tone: "warning" },
+      headline: "Bitte lade den Beleg noch einmal hoch",
+      blocks: [
+        para(t`${RESUBMIT_TEXT[reason] ?? RESUBMIT_TEXT.other} Lade bis ${strong(deadlineLabel)} ein neues Foto hoch, auf dem Betrag und Datum gut lesbar sind.`),
+        trip(ctx, [{ label: "Frist", value: deadlineLabel, wide: true }]),
+        button("Beleg hochladen", settlementUrl(groupId)),
+      ],
+      reason: WHY.initiator,
+    });
+  },
+
+  /** Deadline passed without a receipt (no_receipt_hold), initiator. */
+  receipt_hold_initiator(ctx: RideEmailContext, groupId: string, backstopLabel: string, noReceiptCents: number): Rendered {
+    const fnr = formatEuro(noReceiptCents);
+    return renderMail({
+      subject: "Deine Auszahlung wartet auf den Beleg",
+      preheader: `Bis ${backstopLabel} kannst du den Beleg noch hochladen.`,
+      kicker: { label: "Beleg fehlt", tone: "warning" },
+      headline: "Deine Auszahlung wartet auf den Beleg",
+      blocks: [
+        para(t`Wir haben noch keinen Taxibeleg. Bis ${strong(backstopLabel)} kannst du ihn noch hochladen, dann verteilen wir höchstens den Richtpreis.`),
+        trip(ctx),
+        note(t`Danach rechnen wir ohne Beleg mit ${strong(fnr)} ab, wenn ein Mitfahrer die Fahrt bestätigt, sonst lösen wir die Fahrt auf und erstatten alles.`),
+        button("Beleg hochladen", settlementUrl(groupId)),
+      ],
+      reason: WHY.initiator,
+    });
+  },
+
+  /** Hold start or "kein Beleg" declared: riders get the attestation question. */
+  settlement_delayed_rider(ctx: RideEmailContext, groupId: string, backstopLabel: string): Rendered {
+    return renderMail({
+      subject: "Die Abrechnung deiner Fahrt dauert länger",
+      preheader: "Der Beleg fehlt noch. Hat die Fahrt mit dir stattgefunden?",
+      kicker: { label: "Beleg fehlt", tone: "neutral" },
+      headline: "Hat die Fahrt stattgefunden?",
+      blocks: [
+        para(t`Der Beleg für deine Fahrt fehlt noch. Hat die Fahrt mit dir stattgefunden?`),
+        trip(ctx),
+        button("Ja", settlementUrl(groupId, { fahrt: "ja" })),
+        linkLine(t`${inlineLink("Nein", settlementUrl(groupId, { fahrt: "nein" }))} · ${inlineLink("War nicht dabei", settlementUrl(groupId, { fahrt: "nicht-dabei" }))}`),
+        note(t`Deine Zahlung liegt bis zur Abrechnung bei uns. Was dir zusteht, kommt spätestens nach dem ${strong(backstopLabel)} automatisch zurück.`),
+      ],
+      reason: WHY.rider,
+    });
+  },
+
+  /** Refund half done (cron-payout), each rider with a held payment. */
+  settlement_result_rider(
+    ctx: RideEmailContext,
+    groupId: string,
+    a: RiderAmounts & { resold?: boolean; basis?: "receipt" | "no_receipt" },
+  ): Rendered {
+    const refund = formatEuro(a.refundCents);
+    const capped = a.basis !== "no_receipt" && a.sharedCents > a.rCapCents;
+    const blocks: Block[] = [
+      para(a.basis === "no_receipt"
+        ? t`Abgerechnet ohne Beleg: verteilt ${strong(formatEuro(a.countedCents))}. Dein Anteil: ${formatEuro(a.shareCents)} plus ${formatEuro(a.feeCents)} Servicegebühr.`
+        : t`Taxipreis laut Beleg: ${strong(formatEuro(a.totalCents ?? a.sharedCents))}, verteilt: ${strong(formatEuro(a.countedCents))}. Dein Anteil: ${formatEuro(a.shareCents)} plus ${formatEuro(a.feeCents)} Servicegebühr.`),
+      trip(ctx, [
+        { label: "Dein Anteil", value: formatEuro(a.shareCents) },
+        { label: "Servicegebühr", value: formatEuro(a.feeCents) },
+        { label: "Erstattet", value: refund, wide: true, big: true },
+      ]),
+    ];
+    if (a.refundCents > 0) {
+      blocks.push(para(t`Wir haben ${strong(refund)} auf deine Karte erstattet. Je nach Bank siehst du es nach 5 bis 10 Werktagen.`));
+    }
+    if (capped) blocks.push(note(t`Der Beleg lag über dem Richtpreis plus 10 %. Mehr als den Puffer zahlst du nie.`));
+    if (a.resold) blocks.push(note(t`Dein Platz wurde neu gebucht, deshalb bekommst du deinen Anteil zurück. Die Servicegebühr bleibt.`));
+    blocks.push(button("Zur Fahrt", settlementUrl(groupId)));
+    blocks.push(fine(t`Stimmt etwas nicht? ${writeUs()}`));
+    return renderMail({
+      subject: a.refundCents > 0 ? `Deine Fahrt ist abgerechnet: ${refund} kommen zurück` : "Deine Fahrt ist abgerechnet",
+      preheader: a.refundCents > 0 ? `${refund} sind auf dem Weg zurück auf deine Karte.` : "Hier ist deine Abrechnung.",
+      kicker: { label: "Abgerechnet", tone: "success" },
+      headline: "Deine Fahrt ist abgerechnet",
+      blocks,
+      reason: WHY.rider,
+    });
+  },
+
+  /** payout_sent for receipt rides (transfer half done), initiator. */
+  payout_sent_receipt(
+    ctx: RideEmailContext,
+    amountCents: number,
+    a: { totalCents: number | null; countedCents: number; seatShareCents: number; paidSeats: number; nettedCents?: number },
+  ): Rendered {
+    const amount = formatEuro(amountCents);
+    const blocks: Block[] = [
+      para(t`Für deine Fahrt haben wir ${strong(amount)} an dein Konto überwiesen.`),
+      trip(ctx, [{ label: "Überwiesen", value: amount, wide: true, big: true }]),
+      para(a.totalCents != null
+        ? t`Taxipreis laut Beleg ${formatEuro(a.totalCents)}, verteilt ${formatEuro(a.countedCents)}, pro Platz ${formatEuro(a.seatShareCents)}, ${a.paidSeats} ${a.paidSeats === 1 ? "Platz" : "Plätze"} bezahlt.`
+        : t`Abgerechnet ohne Beleg: verteilt ${formatEuro(a.countedCents)}, pro Platz ${formatEuro(a.seatShareCents)}, ${a.paidSeats} ${a.paidSeats === 1 ? "Platz" : "Plätze"} bezahlt.`),
+    ];
+    if (a.nettedCents && a.nettedCents > 0) {
+      blocks.push(note(t`Davon haben wir ${strong(formatEuro(a.nettedCents))} mit einer offenen Korrektur aus einer früheren Fahrt verrechnet.`));
+    }
+    blocks.push(para(t`Die Gutschrift erfolgt je nach Bank innerhalb weniger Werktage.`));
+    return renderMail({
+      subject: "Deine Auszahlung ist unterwegs",
+      preheader: `Wir haben ${amount} an dein Konto überwiesen.`,
+      kicker: { label: "Auszahlung", tone: "success" },
+      headline: "Deine Auszahlung ist unterwegs",
+      blocks,
+      reason: WHY.payout,
+    });
+  },
+
+  /** approve_capped (N.2), initiator. */
+  settlement_capped_initiator(ctx: RideEmailContext, groupId: string, capCents: number): Rendered {
+    const cap = formatEuro(capCents);
+    return renderMail({
+      subject: "Dein Beleg lag über der Obergrenze",
+      preheader: `Wir können höchstens ${cap} auf alle Plätze verteilen.`,
+      kicker: { label: "Obergrenze", tone: "warning" },
+      headline: "Dein Beleg lag über der Obergrenze",
+      blocks: [
+        para(t`Wir können höchstens ${strong(cap)} auf alle Plätze verteilen (Richtpreis plus 10 %). Den Rest trägst du selbst.`),
+        trip(ctx, [{ label: "Höchstens verteilt", value: cap, wide: true }]),
+        note(t`Lass dir vorher einen Festpreis von der Zentrale nennen und trag ihn ein.`, { label: "Tipp für das nächste Mal" }),
+        button("Zur Fahrt", settlementUrl(groupId)),
+      ],
+      reason: WHY.initiator,
+    });
+  },
+
+  // ----- F.9: receipt-ride versions of existing mails -----
+
+  /** join_confirmed for receipt rides: today's amount first (N.1), the expected amount below. */
+  join_confirmed_receipt(ctx: RideEmailContext, amountCents: number, expectedCents: number, freeCancel = true): Rendered {
+    const amount = formatEuro(amountCents);
+    const expected = formatEuro(expectedCents);
+    return renderMail({
+      subject: `Du bist dabei: ${ctx.routeName}`,
+      preheader: `Deine Zahlung über ${amount} ist eingegangen, dein Platz ist reserviert.`,
+      kicker: { label: "Platz reserviert", tone: "success" },
+      headline: "Du bist dabei!",
+      blocks: [
+        para(t`Deine Zahlung über ${strong(amount)} ist eingegangen. Dein Platz für diese Fahrt ist reserviert.`),
+        trip(ctx, [{ label: "Heute bezahlt", value: amount, big: true }, { label: "Voraussichtlich", value: expected }]),
+        para(t`Abgerechnet wird nach dem Taxibeleg. Voraussichtlich zahlst du ${strong(expected)}, den Rest bekommst du nach der Fahrt zurück. Mehr als ${amount} zahlst du nie.`),
+        note(freeCancel
+          ? t`Kostenlos stornieren kannst du bis 24 Stunden vor Abfahrt. Danach zahlst du deinen Anteil nach dem Taxibeleg plus Gebühr. Den Puffer und was nicht gebraucht wird, bekommst du zurück.`
+          : t`Weniger als 24 Stunden vor Abfahrt: Stornierst du jetzt, zahlst du deinen Anteil nach dem Taxibeleg plus Gebühr. Den Puffer und was nicht gebraucht wird, bekommst du zurück. Wird dein Platz neu gebucht, bekommst du auch deinen Anteil zurück.`),
+        button("Zur Fahrt", ctx.rideUrl),
+      ],
+      reason: WHY.rider,
+    });
+  },
+
+  /** cancelled_late for receipt rides (P2): nothing is final before the receipt. */
+  cancelled_late_receipt(ctx: RideEmailContext, amountCents: number): Rendered {
+    const amount = formatEuro(amountCents);
+    return renderMail({
+      subject: `Storno erhalten: ${ctx.routeName}`,
+      preheader: "Weniger als 24 Stunden vor Abfahrt storniert: Abgerechnet wird nach dem Taxibeleg.",
+      kicker: { label: "Storniert", tone: "warning" },
+      headline: "Storno erhalten",
+      blocks: [
+        para(t`Deine Teilnahme an dieser Fahrt wurde storniert.`),
+        trip(ctx, [{ label: "Bezahlt", value: amount }]),
+        para(t`Weniger als 24 Stunden vor Abfahrt: Du zahlst deinen Anteil nach dem Taxibeleg plus Gebühr. Den Puffer und was nicht gebraucht wird, bekommst du zurück. Wird dein Platz neu gebucht, bekommst du auch deinen Anteil zurück.`),
+      ],
+      reason: WHY.rider,
+    });
+  },
+
+  /** ride_locked_rider for receipt rides. */
+  ride_locked_rider_receipt(ctx: RideEmailContext, meetingPoint: string | null): Rendered {
+    const meeting = meetingPoint ? oneLine(meetingPoint) : "";
+    return renderMail({
+      subject: `Fahrt ist fix: ${ctx.routeName}`,
+      preheader: `Deine Fahrt am ${ctx.departureLabel} ist jetzt verbindlich. Bitte sei pünktlich.`,
+      kicker: { label: "Fahrt bestätigt", tone: "success" },
+      headline: "Deine Fahrt ist fix",
+      blocks: [
+        para(t`Deine Fahrt ist jetzt verbindlich. Abgerechnet wird nach dem Taxibeleg, den Rest bekommst du nach der Fahrt zurück.`),
+        trip(ctx, meeting ? [{ label: "Treffpunkt", value: meeting, wide: true }] : []),
+        note(t`Bitte sei pünktlich. Erscheinst du nicht, zahlst du deinen Anteil nach dem Beleg plus Gebühr; der Puffer kommt zurück.`),
+        button("Details & Gruppenchat", ctx.rideUrl),
+      ],
+      reason: WHY.rider,
+    });
+  },
+
+  /** ride_locked_initiator for receipt rides: receipt hint, quote prompt, payout "voraussichtlich". */
+  ride_locked_initiator_receipt(ctx: RideEmailContext, groupId: string, riders: number, expectedPayoutCents: number, richtpreisCents: number): Rendered {
+    const payout = formatEuro(expectedPayoutCents);
+    const verb = riders === 1 ? "ist" : "sind";
+    return renderMail({
+      subject: `Fahrt ist fix: ${ctx.routeName}, ${riders} Mitfahrer`,
+      preheader: `${riders} Mitfahrer ${verb} verbindlich dabei. Lass dir am Ende eine Quittung geben.`,
+      kicker: { label: "Fahrt bestätigt", tone: "success" },
+      headline: "Deine Fahrt ist fix",
+      blocks: [
+        para(t`${strong(`${riders} Mitfahrer`)} ${verb} verbindlich dabei. Bei einem Taxipreis von ${formatEuro(richtpreisCents)} bekommst du voraussichtlich ${strong(payout)}, nach Prüfung des Belegs.`),
+        trip(ctx, [{ label: "Mitfahrer", value: riders }, { label: "Voraussichtliche Auszahlung", value: payout, wide: true }]),
+        note(t`Bestell das Taxi telefonisch vor und frag nach dem Preis. Den genannten Preis kannst du auf der Fahrtseite eintragen, deine Mitfahrer sehen ihn dann.`, { label: "Nächster Schritt" }),
+        note(t`Lass dir am Ende eine Quittung vom Taxameter geben und fotografiere sie in der App.`, { label: "Wichtig" }),
+        button("Zur Fahrt", settlementUrl(groupId)),
+      ],
+      reason: WHY.initiator,
+    });
+  },
+
+  /** T-48 h, initiator of a receipt ride (cron-reminders). */
+  reminder_initiator_receipt(ctx: RideEmailContext, groupId: string): Rendered {
+    return renderMail({
+      subject: `Bald geht's los: ${ctx.routeName}`,
+      preheader: "Lass dir eine Quittung vom Taxameter geben.",
+      kicker: { label: "Erinnerung", tone: "neutral" },
+      headline: "Bald geht’s los",
+      blocks: [
+        para(t`Deine Fahrt startet am ${strong(ctx.departureLabel)}.`),
+        trip(ctx),
+        note(t`Lass dir eine Quittung vom Taxameter geben. Abgerechnet wird nach dem Beleg: Du fotografierst ihn nach der Fahrt in der App, dann bekommst du die Anteile deiner Mitfahrer.`, { label: "Wichtig" }),
+        button("Zur Fahrt", settlementUrl(groupId)),
+      ],
+      reason: WHY.initiator,
+    });
+  },
+
+  /** no_show_marked for receipt rides. */
+  no_show_marked_receipt(ctx: RideEmailContext, groupId: string, amountCents: number): Rendered {
+    const amount = formatEuro(amountCents);
+    return renderMail({
+      subject: `Nichterscheinen vermerkt: ${ctx.routeName}`,
+      preheader: "Stimmt das nicht? Sag uns Bescheid, bevor abgerechnet wird.",
+      kicker: { label: "Nichterscheinen", tone: "warning" },
+      headline: "Nichterscheinen vermerkt",
+      blocks: [
+        para(t`Der Initiator hat vermerkt, dass du bei dieser Fahrt nicht erschienen bist. Du zahlst deinen Anteil nach dem Beleg plus Gebühr; der Puffer kommt zurück.`),
+        trip(ctx, [{ label: "Bezahlt", value: amount }]),
+        note(t`Dann melde dich über die Fahrtseite (Stimmt etwas nicht?), bevor abgerechnet wird.`, { label: "Stimmt das nicht?" }),
+        button("Stimmt etwas nicht?", settlementUrl(groupId, { antwort: "stimmt-nicht" })),
+      ],
+      reason: WHY.rider,
+    });
+  },
+
+  /** B.6 correction refund after settlement, rider. */
+  settlement_correction_rider(ctx: RideEmailContext, groupId: string, amountCents: number): Rendered {
+    const amount = formatEuro(amountCents);
+    return renderMail({
+      subject: `Korrektur deiner Abrechnung: ${amount} kommen zurück`,
+      preheader: `Wir haben dir ${amount} erstattet.`,
+      kicker: { label: "Korrektur", tone: "success" },
+      headline: "Wir haben deine Abrechnung korrigiert",
+      blocks: [
+        para(t`Wir haben deine Meldung geprüft und dir ${strong(amount)} auf deine Karte erstattet. Je nach Bank siehst du es nach 5 bis 10 Werktagen.`),
+        trip(ctx, [{ label: "Erstattet", value: amount, wide: true, big: true }]),
+        button("Zur Fahrt", settlementUrl(groupId)),
+        fine(t`Fragen? ${writeUs()}`),
+      ],
+      reason: WHY.rider,
+    });
+  },
+
+  // ----- admin -----
+
+  /** 08:00, 13:00, 19:00 Europe/Berlin when something is open. */
+  admin_settlement_digest(
+    counts: Record<string, number>,
+    oldest: Array<{ label: string; status: string; due: string | null }>,
+    adminUrl: string,
+  ): Rendered {
+    const total = Object.values(counts).reduce((s, n) => s + n, 0);
+    const lines = Object.entries(counts).filter(([, n]) => n > 0).map(([status, n]) => `${status}: ${n}`).join(", ");
+    const blocks: Block[] = [para(t`Offen: ${strong(String(total))} (${lines}).`)];
+    for (const item of oldest.slice(0, 10)) {
+      blocks.push(fine(t`${item.label} · ${item.status}${item.due ? ` · fällig ${item.due}` : ""}`));
+    }
+    blocks.push(button("Zur Prüfliste", adminUrl));
+    return renderMail({
+      subject: `[TaxiTeilen Admin] ${total} Belege offen`,
+      preheader: `Offen: ${lines}`,
+      kicker: { label: "Belege", tone: "neutral" },
+      headline: `${total} Belege offen`,
+      blocks,
+      reason: WHY_ADMIN,
+    });
+  },
+
+  /** Immediate admin alert (< 6 h to a deadline, failed refund, notice not sent, stuck run, ...). */
+  admin_settlement_urgent(kind: SettlementAlertKind, lines: string[], url: string): Rendered {
+    const label = ALERT_LABEL[kind] ?? ALERT_LABEL.other;
+    const blocks: Block[] = lines.slice(0, 20).map((line) => para(t`${cleanName(line, 300)}`));
+    blocks.push(button("Öffnen", url));
+    return renderMail({
+      subject: `[TaxiTeilen Admin] Dringend: ${label}`,
+      preheader: lines[0] ? cleanName(lines[0], 120) : label,
+      kicker: { label: "Dringend", tone: "danger" },
+      headline: label,
+      blocks,
+      reason: WHY_ADMIN,
+    });
+  },
+};
+
+/** Options of enqueueEmail (one shape for account and settlement mails). */
+export interface EnqueueOptions {
+  /** Recipient's user id: the opt-out (reminder_emails) is looked up by user, not by address. */
+  userId?: string;
+  /** Replaces the address in email_send_log (process-email-queue, log_recipient). */
+  logAs?: string;
+  /** Per-message TTL in the queue (transactional default: 60 min); settlement notices (E.5). */
+  ttlMinutes?: number;
+  /** process-email-queue reports the send through mark_settlement_notice_sent (E.5). */
+  notice?: { ride_group_id: string; kind: "receipt" | "amount"; shown_amount_cents: number | null; generation?: number | null };
+}
+
 /**
  * Queue a ride mail. Optional mails (reminders and hints, OPTIONAL_MAIL_LABELS
  * in account.ts) go out only while the recipient's profiles.reminder_emails is
@@ -856,27 +1445,31 @@ export async function enqueueEmail(
   to: string,
   rendered: Rendered,
   label: string,
-  opts: { userId?: string; logAs?: string } = {},
+  opts: EnqueueOptions = {},
 ): Promise<boolean> {
   if (isOptionalMail(label) && !(await wantsOptionalMail(admin, to, label, opts.userId))) {
     console.log("optional mail skipped (switched off in Mein Konto)", { label });
     return false;
   }
   const messageId = crypto.randomUUID();
+  const payload: Record<string, unknown> = {
+    run_id: crypto.randomUUID(),
+    message_id: messageId,
+    to,
+    subject: rendered.subject,
+    html: rendered.html,
+    text: rendered.text,
+    purpose: "transactional",
+    label,
+    ...(opts.logAs ? { log_recipient: opts.logAs } : {}),
+    queued_at: new Date().toISOString(),
+  };
+  // Settlement notices (E.5) only; every other mail keeps the queue default.
+  if (opts.ttlMinutes) payload.ttl_minutes = opts.ttlMinutes;
+  if (opts.notice) payload.notice = opts.notice;
   const { error } = await admin.rpc("enqueue_email", {
     queue_name: "transactional_emails",
-    payload: {
-      run_id: crypto.randomUUID(),
-      message_id: messageId,
-      to,
-      subject: rendered.subject,
-      html: rendered.html,
-      text: rendered.text,
-      purpose: "transactional",
-      label,
-      ...(opts.logAs ? { log_recipient: opts.logAs } : {}),
-      queued_at: new Date().toISOString(),
-    },
+    payload,
   });
   if (error) {
     console.error("Failed to enqueue email", { label, error });

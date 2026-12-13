@@ -12,6 +12,24 @@ import { useMyRides, type MyRide } from "@/hooks/use-rides";
 import { useRoutes } from "@/hooks/use-routes";
 import { moneyOutcome } from "@/lib/money";
 import { formatDepartureShort, formatEuro } from "@/lib/format";
+import { useSettlementActions } from "@/hooks/use-settlement";
+import {
+  actionLabel,
+  chipOf,
+  formatDeadline,
+  isSettledPayment,
+  settledMoneyText,
+  settlementStillOpen,
+  type ChipTone,
+} from "@/lib/settlement-view";
+import type { SettlementActionRow } from "@/integrations/supabase/types";
+
+const chipCls: Record<ChipTone, string> = {
+  amber: "bg-accent text-accent-foreground",
+  red: "bg-destructive text-destructive-foreground",
+  neutral: "bg-secondary text-foreground",
+  success: "bg-success text-success-foreground",
+};
 
 // The badge says what happened to the booking; the money line next to it says
 // what happened to the money (from the payment row, see lib/money.ts — same
@@ -32,6 +50,13 @@ const Dashboard = () => {
   const { data: routes } = useRoutes();
   const routeMap = new Map((routes ?? []).map((r) => [r.id, r]));
 
+  // Receipt settlement (F.8): only asked for when the user has a receipt ride,
+  // so dashboards with fixed-price rides only make no extra request.
+  const hasReceiptRides = (rides ?? []).some((r) => r.group.settlement_model === "receipt");
+  const { data: settlementActions } = useSettlementActions(hasReceiptRides);
+  const actionByRide = new Map<string, SettlementActionRow>((settlementActions ?? []).map((a) => [a.ride_group_id, a]));
+  const todo = (settlementActions ?? []).filter((a) => a.action);
+
   // Signed out: on to the login. <Navigate> navigates in an effect (a
   // navigate() call during render is ignored on the first render, which left
   // a blank page), and replace keeps /dashboard out of the history, so Back
@@ -42,7 +67,9 @@ const Dashboard = () => {
 
   const now = Date.now();
   const upcoming = (rides ?? []).filter(
-    (r) => new Date(r.group.departure_at).getTime() >= now &&
+    (r) => (new Date(r.group.departure_at).getTime() >= now ||
+      // Receipt rides stay here after departure until they are settled (F.8)
+      (r.group.settlement_model === "receipt" && settlementStillOpen(actionByRide.get(r.group.id)?.status))) &&
       !["cancelled"].includes(r.group.status) &&
       ["pending_payment", "active"].includes(r.membership.status)
   );
@@ -62,8 +89,12 @@ const Dashboard = () => {
     const outcome = moneyOutcome(ride.membership.status, ride.payment);
     const amount = ride.payment ? formatEuro(ride.payment.amount_cents) : "";
     // Initiators pay the driver, not the app: only a refund (after a takeover) concerns them
+    const receipt = ride.group.settlement_model === "receipt";
+    const chip = receipt ? chipOf(actionByRide.get(ride.group.id) ?? { chip: null, due_at: null, amount_cents: null }) : null;
     const moneyText =
-      outcome === "refunded"
+      receipt && !isInitiator && ride.payment && isSettledPayment(ride.payment)
+        ? settledMoneyText(ride.payment)
+        : outcome === "refunded"
         ? `${amount} erstattet`
         : isInitiator
           ? null
@@ -95,6 +126,10 @@ const Dashboard = () => {
                 <Crown className="h-3 w-3" /> Initiator
               </span>
             )}
+            {chip && <span className={`rounded-full px-2.5 py-0.5 font-bold ${chipCls[chip.tone]}`}>{chip.label}</span>}
+            {!receipt && hasReceiptRides && !isInitiator && (
+              <span className="rounded-full bg-secondary px-2.5 py-0.5 font-bold">Fester Preis</span>
+            )}
             {moneyText && <span className="text-muted-foreground">{moneyText}</span>}
           </div>
         </div>
@@ -123,6 +158,42 @@ const Dashboard = () => {
               </Link>
             </div>
           </motion.div>
+
+          {/* Zu erledigen (receipt rides only, F.8) */}
+          {todo.length > 0 && (
+            <section aria-labelledby="todo-title" className="mt-8">
+              <h2 id="todo-title" className="mb-4 font-display text-xl font-bold">Zu erledigen</h2>
+              <ul className="space-y-3">
+                {todo.map((a) => {
+                  const ride = (rides ?? []).find((r) => r.group.id === a.ride_group_id);
+                  const route = ride ? routeMap.get(ride.group.route_id) : undefined;
+                  const label = actionLabel(a.action);
+                  const name = ride && route
+                    ? ride.group.direction === "to_hub"
+                      ? `${route.city.name} → ${route.hub.name}`
+                      : `${route.hub.name} → ${route.city.name}`
+                    : "Deine Fahrt";
+                  return (
+                    <li key={a.ride_group_id}>
+                      <Link
+                        to={a.action === "upload_receipt" ? `/fahrt/${a.ride_group_id}?beleg=1` : `/fahrt/${a.ride_group_id}#abrechnung`}
+                        className="group flex min-h-11 items-center gap-3 rounded-2xl border border-accent bg-accent/10 p-4 transition-colors hover:bg-accent/20"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="font-semibold">{label}</p>
+                          <p className="mt-0.5 break-words text-xs text-muted-foreground">
+                            {name}
+                            {a.due_at ? ` · bis ${formatDeadline(a.due_at)}` : ""}
+                          </p>
+                        </div>
+                        <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-1" aria-hidden />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
 
           {/* Connect status (shared with Mein Konto → Auszahlungen) */}
           <div className="mt-8 rounded-2xl border border-border/70 bg-card p-5 shadow-lift">

@@ -2,6 +2,8 @@
 // P4 (≥24h): riders get a takeover window; if it lapses, cron-lock-rides dissolves.
 // P5 (<24h): immediate dissolve, full refunds, initiator gets a strike.
 // P6: no money involved at all → simple cancel, no strike.
+// Receipt rides (spec B.5): the settlement is voided BEFORE the dissolve, so a
+// dissolve can never race a settlement run. Fixed rides are unchanged.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { stripeClient } from "../_shared/stripe.ts";
@@ -9,6 +11,7 @@ import { isFreeCancellation, takeoverDeadline } from "../_shared/policy.ts";
 import { dissolveRide } from "../_shared/money.ts";
 import { loadGroup, loadProfiles } from "../_shared/rides.ts";
 import { enqueueEmail, templates, departureLabel } from "../_shared/emails.ts";
+import { isReceiptRide, voidSettlementFirst } from "../_shared/settlement-io.ts";
 
 serve(handler(async (req) => {
   const user = await requireUser(req);
@@ -50,7 +53,17 @@ serve(handler(async (req) => {
 
   // P6 — no money anywhere: cancel outright (in-flight checkouts get expired by dissolve too,
   // but without refunds there is nothing to dissolve — do it inline).
+  const receipt = isReceiptRide(group as { settlement_model?: string | null });
+  // Guarded on the ride statuses dissolveRide accepts below (B.5): a ride
+  // that moved on (double click across the P4 boundary) keeps its settlement.
+  const voidFirst = async () => {
+    if (!receipt) return;
+    const voided = await voidSettlementFirst(admin, ride_group_id, { kind: "initiator", id: user.id }, { rideStatuses: ["open", "locked"] });
+    if (voided === "ride_moved") throw new ApiError("group_not_cancellable", 409);
+  };
+
   if (!hasMoney) {
+    await voidFirst();
     const r = await dissolveRide(admin, stripe, ride_group_id, "initiator_cancelled_unfilled", {
       fromStatuses: ["open", "locked"],
     });
@@ -91,6 +104,7 @@ serve(handler(async (req) => {
   }
 
   // P5 (or P4 with no usable window / only retained money) — dissolve: refund everyone.
+  await voidFirst();
   const r = await dissolveRide(admin, stripe, ride_group_id, "initiator_cancelled", {
     fromStatuses: ["open", "locked"],
   });

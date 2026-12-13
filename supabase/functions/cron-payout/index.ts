@@ -30,11 +30,25 @@
 // Rides with an open dispute are left to the admin's decision. The sweep looks
 // every payment up at Stripe before refunding it (checkTransfers): a payout
 // whose DB write was lost must not be refunded as well.
+//
+// Receipt settlement (spec C.2, _shared/stripe-settlement.ts): rides with
+// settlement_model = 'receipt' never enter the payout loop above; they are
+// settled from ride_settlements (approved and due -> executing -> settled) in
+// two halves, the riders' buffer refunds and the initiator's transfers.
+// Fixed-price rides: the A.6 resale cap (a late-cancelled seat that was sold
+// again is refunded in full instead of paid out) runs only while
+// settlement_config.fixed_resale_cap_enabled = true; off, the loop is as before.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { adminClient, handler, json, requireCronSecret } from "../_shared/http.ts";
 import { type Stripe, stripeClient, syncConnectStatus } from "../_shared/stripe.ts";
 import { HELD_STATUSES, planPayout, refundPayment, transferShare, type PaymentRow } from "../_shared/money.ts";
+import {
+  applyFixedResaleCap,
+  emptySettlementResults,
+  fixedResaleCapEnabled,
+  runReceiptSettlements,
+} from "../_shared/stripe-settlement.ts";
 import { loadGroup, loadProfiles } from "../_shared/rides.ts";
 import { enqueueEmail, templates } from "../_shared/emails.ts";
 
@@ -68,7 +82,11 @@ serve(handler(async (req) => {
   const results = {
     completed: 0, paused_by_dispute: 0, transfer_errors: 0, transfers_recovered: 0, skipped_refund_pending: 0,
     swept_refunds: 0, sweep_errors: 0, sweep_needs_admin: 0,
+    resale_refunds: 0,
+    ...emptySettlementResults(),
   };
+  // A.6 for fixed rides, dark until switched on (missing row = off).
+  const fixedResaleCap = await fixedResaleCapEnabled(admin);
 
   // Newest due first: groups parked for a long time (payout_blocked, refund
   // pending) stay 'locked' and would otherwise fill the batch in arbitrary
@@ -77,6 +95,7 @@ serve(handler(async (req) => {
     .from("ride_groups")
     .select("id, initiator_id")
     .eq("status", "locked")
+    .eq("settlement_model", "fixed") // receipt rides settle below (runReceiptSettlements)
     .lte("payout_due_at", nowIso)
     .order("payout_due_at", { ascending: false })
     .limit(50);
@@ -142,8 +161,26 @@ serve(handler(async (req) => {
       });
       refundPending++;
     }
+    let payable = plan.payable;
+    if (fixedResaleCap) {
+      try {
+        const cap = await applyFixedResaleCap(admin, stripe, g.id, payable);
+        results.resale_refunds += cap.refunded;
+        results.sweep_errors += cap.errors;
+        refundPending += cap.pending;
+        payable = cap.payable;
+        if (cap.capacityViolation) {
+          results.skipped_refund_pending += refundPending;
+          results.transfer_errors++;
+          continue; // more seats held than offered: no payout until an admin decides
+        }
+      } catch (err) {
+        console.error("Resale check failed — group skipped this run", { group: g.id, error: (err as Error).message });
+        results.transfer_errors++;
+        continue;
+      }
+    }
     results.skipped_refund_pending += refundPending;
-    const payable = plan.payable;
 
     let allOk = true;
     // Nothing to transfer this run (no payments, or only refund-pending ones):
@@ -250,6 +287,17 @@ serve(handler(async (req) => {
         results.completed++;
       }
     }
+  }
+
+  // Receipt rides: executing settlements first, then approved ones that are due.
+  try {
+    await runReceiptSettlements(admin, stripe, {
+      connectReady: async (userId, accountId, mirrored) =>
+        (await syncConnectStatus(admin, stripe, userId, accountId, mirrored)).ready,
+    }, results);
+  } catch (err) {
+    console.error("Receipt settlements failed — retried next run", { error: (err as Error).message });
+    results.settlement_errors++;
   }
 
   try {

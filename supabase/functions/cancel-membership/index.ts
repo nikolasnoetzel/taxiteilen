@@ -3,13 +3,16 @@
 // retained — and only then does the rider get a refund/retention e-mail. A
 // seat whose checkout never completed cost nothing; if that checkout still
 // completes after this cancel, stripe-webhook refunds it in full (backstop).
+// Receipt rides (spec E.2, F.9): same logic, only the late-cancel mail text
+// differs (share after the receipt plus fee; buffer and unused money back).
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { stripeClient } from "../_shared/stripe.ts";
 import { isFreeCancellation } from "../_shared/policy.ts";
 import { expireCheckout, refundPayment, PaymentRow } from "../_shared/money.ts";
 import { loadGroup, loadProfile, firstName } from "../_shared/rides.ts";
-import { enqueueEmail, templates } from "../_shared/emails.ts";
+import { enqueueEmail, settlementTemplates, templates } from "../_shared/emails.ts";
+import { isReceiptRide } from "../_shared/settlement-io.ts";
 
 /** The seat or its payment changed while we were cancelling (webhook, dissolve, second tab). */
 function changedMeanwhile(): ApiError {
@@ -128,6 +131,9 @@ serve(handler(async (req) => {
   // point: a notification problem (e.g. a missing profile) must not answer it
   // with an error — the rider would retry and get not_a_member for a seat
   // that is already cancelled.
+  const lateMail = isReceiptRide(group as { settlement_model?: string | null })
+    ? settlementTemplates.cancelled_late_receipt
+    : templates.cancelled_late;
   try {
     const riderProfile = await loadProfile(admin, user.id);
     if (riderProfile.email) {
@@ -135,11 +141,11 @@ serve(handler(async (req) => {
         await enqueueEmail(
           admin,
           riderProfile.email,
-          free ? templates.cancelled_free(emailCtx, payment.amount_cents) : templates.cancelled_late(emailCtx, payment.amount_cents),
+          free ? templates.cancelled_free(emailCtx, payment.amount_cents) : lateMail(emailCtx, payment.amount_cents),
           free ? "cancelled_free" : "cancelled_late"
         );
       } else if (finishesLateCancel) {
-        await enqueueEmail(admin, riderProfile.email, templates.cancelled_late(emailCtx, payment.amount_cents), "cancelled_late");
+        await enqueueEmail(admin, riderProfile.email, lateMail(emailCtx, payment.amount_cents), "cancelled_late");
       } else if (unpaid) {
         // Checkout never completed: confirm the cancel without any money talk.
         // (A payment that was already refunded or retained elsewhere gets no

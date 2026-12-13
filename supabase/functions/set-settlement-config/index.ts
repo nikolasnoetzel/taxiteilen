@@ -1,0 +1,45 @@
+// Admin writes one settlement_config key (spec E.1, D.4). The audit trigger
+// logs every change as a settlement_events row of kind 'config'. A review
+// mode whose legal gate is not met is refused (B.4); the code would run it as
+// 'manual' anyway, this keeps the stored value honest.
+import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
+import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
+import { parseSettlementConfig, SETTLEMENT_CONFIG_DEFAULTS } from "../_shared/settlement.ts";
+import { loadSettlementConfig, requireAdmin, resetSettlementConfigCache } from "../_shared/settlement-io.ts";
+
+const invalid = () => new ApiError("config_invalid", 400, "Dieser Wert passt nicht zu dieser Einstellung.");
+
+serve(handler(async (req) => {
+  const user = await requireUser(req);
+  const admin = adminClient();
+  await requireAdmin(admin, user.id);
+  const body = await req.json().catch(() => ({}));
+
+  const key = body?.key;
+  if (typeof key !== "string" || !(key in SETTLEMENT_CONFIG_DEFAULTS) || !("value" in (body ?? {}))) {
+    throw new ApiError("missing_fields");
+  }
+  const value = body.value as unknown;
+  // The typed parser must take the value as given (no silent fallback to the default).
+  const parsed = parseSettlementConfig([{ key, value }]) as unknown as Record<string, unknown>;
+  if (JSON.stringify(parsed[key]) !== JSON.stringify(value)) throw invalid();
+  if (typeof value === "number" && value < 0) throw invalid();
+
+  const current = await loadSettlementConfig(admin, 0);
+  const next = { ...current, [key]: value } as typeof current;
+  if (key === "review_mode" || key === "legal_gate_version" || key === "required_legal_gate" || key === "ai_shadow") {
+    const required = next.required_legal_gate[next.review_mode] ?? Number.MAX_SAFE_INTEGER;
+    if (next.legal_gate_version < required) {
+      throw new ApiError("legal_gate_missing", 409, "Für diesen Prüfmodus fehlt noch die rechtliche Freigabe.");
+    }
+    if (next.ai_shadow && next.legal_gate_version < (next.required_legal_gate.ai_shadow ?? Number.MAX_SAFE_INTEGER)) {
+      throw new ApiError("legal_gate_missing", 409, "Für diesen Prüfmodus fehlt noch die rechtliche Freigabe.");
+    }
+  }
+
+  const { error } = await admin.from("settlement_config")
+    .upsert({ key, value, updated_by: user.id, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  if (error) throw new Error(`settlement_config write failed: ${error.message}`);
+  resetSettlementConfigCache();
+  return json({ key, value });
+}));

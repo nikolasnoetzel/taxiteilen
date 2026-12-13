@@ -1,0 +1,1392 @@
+// Receipt-based settlement ("Abrechnung nach Taxibeleg"): the pure core.
+// Spec: settlement spec-final sections A (money), B (states and timers),
+// G (checks, auto-approval, objections) and N (owner decisions 12.12.2026).
+//
+// Pure module (no Deno/Node APIs, no I/O). Imported by the edge functions and,
+// through src/lib/settlement.ts, by the frontend and the Vitest suite.
+// Money is integer cents everywhere; every division goes through divRound.
+//
+// Dark launch: nothing here is used unless a ride has
+// ride_groups.settlement_model = 'receipt', which create-ride only sets while
+// settlement_config.receipt_model_enabled = true. Fixed-price rides keep the
+// math in ./pricing.ts.
+//
+// SQL mirrors (migration 20261215100000_receipt_settlement.sql) that must stay
+// identical to this file: settlement_div_round, settlement_terms,
+// settlement_upfront, settlement_final_charge, route_richtpreis,
+// settlement_transition_allowed, settlement_refund_transition_allowed and the
+// settlement_config defaults. The SQL harness compares them on random inputs.
+import { PLATFORM_FEE_PERCENT } from "./pricing.ts";
+
+// ===========================================================================
+// Constants and config
+// ===========================================================================
+
+/** Platform fee on the share (frozen per ride as ride_groups.fee_pct). */
+export const SETTLEMENT_FEE_PCT = PLATFORM_FEE_PERCENT;
+/** Buffer on new receipt rides (frozen per ride as ride_groups.buffer_pct). */
+export const SETTLEMENT_BUFFER_PCT = 10;
+/** From this many offered seats a ride uses the large-vehicle Richtpreis (A.2). */
+export const LARGE_VEHICLE_MIN_SEATS = 5;
+/** G.2 initiator_velocity: this many receipts in 30 days is a soft signal. */
+export const INITIATOR_VELOCITY_RECEIPTS_30D = 6;
+/** G.5 rule 3: witnesses "agree" when their amounts lie within this range. */
+export const WITNESS_AGREEMENT_CENTS = 200;
+/** B.2: a from_hub ride waits for delayed flights at most this long. */
+export const MAX_FLIGHT_WAIT_HOURS = 12;
+/** B.2: admin gets an urgent alert when a deadline is closer than this. */
+export const URGENT_ALERT_HOURS = 6;
+/** Receipt amount bounds accepted by submit-receipt (E.1). */
+export const RECEIPT_TOTAL_MIN_CENTS = 100;
+export const RECEIPT_TOTAL_MAX_CENTS = 200_000;
+
+export type ReviewMode = "manual" | "rules" | "rules_and_ai";
+export const REVIEW_MODES: readonly ReviewMode[] = ["manual", "rules", "rules_and_ai"];
+
+export type EvidenceKind =
+  | "meter_print_tse_consistent"
+  | "rider_meter_photo"
+  | "meter_print"
+  | "app_ereceipt"
+  | "alt_proof"
+  | "rider_statement"
+  | "handwritten_or_stamped";
+
+/**
+ * Code defaults of settlement_config (D.4). They are also the fallback when the
+ * config cannot be read, so they are the safest values: model off, manual
+ * review, no AI, no auto-resolution. Must equal the seed rows of the migration
+ * (checked by the SQL harness).
+ */
+export const SETTLEMENT_CONFIG_DEFAULTS = {
+  receipt_model_enabled: false,
+  review_mode: "manual" as ReviewMode,
+  ai_shadow: false,
+  ai_extraction_enabled: false,
+  legal_gate_version: 0,
+  required_legal_gate: { manual: 0, rules: 1, rules_and_ai: 2, ai_shadow: 2 } as Record<string, number>,
+  blind_read_pct: 100,
+  buffer_pct: SETTLEMENT_BUFFER_PCT,
+  band_low_pct: 70,
+  plausible_mad_factor: 3,
+  plausible_min_n: 20,
+  quote_tolerance_pct: 5,
+  receipt_nudge_minutes: 30,
+  receipt_reminder_hours: [2, 24] as number[],
+  receipt_deadline_hours: 72,
+  hold_backstop_hours: 120,
+  objection_window_hours: 48,
+  post_settlement_complaint_days: 30,
+  resubmit_hours: 48,
+  receipt_replace_max: 1,
+  upload_after_arrival_factor: 0.6,
+  receipt_time_tolerance_min: { before: 60, after: 360 },
+  phash_max_distance: 6,
+  phash_lookback_days: 365,
+  rules_sample_pct: 10,
+  ai_min_confidence: 0.9,
+  amount_read_tolerance_cents: 100,
+  drift_threshold_pct: 8,
+  drift_min_rides: 3,
+  no_receipt_repeat_pct: 80,
+  objection_rejected_limit: 2,
+  objection_auto_resolve: false,
+  evidence_rank: [
+    "meter_print_tse_consistent",
+    "rider_meter_photo",
+    "meter_print",
+    "app_ereceipt",
+    "alt_proof",
+    "rider_statement",
+    "handwritten_or_stamped",
+  ] as EvidenceKind[],
+  admin_digest_hours: [8, 13, 19] as number[],
+  ai_provider: null as string | null,
+  image_retention_days: 180,
+  rule_set_version: "2026-12-r2",
+  /** TERMS_VERSION_RECEIPT (H.3): the AGB version that introduces § 5 Abrechnung nach Beleg. */
+  terms_version_receipt: "receipt-1",
+};
+
+export type SettlementConfig = typeof SETTLEMENT_CONFIG_DEFAULTS;
+export const TERMS_VERSION_RECEIPT = SETTLEMENT_CONFIG_DEFAULTS.terms_version_receipt;
+
+/**
+ * settlement_config rows -> typed config. Unknown keys are ignored; a value of
+ * the wrong shape keeps the code default (never a crash, never a looser mode).
+ */
+export function parseSettlementConfig(rows: Array<{ key: string; value: unknown }> | null | undefined): SettlementConfig {
+  const cfg: SettlementConfig = structuredCloneSafe(SETTLEMENT_CONFIG_DEFAULTS);
+  const target = cfg as unknown as Record<string, unknown>;
+  const defaults = SETTLEMENT_CONFIG_DEFAULTS as unknown as Record<string, unknown>;
+  for (const row of rows ?? []) {
+    if (!row || !(row.key in defaults)) continue;
+    const fallback = defaults[row.key];
+    const value = row.value;
+    if (row.key === "review_mode") {
+      if (typeof value === "string" && (REVIEW_MODES as readonly string[]).includes(value)) target[row.key] = value;
+      continue;
+    }
+    if (fallback === null) {
+      if (value === null || typeof value === "string") target[row.key] = value;
+      continue;
+    }
+    if (Array.isArray(fallback)) {
+      if (Array.isArray(value) && value.every((v) => typeof v === typeof fallback[0])) target[row.key] = value;
+      continue;
+    }
+    if (typeof fallback === "object") {
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        const merged: Record<string, unknown> = { ...(fallback as Record<string, unknown>) };
+        for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+          if (typeof v === "number" && Number.isFinite(v)) merged[k] = v;
+        }
+        target[row.key] = merged;
+      }
+      continue;
+    }
+    if (typeof value === typeof fallback && (typeof value !== "number" || Number.isFinite(value))) {
+      target[row.key] = value;
+    }
+  }
+  return cfg;
+}
+
+function structuredCloneSafe<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/**
+ * B.4: a review mode whose legal gate is not met runs as 'manual' (and the
+ * caller alerts the admin).
+ */
+export function effectiveReviewMode(
+  mode: ReviewMode,
+  legalGateVersion: number,
+  requiredLegalGate: Record<string, number> = SETTLEMENT_CONFIG_DEFAULTS.required_legal_gate,
+): { mode: ReviewMode; downgraded: boolean } {
+  const required = requiredLegalGate[mode];
+  if (!(REVIEW_MODES as readonly string[]).includes(mode)) return { mode: "manual", downgraded: true };
+  if (typeof required !== "number" || legalGateVersion < required) {
+    return { mode: "manual", downgraded: mode !== "manual" };
+  }
+  return { mode, downgraded: false };
+}
+
+// ===========================================================================
+// A. Money math
+// ===========================================================================
+
+function assertInt(name: string, value: number, min = 0): void {
+  if (!Number.isSafeInteger(value) || value < min) {
+    throw new Error(`${name} must be an integer >= ${min} (got ${value})`);
+  }
+}
+
+/** a/b rounded half up, for a >= 0, b > 0. Identical to Math.round(a / b) on these inputs (A.1). */
+export function divRound(a: number, b: number): number {
+  assertInt("divRound numerator", a, 0);
+  assertInt("divRound denominator", b, 1);
+  return Math.floor((2 * a + b) / (2 * b));
+}
+
+export type RideDirection = "to_hub" | "from_hub";
+export type VehicleClass = "standard" | "large";
+
+export interface RoutePricing {
+  fixed_price_cents: number;
+  richtpreis_to_hub_cents?: number | null;
+  richtpreis_from_hub_cents?: number | null;
+  large_vehicle_surcharge_cents?: number | null;
+  fare_low_to_hub_cents?: number | null;
+  fare_low_from_hub_cents?: number | null;
+  fare_high_to_hub_cents?: number | null;
+  fare_high_from_hub_cents?: number | null;
+}
+
+export function vehicleClassFor(seats: number): VehicleClass {
+  return seats >= LARGE_VEHICLE_MIN_SEATS ? "large" : "standard";
+}
+
+/**
+ * A.2: the Richtpreis R of a new ride. Per direction (falls back to
+ * fixed_price_cents), plus the large-vehicle surcharge for 5 to 8 seats. The
+ * surcharge is part of R, so the cap R_cap = R + 10 % includes it as well
+ * (München: 96 € + 10 € = 106 € -> cap 116,60 €, above the 106 € large-taxi fare).
+ */
+export function routeRichtpreis(route: RoutePricing, direction: RideDirection, seats: number): {
+  richtpreisCents: number;
+  baseCents: number;
+  surchargeCents: number;
+  vehicleClass: VehicleClass;
+} {
+  const perDirection = direction === "to_hub" ? route.richtpreis_to_hub_cents : route.richtpreis_from_hub_cents;
+  const baseCents = perDirection ?? route.fixed_price_cents;
+  assertInt("Richtpreis", baseCents, 1);
+  const vehicleClass = vehicleClassFor(seats);
+  const surchargeCents = vehicleClass === "large" ? route.large_vehicle_surcharge_cents ?? 0 : 0;
+  assertInt("large_vehicle_surcharge_cents", surchargeCents, 0);
+  return { richtpreisCents: baseCents + surchargeCents, baseCents, surchargeCents, vehicleClass };
+}
+
+/** Lowest credible fare of the route in this direction (A.9), or null when not seeded. */
+export function routeFareLow(route: RoutePricing, direction: RideDirection): number | null {
+  return (direction === "to_hub" ? route.fare_low_to_hub_cents : route.fare_low_from_hub_cents) ?? null;
+}
+
+/**
+ * Seed range of the plausibility check while a route has fewer than
+ * plausible_min_n approved receipts (G.2 amount_plausible): fare_low * 0.9 ..
+ * fare_high * 1.1. Large-vehicle rides add the surcharge to both ends.
+ */
+export function routeSeedRange(route: RoutePricing, direction: RideDirection, vehicleClass: VehicleClass): {
+  lowCents: number;
+  highCents: number;
+} | null {
+  const low = routeFareLow(route, direction);
+  const high = (direction === "to_hub" ? route.fare_high_to_hub_cents : route.fare_high_from_hub_cents) ?? null;
+  if (low == null || high == null) return null;
+  const add = vehicleClass === "large" ? route.large_vehicle_surcharge_cents ?? 0 : 0;
+  return { lowCents: low + add, highCents: high + add };
+}
+
+export interface SettlementTerms {
+  /** R, frozen on the ride */
+  richtpreisCents: number;
+  /** N, offered seats incl. the initiator's own and empty seats */
+  seats: number;
+  feePct: number;
+  bufferPct: number;
+  /** s = divRound(R, N): seat share at Richtpreis (= seat_price_cents) */
+  seatShareCents: number;
+  /** R_cap = floor(R * (100 + buffer) / 100): highest fare that is split */
+  rCapCents: number;
+  /** c = divRound(R_cap, N): seat cap (ride_groups.seat_cap_cents) */
+  seatCapCents: number;
+}
+
+/** A.2: ride-level terms, frozen at create-ride. */
+export function settlementTerms(
+  richtpreisCents: number,
+  seats: number,
+  feePct: number = SETTLEMENT_FEE_PCT,
+  bufferPct: number = SETTLEMENT_BUFFER_PCT,
+): SettlementTerms {
+  assertInt("Richtpreis", richtpreisCents, 1);
+  if (!Number.isInteger(seats) || seats < 2 || seats > 8) throw new Error("seats must be 2..8");
+  assertInt("fee_pct", feePct, 0);
+  assertInt("buffer_pct", bufferPct, 0);
+  const seatShareCents = divRound(richtpreisCents, seats);
+  const rCapCents = Math.floor((richtpreisCents * (100 + bufferPct)) / 100);
+  const seatCapCents = divRound(rCapCents, seats);
+  return { richtpreisCents, seats, feePct, bufferPct, seatShareCents, rCapCents, seatCapCents };
+}
+
+export interface UpfrontCharge {
+  /** s * p: indicative share at Richtpreis */
+  share_cents: number;
+  /** fee on the indicative share */
+  fee_cents: number;
+  /** cap_total - share - fee */
+  buffer_cents: number;
+  /** what the rider pays at checkout = cost of the booking at fare R_cap */
+  amount_cents: number;
+}
+
+/**
+ * A.3: upfront amount of a booking of p persons. amount = cap_total, so the
+ * upfront amount is the highest final amount possible (refund >= 0 always).
+ */
+export function upfrontCharge(terms: Pick<SettlementTerms, "seatShareCents" | "seatCapCents" | "feePct">, persons: number): UpfrontCharge {
+  if (!Number.isInteger(persons) || persons < 1 || persons > 7) throw new Error("num_persons must be 1..7");
+  const share_cents = terms.seatShareCents * persons;
+  const fee_cents = divRound(share_cents * terms.feePct, 100);
+  const capShare = terms.seatCapCents * persons;
+  const amount_cents = capShare + divRound(capShare * terms.feePct, 100);
+  const buffer_cents = amount_cents - share_cents - fee_cents;
+  if (buffer_cents < 0) throw new Error("seat cap below seat share");
+  return { share_cents, fee_cents, buffer_cents, amount_cents };
+}
+
+/** F = F_total - tip - private extra (A.1), validated like submit-receipt. */
+export function sharedFare(totalCents: number, tipCents = 0, privateExtraCents = 0): number {
+  assertInt("total", totalCents, 1);
+  assertInt("tip", tipCents, 0);
+  assertInt("private extra", privateExtraCents, 0);
+  if (tipCents >= totalCents) throw new Error("tip must be below the total");
+  if (privateExtraCents >= totalCents - tipCents) throw new Error("private extra must be below total minus tip");
+  return totalCents - tipCents - privateExtraCents;
+}
+
+/**
+ * A.4 F_eff: the counted fare. min(F, R_cap); a late receipt approved out of
+ * no_receipt_hold counts at most R (A.9).
+ */
+export function countedFare(
+  sharedFareCents: number,
+  terms: Pick<SettlementTerms, "richtpreisCents" | "rCapCents">,
+  opts: { lateFromHold?: boolean } = {},
+): number {
+  assertInt("shared fare", sharedFareCents, 1);
+  const limit = opts.lateFromHold ? Math.min(terms.richtpreisCents, terms.rCapCents) : terms.rCapCents;
+  return Math.min(sharedFareCents, limit);
+}
+
+/** A.4 f = divRound(F_eff, N): final seat share. */
+export function finalSeatShare(countedFareCents: number, seats: number): number {
+  return divRound(countedFareCents, seats);
+}
+
+export interface FinalChargeInput {
+  /** payments.amount_cents (the upfront amount) */
+  amountCents: number;
+  /** f */
+  seatShareCents: number;
+  /** p */
+  persons: number;
+  /** k: resold persons of this booking (A.6) */
+  resoldPersons?: number;
+  feePct: number;
+  /** X: refunded by hand before the freeze (A.7) */
+  priorRefundedCents?: number;
+}
+
+export interface FinalCharge {
+  final_share_cents: number;
+  final_fee_cents: number;
+  settlement_refund_cents: number;
+  platform_absorbed_cents: number;
+}
+
+/**
+ * A.4 per booking. Throws when the final amount would exceed the upfront
+ * amount: riders are never charged more, there is no second charge.
+ * Invariant: share + fee + refund + X = amount + absorbed, all terms >= 0.
+ */
+export function finalCharge(input: FinalChargeInput): FinalCharge {
+  const k = input.resoldPersons ?? 0;
+  const x = input.priorRefundedCents ?? 0;
+  assertInt("amount_cents", input.amountCents, 0);
+  assertInt("final seat share", input.seatShareCents, 0);
+  assertInt("persons", input.persons, 1);
+  assertInt("resold persons", k, 0);
+  assertInt("prior refunded", x, 0);
+  assertInt("fee_pct", input.feePct, 0);
+  if (k > input.persons) throw new Error("resold persons exceed the booking");
+  const final_share_cents = input.seatShareCents * (input.persons - k);
+  const final_fee_cents = divRound(input.seatShareCents * input.persons * input.feePct, 100);
+  const gap = input.amountCents - final_share_cents - final_fee_cents;
+  if (gap < 0) throw new Error("never_charge_more: final amount exceeds the upfront amount");
+  const settlement_refund_cents = Math.max(0, gap - x);
+  const platform_absorbed_cents = Math.max(0, x - gap);
+  return { final_share_cents, final_fee_cents, settlement_refund_cents, platform_absorbed_cents };
+}
+
+/** Booking kinds that hold a seat for the settlement (A.6). */
+export type HeldBookingKind = "active" | "no_show" | "cancelled_late";
+
+export interface HeldBooking {
+  id: string;
+  persons: number;
+  kind: HeldBookingKind;
+  /** memberships.cancelled_at (ISO); used to order late cancellations */
+  cancelledAt?: string | null;
+  /** tie-break of equal cancelled_at */
+  paymentId?: string | null;
+}
+
+/**
+ * A.6 resale rule. P_held = sum of persons over active, no_show and retained
+ * cancelled_late bookings. If P_held > K = N - I, the excess goes to the late
+ * cancellations, earliest cancelled_at first (tie-break payment id): each
+ * takes k = min(E_left, p) resold persons. unassignedExcess > 0 is a
+ * capacity_invariant violation.
+ */
+export function allocateResoldPersons(bookings: HeldBooking[], capacity: number): {
+  resold: Record<string, number>;
+  heldPersons: number;
+  excess: number;
+  unassignedExcess: number;
+} {
+  assertInt("capacity", capacity, 0);
+  const resold: Record<string, number> = {};
+  let heldPersons = 0;
+  for (const b of bookings) {
+    assertInt("persons", b.persons, 1);
+    resold[b.id] = 0;
+    heldPersons += b.persons;
+  }
+  const excess = Math.max(0, heldPersons - capacity);
+  let left = excess;
+  const late = bookings
+    .filter((b) => b.kind === "cancelled_late")
+    .sort((a, b) => {
+      const ta = a.cancelledAt ? Date.parse(a.cancelledAt) : Number.POSITIVE_INFINITY;
+      const tb = b.cancelledAt ? Date.parse(b.cancelledAt) : Number.POSITIVE_INFINITY;
+      if (ta !== tb) return ta < tb ? -1 : 1;
+      const pa = a.paymentId ?? a.id;
+      const pb = b.paymentId ?? b.id;
+      return pa < pb ? -1 : pa > pb ? 1 : 0;
+    });
+  for (const b of late) {
+    if (left <= 0) break;
+    const k = Math.min(left, b.persons);
+    resold[b.id] = k;
+    left -= k;
+  }
+  return { resold, heldPersons, excess, unassignedExcess: left };
+}
+
+export interface SettlementBooking extends HeldBooking {
+  amountCents: number;
+  priorRefundedCents?: number;
+}
+
+export interface RideSettlementPlan {
+  countedFareCents: number;
+  seatShareCents: number;
+  capacity: number;
+  payablePersons: number;
+  unassignedExcess: number;
+  /** A.4 never-profit assertion: unassigned excess 0 and transfers <= f * K */
+  capacityOk: boolean;
+  bookings: Array<FinalCharge & { id: string; resold_persons: number }>;
+  transferTotalCents: number;
+  feeTotalCents: number;
+  refundTotalCents: number;
+  absorbedTotalCents: number;
+}
+
+/**
+ * A.4 to A.6 for a whole ride: freeze amounts for every held booking. Used by
+ * cron-payout's freeze step and by the tests' conservation checks.
+ */
+export function planRideSettlement(input: {
+  terms: Pick<SettlementTerms, "richtpreisCents" | "rCapCents" | "seats" | "feePct">;
+  initiatorPersons: number;
+  sharedFareCents: number;
+  lateFromHold?: boolean;
+  bookings: SettlementBooking[];
+}): RideSettlementPlan {
+  const { terms } = input;
+  assertInt("initiator persons", input.initiatorPersons, 1);
+  if (input.initiatorPersons >= terms.seats) throw new Error("initiator persons must leave room for riders");
+  const capacity = terms.seats - input.initiatorPersons;
+  const countedFareCents = countedFare(input.sharedFareCents, terms, { lateFromHold: input.lateFromHold });
+  const seatShareCents = finalSeatShare(countedFareCents, terms.seats);
+  const allocation = allocateResoldPersons(input.bookings, capacity);
+  const bookings = input.bookings.map((b) => {
+    const k = allocation.resold[b.id] ?? 0;
+    const charge = finalCharge({
+      amountCents: b.amountCents,
+      seatShareCents,
+      persons: b.persons,
+      resoldPersons: k,
+      feePct: terms.feePct,
+      priorRefundedCents: b.priorRefundedCents ?? 0,
+    });
+    return { id: b.id, resold_persons: k, ...charge };
+  });
+  const sum = (pick: (b: (typeof bookings)[number]) => number) => bookings.reduce((s, b) => s + pick(b), 0);
+  const transferTotalCents = sum((b) => b.final_share_cents);
+  const payablePersons = input.bookings.reduce((s, b) => s + b.persons - (allocation.resold[b.id] ?? 0), 0);
+  return {
+    countedFareCents,
+    seatShareCents,
+    capacity,
+    payablePersons,
+    unassignedExcess: allocation.unassignedExcess,
+    capacityOk: allocation.unassignedExcess === 0 && transferTotalCents <= seatShareCents * capacity,
+    bookings,
+    transferTotalCents,
+    feeTotalCents: sum((b) => b.final_fee_cents),
+    refundTotalCents: sum((b) => b.settlement_refund_cents),
+    absorbedTotalCents: sum((b) => b.platform_absorbed_cents),
+  };
+}
+
+/**
+ * A.9 F_nr: what a ride without any proof settles at. min(R, fare_low);
+ * a second no-receipt case of the initiator within 180 days gets
+ * no_receipt_repeat_pct of that. Never above R.
+ */
+export function noReceiptAmount(input: {
+  richtpreisCents: number;
+  fareLowCents: number | null | undefined;
+  repeatWithin180d?: boolean;
+  repeatPct?: number;
+}): number {
+  assertInt("Richtpreis", input.richtpreisCents, 1);
+  const low = input.fareLowCents ?? input.richtpreisCents;
+  assertInt("fare_low", low, 1);
+  const base = Math.min(input.richtpreisCents, low);
+  if (!input.repeatWithin180d) return base;
+  const pct = input.repeatPct ?? SETTLEMENT_CONFIG_DEFAULTS.no_receipt_repeat_pct;
+  assertInt("repeat pct", pct, 0);
+  return Math.floor((base * Math.min(pct, 100)) / 100);
+}
+
+export interface RiderAttestationInput {
+  /** membership active at departure (G.4) */
+  witness: boolean;
+  rideHappened: "yes" | "no" | "not_there" | null;
+}
+
+/**
+ * N.3: the hold backstop decision (also the admin's "Ohne Beleg abrechnen"
+ * precondition). Settle at F_nr only if a rider with an active membership
+ * attested that the ride took place; otherwise dissolve with full refunds.
+ * A witness who says the ride did NOT take place makes the rule dissolve
+ * (the rider-safe outcome of a conflict; the admin can still decide otherwise
+ * before the backstop).
+ */
+export function noReceiptDecision(input: {
+  richtpreisCents: number;
+  fareLowCents: number | null | undefined;
+  repeatWithin180d?: boolean;
+  repeatPct?: number;
+  attestations: RiderAttestationInput[];
+}): { decision: "settle_no_receipt"; amountCents: number } | { decision: "dissolve"; reason: "no_attestation" | "witness_denied" } {
+  const witnesses = input.attestations.filter((a) => a.witness);
+  if (witnesses.some((a) => a.rideHappened === "no")) return { decision: "dissolve", reason: "witness_denied" };
+  if (!witnesses.some((a) => a.rideHappened === "yes")) return { decision: "dissolve", reason: "no_attestation" };
+  return { decision: "settle_no_receipt", amountCents: noReceiptAmount(input) };
+}
+
+// ===========================================================================
+// B. State machine and timers
+// ===========================================================================
+
+export const SETTLEMENT_STATUSES = [
+  "pending_ride",
+  "awaiting_receipt",
+  "extracting",
+  "in_review",
+  "escalated",
+  "resubmit_requested",
+  "no_receipt_hold",
+  "approved",
+  "executing",
+  "settled",
+  "void",
+] as const;
+export type SettlementStatus = (typeof SETTLEMENT_STATUSES)[number];
+
+export const TERMINAL_SETTLEMENT_STATUSES: readonly SettlementStatus[] = ["settled", "void"];
+/** States in which the initiator may upload (B.1 "Upload" column, incl. the lazy open of pending_ride). */
+export const UPLOAD_STATUSES: readonly SettlementStatus[] = [
+  "pending_ride", "awaiting_receipt", "resubmit_requested", "no_receipt_hold",
+];
+/** States in which a replacement receipt is possible (B.3 #6, max receipt_replace_max). */
+export const REPLACE_STATUSES: readonly SettlementStatus[] = ["in_review", "escalated", "approved"];
+/** States from which the settlement can still be voided (B.3 #3/#12, B.5). */
+export const VOIDABLE_STATUSES: readonly SettlementStatus[] = [
+  "pending_ride", "awaiting_receipt", "extracting", "in_review", "escalated",
+  "resubmit_requested", "no_receipt_hold", "approved",
+];
+
+/**
+ * B.3 transitions (from -> allowed targets), excluding same-state patches.
+ * #1 is the insert by create_ride_with_settlement. extracting -> void is
+ * added to #3: a dissolve must be possible in every state before executing (B.5).
+ */
+export const SETTLEMENT_TRANSITIONS: Readonly<Record<SettlementStatus, readonly SettlementStatus[]>> = {
+  pending_ride: ["awaiting_receipt", "void"], // #2, #3
+  awaiting_receipt: ["in_review", "escalated", "approved", "extracting", "no_receipt_hold", "void"], // #4, #4b, #9, #3
+  extracting: ["in_review", "escalated", "approved", "void"], // #7, #3
+  in_review: ["escalated", "approved", "resubmit_requested", "void"], // #6/#8, #10, #11, #12
+  escalated: ["approved", "resubmit_requested", "void"], // #10, #11, #12 (escalated -> escalated is a patch)
+  resubmit_requested: ["in_review", "escalated", "approved", "extracting", "no_receipt_hold", "void"], // #4, #9, #3
+  no_receipt_hold: ["escalated", "approved", "resubmit_requested", "void"], // #5, #10, #11, #12
+  approved: ["escalated", "in_review", "executing", "void"], // #6/#8/#8b, #13, #14, #12
+  executing: ["settled"], // #15
+  settled: [],
+  void: [],
+};
+
+/** True if from -> to is a B.3 transition, or a same-state patch of a non-terminal state. */
+/**
+ * The no-receipt rules apply (B.4 4b): no_receipt_hold, or the initiator
+ * declared "kein Beleg" (escalated with no_receipt_declared) and there is still
+ * no receipt. One predicate for the cron (backstop, hold), the rider question
+ * "Hat die Fahrt stattgefunden?" and the status texts.
+ */
+export function isNoReceiptHold(input: {
+  status: SettlementStatus | null | undefined;
+  receiptsCount: number;
+  noReceiptDeclared: boolean;
+}): boolean {
+  if (input.status === "no_receipt_hold") return true;
+  return input.status === "escalated" && input.receiptsCount === 0 && input.noReceiptDeclared;
+}
+
+export function canTransition(from: SettlementStatus, to: SettlementStatus): boolean {
+  if (from === to) return !TERMINAL_SETTLEMENT_STATUSES.includes(from);
+  return SETTLEMENT_TRANSITIONS[from]?.includes(to) ?? false;
+}
+
+export const REFUND_STATUSES = [
+  "none", "pending", "succeeded", "failed", "canceled", "manual_paid", "blocked_chargeback", "not_needed_chargeback",
+  "not_needed_refunded",
+] as const;
+export type SettlementRefundStatus = (typeof REFUND_STATUSES)[number];
+/** C.3: never overwritten by a succeeded/pending event; stale events are ignored. */
+export const STICKY_REFUND_STATUSES: readonly SettlementRefundStatus[] = [
+  "failed", "canceled", "manual_paid", "not_needed_chargeback", "not_needed_refunded",
+];
+
+export const REFUND_TRANSITIONS: Readonly<Record<SettlementRefundStatus, readonly SettlementRefundStatus[]>> = {
+  none: [],
+  // not_needed_refunded: the whole charge was refunded outside the settlement
+  // (dashboard) before our refund was created; nothing is left to refund.
+  pending: ["succeeded", "failed", "canceled", "blocked_chargeback", "not_needed_refunded"],
+  succeeded: ["failed", "canceled"],
+  failed: ["manual_paid"],
+  canceled: ["manual_paid"],
+  manual_paid: [],
+  blocked_chargeback: ["pending", "not_needed_chargeback"],
+  not_needed_chargeback: [],
+  not_needed_refunded: [],
+};
+
+export type RefundStatusOutcome = "applied" | "unchanged" | "ignored_stale" | "ignored_sticky" | "not_allowed";
+
+/**
+ * C.3 refund status machine (mirror of set_settlement_refund_status). An event
+ * older than or as old as the last applied event is ignored; sticky states are
+ * never overwritten by a succeeded/pending event.
+ */
+export function nextRefundStatus(
+  current: SettlementRefundStatus | null,
+  to: SettlementRefundStatus,
+  opts: { eventCreatedAt?: string | Date | null; lastEventAt?: string | Date | null } = {},
+): RefundStatusOutcome {
+  if (current === null) return "not_allowed";
+  const created = toMs(opts.eventCreatedAt);
+  const last = toMs(opts.lastEventAt);
+  if (created !== null && last !== null && created <= last) return "ignored_stale";
+  if (current === to) return "unchanged";
+  if (STICKY_REFUND_STATUSES.includes(current) && (to === "succeeded" || to === "pending")) return "ignored_sticky";
+  return REFUND_TRANSITIONS[current].includes(to) ? "applied" : "not_allowed";
+}
+
+function toMs(value: string | Date | null | undefined): number | null {
+  if (value == null) return null;
+  const ms = value instanceof Date ? value.getTime() : Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+const MINUTE = 60_000;
+const HOUR = 3_600_000;
+
+function toDate(value: string | Date): Date {
+  const d = value instanceof Date ? new Date(value.getTime()) : new Date(value);
+  if (Number.isNaN(d.getTime())) throw new Error(`invalid date: ${String(value)}`);
+  return d;
+}
+
+/**
+ * B.2 effective departure T0'. to_hub: departure_at. from_hub: the latest
+ * estimated landing of an active member, but not before departure_at and at
+ * most MAX_FLIGHT_WAIT_HOURS after it.
+ */
+export function effectiveDepartureAt(
+  direction: RideDirection,
+  departureAt: string | Date,
+  flightEstimates: Array<string | Date | null | undefined> = [],
+): Date {
+  const dep = toDate(departureAt);
+  if (direction !== "from_hub") return dep;
+  const estimates = flightEstimates.map(toMs).filter((v): v is number => v !== null);
+  if (estimates.length === 0) return dep;
+  const latest = Math.max(...estimates);
+  const bounded = Math.min(dep.getTime() + MAX_FLIGHT_WAIT_HOURS * HOUR, latest);
+  return new Date(Math.max(dep.getTime(), bounded));
+}
+
+export interface SettlementTimers {
+  effectiveDepartureAt: Date;
+  /** T0 - receipt_nudge_minutes: banner and mail to the initiator */
+  nudgeAt: Date;
+  /** departure_at: the upload card opens (lazy open of pending_ride) */
+  uploadOpensAt: Date;
+  /** T0' + factor * duration: an upload before this fails upload_after_arrival */
+  earliestUploadAt: Date;
+  /** T0' + duration: witness meter photo prompt */
+  witnessPromptAt: Date;
+  /** T0' + receipt_reminder_hours[i] */
+  reminderAt: Date[];
+  /** T0' + receipt_deadline_hours: -> no_receipt_hold */
+  receiptDueAt: Date;
+}
+
+/** B.2 timers that depend only on the ride. */
+export function settlementTimers(input: {
+  departureAt: string | Date;
+  effectiveDepartureAt?: string | Date | null;
+  durationMin: number;
+  config?: Pick<SettlementConfig, "receipt_nudge_minutes" | "upload_after_arrival_factor" | "receipt_reminder_hours" | "receipt_deadline_hours">;
+}): SettlementTimers {
+  const cfg = input.config ?? SETTLEMENT_CONFIG_DEFAULTS;
+  const dep = toDate(input.departureAt);
+  const t0 = input.effectiveDepartureAt ? toDate(input.effectiveDepartureAt) : dep;
+  assertInt("duration_min", input.durationMin, 0);
+  return {
+    effectiveDepartureAt: t0,
+    nudgeAt: new Date(dep.getTime() - cfg.receipt_nudge_minutes * MINUTE),
+    uploadOpensAt: dep,
+    earliestUploadAt: new Date(t0.getTime() + Math.round(cfg.upload_after_arrival_factor * input.durationMin * MINUTE)),
+    witnessPromptAt: new Date(t0.getTime() + input.durationMin * MINUTE),
+    reminderAt: cfg.receipt_reminder_hours.map((h) => new Date(t0.getTime() + h * HOUR)),
+    receiptDueAt: new Date(t0.getTime() + cfg.receipt_deadline_hours * HOUR),
+  };
+}
+
+/**
+ * B.2 objection deadline: max(notice + window, payout_due_at), from the
+ * latest notice that was actually sent (receipt notice, or amount notice after
+ * an escalation). null while no rider notice went out.
+ */
+export function objectionDeadline(input: {
+  riderNotifiedAt: string | Date | null | undefined;
+  amountNotifiedAt?: string | Date | null;
+  payoutDueAt: string | Date;
+  windowHours?: number;
+}): Date | null {
+  const rider = toMs(input.riderNotifiedAt);
+  if (rider === null) return null;
+  const amount = toMs(input.amountNotifiedAt);
+  const windowMs = (input.windowHours ?? SETTLEMENT_CONFIG_DEFAULTS.objection_window_hours) * HOUR;
+  const latestNotice = amount !== null ? Math.max(rider, amount) : rider;
+  return new Date(Math.max(latestNotice + windowMs, toDate(input.payoutDueAt).getTime()));
+}
+
+/**
+ * B.2 settle_due_at = max(payout_due_at, objection deadline). Needs a sent
+ * rider notice (and, when riders have not seen the amount being settled, a
+ * sent amount notice) unless no rider holds a payment.
+ */
+export function settleDueAt(input: {
+  riderNotifiedAt: string | Date | null | undefined;
+  amountNotifiedAt?: string | Date | null;
+  payoutDueAt: string | Date;
+  windowHours?: number;
+  heldRiderPayments: number;
+  amountNoticePending?: boolean;
+}): Date | null {
+  const payoutDue = toDate(input.payoutDueAt);
+  if (input.heldRiderPayments <= 0) return payoutDue;
+  if (input.amountNoticePending) return null;
+  const deadline = objectionDeadline(input);
+  if (!deadline) return null;
+  return new Date(Math.max(deadline.getTime(), payoutDue.getTime()));
+}
+
+/**
+ * Riders must be told the amount again when they never saw a figure, or when
+ * the counted amount is above the one they were shown (B.2: raising restarts
+ * the window, lowering never does).
+ */
+export function amountNoticePending(shownAmountCents: number | null | undefined, countedAmountCents: number | null | undefined): boolean {
+  if (shownAmountCents == null) return true;
+  return countedAmountCents != null && countedAmountCents > shownAmountCents;
+}
+
+export function resubmitDeadline(decidedAt: string | Date, hours = SETTLEMENT_CONFIG_DEFAULTS.resubmit_hours): Date {
+  return new Date(toDate(decidedAt).getTime() + hours * HOUR);
+}
+
+export function holdBackstopAt(holdStartedAt: string | Date, hours = SETTLEMENT_CONFIG_DEFAULTS.hold_backstop_hours): Date {
+  return new Date(toDate(holdStartedAt).getTime() + hours * HOUR);
+}
+
+/** B.2 urgent admin alert: an undecided item whose settle_due_at or backstop is less than 6 h away. */
+export function needsUrgentAlert(
+  deadlines: Array<string | Date | null | undefined>,
+  now: Date = new Date(),
+): boolean {
+  return deadlines.some((d) => {
+    const ms = toMs(d);
+    return ms !== null && ms < now.getTime() + URGENT_ALERT_HOURS * HOUR;
+  });
+}
+
+// --- Europe/Berlin calendar dates (receipt dates are local dates) ----------
+
+let berlinFormatter: Intl.DateTimeFormat | null = null;
+
+/** YYYY-MM-DD of an instant in Europe/Berlin (DST-safe). */
+export function berlinDate(value: string | Date): string {
+  berlinFormatter ??= new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit",
+  });
+  const parts = berlinFormatter.formatToParts(toDate(value));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+/** Every Europe/Berlin calendar date the interval [from, to] touches. */
+export function berlinDatesBetween(from: string | Date, to: string | Date): string[] {
+  const start = toDate(from).getTime();
+  const end = toDate(to).getTime();
+  const dates: string[] = [];
+  for (let t = start; ; t = Math.min(t + HOUR, end)) {
+    const d = berlinDate(new Date(t));
+    if (!dates.includes(d)) dates.push(d);
+    if (t >= end) break;
+  }
+  return dates;
+}
+
+/** F.4 date chips: the dates the ride itself touches (T0' .. T0' + duration). */
+export function rideWindowDates(effectiveDeparture: string | Date, durationMin: number): string[] {
+  const t0 = toDate(effectiveDeparture);
+  return berlinDatesBetween(t0, new Date(t0.getTime() + durationMin * MINUTE));
+}
+
+// ===========================================================================
+// G. Checks, auto-approval, recommendation, objections
+// ===========================================================================
+
+/** hard: escalates on fail. soft: hint only. auto: blocks automatic approval only. */
+export type CheckSeverity = "hard" | "soft" | "auto";
+export type CheckOutcome = "pass" | "fail" | "unverified" | "skipped";
+export type CheckSource = "server" | "declared" | "blind_read" | "ai" | "witness" | "stats";
+
+export interface CheckDef {
+  severity: CheckSeverity;
+  label: string;
+}
+
+/** G.2 check codes with the admin labels (German, shown in the review card). */
+export const CHECK_DEFS = {
+  upload_after_arrival: { severity: "hard", label: "Nach Ankunft hochgeladen" },
+  upload_window: { severity: "hard", label: "Innerhalb der Frist" },
+  late_upload: { severity: "hard", label: "Verspätet hochgeladen" },
+  receipt_time_read: { severity: "hard", label: "Datum/Uhrzeit auf dem Beleg passen" },
+  declared_date_matches: { severity: "soft", label: "Datum laut Initiator passt" },
+  amount_read_matches: { severity: "hard", label: "Betrag auf dem Beleg = angegebener Betrag" },
+  receipt_readable: { severity: "hard", label: "Beleg lesbar" },
+  duplicate_exact: { severity: "hard", label: "Gleiche Datei schon bei anderer Fahrt" },
+  duplicate_content: { severity: "hard", label: "Gleicher Beleg schon bei anderer Fahrt" },
+  duplicate_near: { severity: "soft", label: "Ähnliches Bild bei anderer Fahrt (Hinweis)" },
+  amount_within_cap: { severity: "hard", label: "Höchstens Richtpreis + 10 %" },
+  amount_within_quote: { severity: "hard", label: "Höchstens zugesagter Preis + 5 %" },
+  amount_plausible: { severity: "hard", label: "Passt zu echten Fahrten dieser Strecke" },
+  amount_low: { severity: "soft", label: "Deutlich unter dem Richtpreis" },
+  kind_auto_ok: { severity: "auto", label: "Taxameter- oder App-Beleg" },
+  trip_shape_single: { severity: "hard", label: "Ein Taxi" },
+  common_destination: { severity: "soft", label: "Fahrt endete am gemeinsamen Ziel" },
+  witness_present: { severity: "auto", label: "Mitfahrer saßen im Taxi" },
+  witness_denied: { severity: "hard", label: "Mitfahrer widerspricht" },
+  witness_confirmed_unlinked: { severity: "auto", label: "Unabhängige Bestätigung" },
+  objection_open: { severity: "hard", label: "Meldung offen" },
+  no_show_after_receipt: { severity: "hard", label: "No-Show nach Beleg markiert" },
+  replaced_receipt: { severity: "hard", label: "Beleg wurde ersetzt" },
+  initiator_blocked: { severity: "hard", label: "Initiator gesperrt" },
+  initiator_history: { severity: "hard", label: "Vorgeschichte" },
+  initiator_drift: { severity: "hard", label: "Belege regelmäßig über dem Üblichen" },
+  initiator_velocity: { severity: "soft", label: "Viele Belege" },
+  tse_time_consistent: { severity: "soft", label: "TSE-Zeiten passen" },
+  tse_key_single_source: { severity: "hard", label: "TSE-Schlüssel nur bei diesem Initiator" },
+  exif_time_consistent: { severity: "soft", label: "Foto-Zeit passt" },
+  gps_near_route_end: { severity: "soft", label: "Foto am Ziel aufgenommen" },
+  capacity_invariant: { severity: "hard", label: "Platzzahl stimmt nicht" },
+} as const satisfies Record<string, CheckDef>;
+
+export type CheckCode = keyof typeof CHECK_DEFS;
+export const CHECK_CODES = Object.keys(CHECK_DEFS) as CheckCode[];
+
+export interface CheckResult {
+  code: CheckCode;
+  result: CheckOutcome;
+  severity: CheckSeverity;
+  source: CheckSource;
+  observed?: unknown;
+  expected?: unknown;
+}
+
+export type DeclaredReceiptKind = "meter_print_tse" | "meter_print" | "handwritten_or_stamped" | "app_ereceipt" | "alt_proof";
+
+/** What a blind read (admin) or an AI extraction read from the image. Never copied from declared values. */
+export interface ReceiptRead {
+  source: "blind_read" | "ai";
+  unreadable?: boolean;
+  amountTotalCents?: number | null;
+  tipCents?: number | null;
+  /** full instant, if date and time were read */
+  receiptDatetime?: string | null;
+  /** Europe/Berlin date (YYYY-MM-DD), if only the date was read */
+  receiptDate?: string | null;
+  tse?: { start?: string | null; end?: string | null } | null;
+}
+
+export interface CheckInput {
+  ride: {
+    richtpreisCents: number;
+    rCapCents: number;
+    durationMin: number;
+    effectiveDepartureAt: string | Date;
+    quotedFareCents?: number | null;
+  };
+  upload: {
+    uploadedAt: string | Date;
+    /** receipt_due_at, or the resubmit deadline after resubmit_requested */
+    dueAt: string | Date;
+    /** settlement status when the receipt came in */
+    statusAtUpload: SettlementStatus;
+    /** receipts submitted so far for this ride, incl. this submission */
+    receiptsCount: number;
+    /** receipts that make up one submission (1, or 2 for two cabs) */
+    parts: number;
+  };
+  declared: {
+    tripShape: "single_cab" | "two_cabs";
+    commonDestination: boolean | null;
+    /** sum over the submitted receipts as printed */
+    totalCents: number;
+    tipCents: number;
+    privateExtraCents: number;
+    kind: DeclaredReceiptKind;
+    receiptDate: string | null;
+  };
+  read?: ReceiptRead | null;
+  duplicates?: { exactSha?: boolean; content?: boolean | null; nearDistance?: number | null };
+  /** route_fare_stats of route x direction x tariff period x vehicle class */
+  stats?: { n: number; medianCents: number | null; madCents: number | null } | null;
+  /** routeSeedRange() */
+  seed?: { lowCents: number; highCents: number } | null;
+  witnesses?: {
+    /** riders active at departure with a held payment */
+    present: number;
+    /** any witness answered deny or ride_happened = no */
+    denied: boolean;
+    /** an unlinked witness confirmed the shown amount */
+    confirmedUnlinked: boolean;
+  };
+  objectionsOpen?: number;
+  noShowAfterReceipt?: boolean;
+  initiator?: {
+    blocked?: boolean;
+    noReceipt180d?: number;
+    upheldObjections180d?: number;
+    fraudLabels180d?: number;
+    receipts30d?: number;
+    /** last receipt rides, newest first: shared fare vs route median */
+    recentFares?: Array<{ amountCents: number; medianCents: number }>;
+  };
+  tse?: { keySingleSource?: boolean | null };
+  provenance?: { exifTimeInWindow?: boolean | null; gpsNearRouteEnd?: boolean | null };
+  /** result of the never-profit assertion, if computed */
+  capacityOk?: boolean | null;
+}
+
+type CheckConfig = Pick<SettlementConfig,
+  | "upload_after_arrival_factor" | "receipt_time_tolerance_min" | "amount_read_tolerance_cents"
+  | "quote_tolerance_pct" | "band_low_pct" | "plausible_mad_factor" | "plausible_min_n"
+  | "phash_max_distance" | "drift_threshold_pct" | "drift_min_rides">;
+
+function check(code: CheckCode, result: CheckOutcome, source: CheckSource, observed?: unknown, expected?: unknown): CheckResult {
+  const r: CheckResult = { code, result, severity: CHECK_DEFS[code].severity, source };
+  if (observed !== undefined) r.observed = observed;
+  if (expected !== undefined) r.expected = expected;
+  return r;
+}
+
+const passFail = (ok: boolean): CheckOutcome => (ok ? "pass" : "fail");
+const tri = (value: boolean | null | undefined, passWhen: boolean): CheckOutcome =>
+  value == null ? "unverified" : value === passWhen ? "pass" : "fail";
+
+/** Shared fare F of a submission (declared values). */
+export function declaredSharedFare(declared: CheckInput["declared"]): number {
+  return declared.totalCents - declared.tipCents - declared.privateExtraCents;
+}
+
+/**
+ * G.2: every check, every mode. Pure; values that were not read from the
+ * image yet are 'unverified' (shown as "nicht geprüft"), never 'pass'.
+ */
+export function runChecks(input: CheckInput, config: CheckConfig = SETTLEMENT_CONFIG_DEFAULTS): CheckResult[] {
+  const { ride, upload, declared } = input;
+  const t0 = toDate(ride.effectiveDepartureAt).getTime();
+  const uploadedAt = toDate(upload.uploadedAt).getTime();
+  const F = declaredSharedFare(declared);
+  const meterFare = declared.totalCents - declared.tipCents;
+  const read = input.read ?? null;
+  const readUsable = read && !read.unreadable ? read : null;
+  const readSource: CheckSource = read?.source ?? "blind_read";
+  const tol = config.receipt_time_tolerance_min;
+  const windowStart = t0 - tol.before * MINUTE;
+  const windowEnd = t0 + tol.after * MINUTE;
+  const windowDates = berlinDatesBetween(new Date(windowStart), new Date(windowEnd));
+  const results: CheckResult[] = [];
+
+  // Time binding (layer 3)
+  const earliest = t0 + Math.round(config.upload_after_arrival_factor * ride.durationMin * MINUTE);
+  results.push(check("upload_after_arrival", passFail(uploadedAt >= earliest), "server", new Date(uploadedAt).toISOString(), new Date(earliest).toISOString()));
+  results.push(check("upload_window", passFail(uploadedAt <= toDate(upload.dueAt).getTime()), "server"));
+  results.push(check("late_upload", passFail(upload.statusAtUpload !== "no_receipt_hold"), "server"));
+
+  let timeRead: CheckOutcome = "unverified";
+  if (readUsable?.receiptDatetime) {
+    const at = toDate(readUsable.receiptDatetime).getTime();
+    timeRead = passFail(at >= windowStart && at <= windowEnd);
+  } else if (readUsable?.receiptDate) {
+    timeRead = passFail(windowDates.includes(readUsable.receiptDate));
+  }
+  results.push(check("receipt_time_read", timeRead, readSource, readUsable?.receiptDatetime ?? readUsable?.receiptDate ?? null, windowDates));
+  results.push(check("declared_date_matches",
+    declared.receiptDate ? passFail(windowDates.includes(declared.receiptDate)) : "unverified",
+    "declared", declared.receiptDate, windowDates));
+
+  // Read vs declared
+  const readAmount = readUsable?.amountTotalCents;
+  results.push(check("amount_read_matches",
+    readAmount == null ? "unverified" : passFail(Math.abs(readAmount - declared.totalCents) <= config.amount_read_tolerance_cents),
+    readSource, readAmount ?? null, declared.totalCents));
+  results.push(check("receipt_readable", read ? passFail(!read.unreadable) : "unverified", readSource));
+
+  // Dedup (layer 4)
+  const dup = input.duplicates ?? {};
+  results.push(check("duplicate_exact", passFail(!dup.exactSha), "server"));
+  results.push(check("duplicate_content", dup.content == null ? "unverified" : passFail(!dup.content), readSource));
+  results.push(check("duplicate_near",
+    dup.nearDistance == null ? "pass" : passFail(dup.nearDistance > config.phash_max_distance),
+    "server", dup.nearDistance ?? null, config.phash_max_distance));
+
+  // Amount (layers 1, 2, 5)
+  results.push(check("amount_within_cap", passFail(F <= ride.rCapCents), "declared", F, ride.rCapCents));
+  const quote = ride.quotedFareCents ?? null;
+  results.push(check("amount_within_quote",
+    quote == null ? "skipped" : passFail(F * 100 <= quote * (100 + config.quote_tolerance_pct)),
+    "declared", F, quote));
+  results.push(amountPlausible(meterFare, input.stats ?? null, input.seed ?? null, config));
+  results.push(check("amount_low", passFail(F * 100 >= ride.richtpreisCents * config.band_low_pct), "declared", F, ride.richtpreisCents));
+
+  // Receipt kind and trip (layers 7, P4)
+  results.push(check("kind_auto_ok", passFail(declared.kind !== "handwritten_or_stamped" && declared.kind !== "alt_proof"), "declared", declared.kind));
+  results.push(check("trip_shape_single", passFail(declared.tripShape === "single_cab"), "declared", declared.tripShape));
+  results.push(check("common_destination", tri(declared.commonDestination, true), "declared"));
+
+  // Witnesses and objections (layer 6)
+  const w = input.witnesses ?? { present: 0, denied: false, confirmedUnlinked: false };
+  results.push(check("witness_present", passFail(w.present > 0), "witness", w.present));
+  results.push(check("witness_denied", passFail(!w.denied), "witness"));
+  results.push(check("witness_confirmed_unlinked", w.confirmedUnlinked ? "pass" : "unverified", "witness"));
+  results.push(check("objection_open", passFail((input.objectionsOpen ?? 0) === 0), "witness", input.objectionsOpen ?? 0));
+  results.push(check("no_show_after_receipt", passFail(!input.noShowAfterReceipt), "server"));
+  results.push(check("replaced_receipt", passFail(upload.receiptsCount <= upload.parts), "server", upload.receiptsCount, upload.parts));
+
+  // Initiator (layers 5, 10)
+  const ini = input.initiator ?? {};
+  results.push(check("initiator_blocked", passFail(!ini.blocked), "server"));
+  const history = (ini.noReceipt180d ?? 0) + (ini.upheldObjections180d ?? 0) + (ini.fraudLabels180d ?? 0);
+  results.push(check("initiator_history", passFail(history === 0), "stats", history));
+  results.push(initiatorDrift(ini.recentFares ?? [], config));
+  results.push(check("initiator_velocity", passFail((ini.receipts30d ?? 0) < INITIATOR_VELOCITY_RECEIPTS_30D), "stats", ini.receipts30d ?? 0));
+
+  // TSE (layer 8)
+  const tse = readUsable?.tse;
+  if (tse?.start && tse?.end) {
+    const start = toDate(tse.start).getTime();
+    const end = toDate(tse.end).getTime();
+    const minutes = (end - start) / MINUTE;
+    const inWindow = start >= windowStart && end <= windowEnd + ride.durationMin * MINUTE;
+    const plausible = minutes >= Math.max(5, ride.durationMin * 0.5) && minutes <= ride.durationMin * 3 + 30;
+    results.push(check("tse_time_consistent", passFail(inWindow && plausible), readSource, { start: tse.start, end: tse.end }));
+  } else {
+    results.push(check("tse_time_consistent", "skipped", readSource));
+  }
+  const single = input.tse?.keySingleSource;
+  results.push(check("tse_key_single_source", single == null ? "skipped" : passFail(!single), "server"));
+
+  // Provenance (layer 9): positive signals only, absent is 'unverified'
+  const prov = input.provenance ?? {};
+  results.push(check("exif_time_consistent", tri(prov.exifTimeInWindow, true), "server"));
+  results.push(check("gps_near_route_end", tri(prov.gpsNearRouteEnd, true), "server"));
+
+  results.push(check("capacity_invariant", input.capacityOk == null ? "skipped" : passFail(input.capacityOk), "server"));
+  return results;
+}
+
+function amountPlausible(
+  meterFareCents: number,
+  stats: CheckInput["stats"],
+  seed: CheckInput["seed"],
+  config: CheckConfig,
+): CheckResult {
+  if (stats && stats.n >= config.plausible_min_n && stats.medianCents != null) {
+    // MAD floor of 2 % of the median: a fixed-price route has MAD 0, and a
+    // cent of difference must not escalate on its own.
+    const mad = Math.max(stats.madCents ?? 0, divRound(stats.medianCents * 2, 100));
+    const delta = Math.abs(meterFareCents - stats.medianCents);
+    return check("amount_plausible", passFail(delta <= config.plausible_mad_factor * mad), "stats", meterFareCents,
+      { median: stats.medianCents, mad, factor: config.plausible_mad_factor });
+  }
+  if (seed) {
+    const low = Math.floor((seed.lowCents * 90) / 100);
+    const high = Math.floor((seed.highCents * 110) / 100);
+    return check("amount_plausible", passFail(meterFareCents >= low && meterFareCents <= high), "stats", meterFareCents, { low, high });
+  }
+  return check("amount_plausible", "unverified", "stats", meterFareCents);
+}
+
+function initiatorDrift(recent: Array<{ amountCents: number; medianCents: number }>, config: CheckConfig): CheckResult {
+  const rides = recent.filter((r) => r.medianCents > 0 && r.amountCents > 0).slice(0, 5);
+  if (rides.length < config.drift_min_rides) return check("initiator_drift", "skipped", "stats", rides.length);
+  // mean(F / median) > 1 + threshold, in basis points (integers only)
+  const sumBp = rides.reduce((s, r) => s + divRound(r.amountCents * 10_000, r.medianCents), 0);
+  const limitBp = rides.length * (10_000 + config.drift_threshold_pct * 100);
+  return check("initiator_drift", passFail(sumBp <= limitBp), "stats", divRound(sumBp, rides.length), 10_000 + config.drift_threshold_pct * 100);
+}
+
+export function failedChecks(checks: CheckResult[], severity?: CheckSeverity): CheckCode[] {
+  return checks.filter((c) => c.result === "fail" && (!severity || c.severity === severity)).map((c) => c.code);
+}
+
+function outcome(checks: CheckResult[], code: CheckCode): CheckOutcome | undefined {
+  return checks.find((c) => c.code === code)?.result;
+}
+
+/** Deterministic sample (rules_sample_pct), seeded by the ride id (FNV-1a). */
+export function isSampled(rideId: string, pct: number): boolean {
+  if (pct <= 0) return false;
+  if (pct >= 100) return true;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < rideId.length; i++) {
+    h ^= rideId.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h % 100 < pct;
+}
+
+/**
+ * G.3 auto-approval (modes rules and rules_and_ai). Independent read: both
+ * receipt_time_read and amount_read_matches passed (AI or blind read), or an
+ * unlinked witness confirmed the shown amount, which then stands in for both.
+ * F > R always needs the unlinked witness confirmation.
+ */
+export function autoEligible(
+  checks: CheckResult[],
+  ctx: { sharedFareCents: number; richtpreisCents: number; sampled?: boolean; legalGateMet?: boolean },
+): { eligible: boolean; blockers: string[] } {
+  const blockers: string[] = [];
+  const hard = failedChecks(checks, "hard");
+  if (hard.length) blockers.push(...hard.map((c) => `hard:${c}`));
+  const witnessConfirmed = outcome(checks, "witness_confirmed_unlinked") === "pass";
+  const independentRead = outcome(checks, "receipt_time_read") === "pass" && outcome(checks, "amount_read_matches") === "pass";
+  if (!independentRead && !witnessConfirmed) blockers.push("no_independent_read");
+  if (ctx.sharedFareCents > ctx.richtpreisCents && !witnessConfirmed) blockers.push("above_richtpreis_needs_witness");
+  if (outcome(checks, "kind_auto_ok") !== "pass") blockers.push("kind_auto_ok");
+  if (outcome(checks, "witness_present") !== "pass") blockers.push("witness_present");
+  if (ctx.sampled) blockers.push("sampled");
+  if (ctx.legalGateMet === false) blockers.push("legal_gate");
+  return { eligible: blockers.length === 0, blockers };
+}
+
+/**
+ * N.2: above the cap but otherwise clean -> settle automatically up to the
+ * cap, in every review mode (including manual), reopenable until execution.
+ * "Otherwise clean": amount_within_cap is the only failed check of any
+ * severity (no other hard fail, no auto-blocking fail, no soft hint).
+ * 'unverified' does not count as a failure, so this works without a read.
+ */
+export function autoCapEligible(checks: CheckResult[]): boolean {
+  const failed = failedChecks(checks);
+  return failed.length === 1 && failed[0] === "amount_within_cap";
+}
+
+export interface ReceiptRouting {
+  status: Extract<SettlementStatus, "in_review" | "escalated" | "approved">;
+  escalationReasons: CheckCode[];
+  decision?: "approve" | "approve_capped";
+  decidedByKind?: "rules" | "ai";
+  /** shared fare F that was approved (approve: F; approve_capped: F as declared) */
+  approvedAmountCents?: number;
+  /** F_eff (approve_capped: R_cap) */
+  countedAmountCents?: number;
+  autoBlockers?: string[];
+}
+
+/**
+ * B.4 routing of a submitted receipt (after runChecks), including N.2.
+ * The caller resolves the effective mode first (effectiveReviewMode) and
+ * handles 'extracting' for rules_and_ai before the AI read exists.
+ */
+export function routeReceipt(input: {
+  mode: ReviewMode;
+  checks: CheckResult[];
+  sharedFareCents: number;
+  terms: Pick<SettlementTerms, "richtpreisCents" | "rCapCents">;
+  rideId: string;
+  sampledPct?: number;
+  legalGateMet?: boolean;
+  readSource?: "blind_read" | "ai" | null;
+}): ReceiptRouting {
+  const { checks, sharedFareCents: F, terms } = input;
+  if (autoCapEligible(checks) && F > terms.rCapCents) {
+    return {
+      status: "approved",
+      escalationReasons: [],
+      decision: "approve_capped",
+      decidedByKind: "rules",
+      approvedAmountCents: F,
+      countedAmountCents: terms.rCapCents,
+    };
+  }
+  const hard = failedChecks(checks, "hard");
+  if (hard.length) return { status: "escalated", escalationReasons: hard };
+  if (input.mode === "manual") return { status: "in_review", escalationReasons: [] };
+  const sampled = isSampled(input.rideId, input.sampledPct ?? SETTLEMENT_CONFIG_DEFAULTS.rules_sample_pct);
+  const auto = autoEligible(checks, {
+    sharedFareCents: F, richtpreisCents: terms.richtpreisCents, sampled, legalGateMet: input.legalGateMet,
+  });
+  if (!auto.eligible) return { status: "in_review", escalationReasons: [], autoBlockers: auto.blockers };
+  return {
+    status: "approved",
+    escalationReasons: [],
+    decision: "approve",
+    decidedByKind: input.mode === "rules_and_ai" && input.readSource === "ai" ? "ai" : "rules",
+    approvedAmountCents: F,
+    countedAmountCents: Math.min(F, terms.rCapCents),
+  };
+}
+
+export type RecommendedDecision = "approve" | "adjust" | "approve_capped" | "settle_no_receipt" | "resubmit" | "dissolve" | "escalate";
+
+export interface Recommendation {
+  decision: RecommendedDecision;
+  amount_cents: number | null;
+  reasons: string[];
+  rule_set_version: string;
+}
+
+/**
+ * Recommendation stored on the settlement and the review card (B.4, G.1
+ * layer 7). Advisory only at launch: a human decides.
+ */
+export function recommend(input: {
+  checks: CheckResult[];
+  sharedFareCents: number;
+  terms: Pick<SettlementTerms, "rCapCents">;
+  declaredKind: DeclaredReceiptKind;
+  routeMedianCents?: number | null;
+  ruleSetVersion?: string;
+}): Recommendation {
+  const rsv = input.ruleSetVersion ?? SETTLEMENT_CONFIG_DEFAULTS.rule_set_version;
+  const F = input.sharedFareCents;
+  const failed = failedChecks(input.checks);
+  const hard = failedChecks(input.checks, "hard");
+  const make = (decision: RecommendedDecision, amount: number | null, reasons: string[]): Recommendation =>
+    ({ decision, amount_cents: amount, reasons, rule_set_version: rsv });
+
+  if (failed.includes("receipt_readable")) return make("resubmit", null, ["receipt_readable"]);
+  if (failed.includes("duplicate_exact") || failed.includes("duplicate_content")) {
+    return make("escalate", null, hard);
+  }
+  if (autoCapEligible(input.checks) && F > input.terms.rCapCents) {
+    return make("approve_capped", input.terms.rCapCents, ["amount_within_cap"]);
+  }
+  if (hard.length) return make("escalate", null, hard);
+  const witnessConfirmed = outcome(input.checks, "witness_confirmed_unlinked") === "pass";
+  if (input.declaredKind === "handwritten_or_stamped" && !witnessConfirmed && input.routeMedianCents != null && input.routeMedianCents < F) {
+    return make("adjust", input.routeMedianCents, ["handwritten_unconfirmed_above_median"]);
+  }
+  return make("approve", Math.min(F, input.terms.rCapCents), []);
+}
+
+/** Evidence of the receipt itself, for G.5. */
+export function receiptEvidence(kind: DeclaredReceiptKind, tseConsistent: boolean | null | undefined): EvidenceKind {
+  switch (kind) {
+    case "meter_print_tse":
+      return tseConsistent ? "meter_print_tse_consistent" : "meter_print";
+    case "meter_print":
+      return "meter_print";
+    case "app_ereceipt":
+      return "app_ereceipt";
+    case "alt_proof":
+      return "alt_proof";
+    case "handwritten_or_stamped":
+      return "handwritten_or_stamped";
+  }
+}
+
+export interface ObjectionEvidence {
+  id: string;
+  reasonCode: "amount_wrong" | "date_wrong" | "not_our_taxi" | "detour" | "other_taxi" | "other";
+  witness: boolean;
+  linkedToInitiator: boolean;
+  /** amount the rider saw (on the meter or the photo) */
+  seenAmountCents?: number | null;
+  hasMeterPhoto?: boolean;
+}
+
+export interface ObjectionRecommendation {
+  recommendation: "reject" | "uphold" | null;
+  adjustAmountCents: number | null;
+  rule: 1 | 2 | 3 | 4 | null;
+  objectionIds: string[];
+}
+
+/**
+ * G.5 objection recommender (structured data; a human confirms at launch,
+ * objection_auto_resolve = false). Lower index in evidence_rank = stronger.
+ */
+export function resolveObjection(input: {
+  receiptKind: DeclaredReceiptKind;
+  tseConsistent?: boolean | null;
+  /** read total equals declared total (blind read or AI) */
+  readMatchesDeclared: boolean;
+  declaredTotalCents: number;
+  objections: ObjectionEvidence[];
+  /** a witness attested ride_happened = 'no' */
+  rideNotHappenedByWitness?: boolean;
+  evidenceRank?: EvidenceKind[];
+}): ObjectionRecommendation {
+  const rank = input.evidenceRank ?? SETTLEMENT_CONFIG_DEFAULTS.evidence_rank;
+  const rankOf = (e: EvidenceKind) => {
+    const i = rank.indexOf(e);
+    return i < 0 ? rank.length : i;
+  };
+  const ids = input.objections.map((o) => o.id);
+  const none = (rule: ObjectionRecommendation["rule"]): ObjectionRecommendation =>
+    ({ recommendation: null, adjustAmountCents: null, rule, objectionIds: ids });
+
+  // Rule 4: "the ride did not take place" from a witness is always a human call.
+  if (input.rideNotHappenedByWitness) return none(4);
+  if (input.objections.length === 0) return none(null);
+
+  const receiptRank = rankOf(receiptEvidence(input.receiptKind, input.tseConsistent));
+  const objectorRank = (o: ObjectionEvidence) => rankOf(o.hasMeterPhoto ? "rider_meter_photo" : "rider_statement");
+
+  // Rule 2: an unlinked witness's meter photo with a lower amount that outranks the receipt.
+  const photos = input.objections
+    .filter((o) => o.witness && !o.linkedToInitiator && o.hasMeterPhoto && o.seenAmountCents != null)
+    .filter((o) => (o.seenAmountCents as number) < input.declaredTotalCents && objectorRank(o) < receiptRank)
+    .sort((a, b) => (a.seenAmountCents as number) - (b.seenAmountCents as number));
+  if (photos.length) {
+    return { recommendation: "uphold", adjustAmountCents: photos[0].seenAmountCents as number, rule: 2, objectionIds: ids };
+  }
+
+  // Rule 1: the receipt outranks every objector and the read amount equals the declared one.
+  if (input.readMatchesDeclared && input.objections.every((o) => receiptRank < objectorRank(o))) {
+    return { recommendation: "reject", adjustAmountCents: null, rule: 1, objectionIds: ids };
+  }
+
+  // Rule 3: statements only; two or more unlinked witnesses agreeing (within 2 €)
+  // on a lower amount, against a receipt without TSE.
+  if (input.receiptKind !== "meter_print_tse") {
+    const statements = input.objections
+      .filter((o) => o.witness && !o.linkedToInitiator && o.seenAmountCents != null)
+      .map((o) => o.seenAmountCents as number)
+      .filter((a) => a < input.declaredTotalCents);
+    if (statements.length >= 2) {
+      const lo = Math.min(...statements);
+      const hi = Math.max(...statements);
+      if (hi - lo <= WITNESS_AGREEMENT_CENTS) {
+        return { recommendation: "uphold", adjustAmountCents: hi, rule: 3, objectionIds: ids };
+      }
+    }
+  }
+  return none(null);
+}
