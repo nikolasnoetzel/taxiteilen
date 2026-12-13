@@ -26,7 +26,10 @@ serve(handler(async (req) => {
     .eq("id", id.toLowerCase())
     .maybeSingle();
   if (error) throw new Error(`receipt_objections read failed: ${error.message}`);
-  const ride = (objection as { ride_groups?: { initiator_id: string; settlement_model: string } | null } | null)?.ride_groups;
+  // Many-to-one embed: PostgREST returns one object; the untyped client infers an array.
+  type RideEmbed = { initiator_id: string; settlement_model: string };
+  const embed = (objection as unknown as { ride_groups?: RideEmbed | RideEmbed[] | null } | null)?.ride_groups;
+  const ride = Array.isArray(embed) ? embed[0] : embed;
   if (!objection || !ride || ride.settlement_model !== "receipt") {
     throw new ApiError("objection_not_found", 404, "Diese Meldung gibt es nicht mehr.");
   }
