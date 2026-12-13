@@ -580,6 +580,7 @@ den Strike `receipt_fraud` oder eine Begründung, warum nicht.
 | Blind-Lesung | 100 % im `manual`-Modus |
 | Mails mit Frist (Mitteilung an Mitfahrer) | 24 h Lebensdauer in der Mail-Queue statt 60 min |
 | Admin-Sammelmail | 8, 13 und 19 Uhr (Europe/Berlin), nur wenn etwas offen ist |
+| Abmeldung von Hinweis-Mails („Mein Konto") | gilt für keine Abrechnungs-Mail: Beleg-Pflicht und -Erinnerungen (`reminder_initiator_receipt`, `receipt_nudge`, `receipt_reminder_*`), Eingang, Meldungen, Ergebnis, Korrektur, Auszahlung und alle Admin-Mails sind transaktional. Abbestellbar ist nur `witness_prompt` (Bitte um ein Taxameter-Foto) |
 
 **Erstattungen von Hand:** Eine Teilerstattung vor der Abrechnung wird bei der
 Abrechnung angerechnet (`prior_refunded_cents`); bei „Auszahlung freigeben"

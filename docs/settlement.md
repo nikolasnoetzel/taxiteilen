@@ -155,9 +155,21 @@ Live-Branch mergen oder rebasen. Dabei gilt: die Live-Fassung von
 werden zu `{ userId, logAs, ttlMinutes, notice }` zusammengeführt, alle
 Abrechnungs-Mails bekommen feste Labels in `TRANSACTIONAL_MAIL_LABELS`, und
 die Belegpflicht-Erinnerung läuft als `reminder_initiator_receipt`
-(transaktional, nicht abbestellbar). Danach `npx tsc --noEmit`, `npm test`
-(mit `account.test.ts`), `npm run build` und den SQL-Test auf dem
-zusammengeführten Stand. Erst dieser SHA wird in Schritt 4 bis 7 ausgerollt.
+(transaktional, nicht abbestellbar). Danach `npm run typecheck` (nicht
+`npx tsc --noEmit`, das prüft am Repo-Root keine Datei), `npm test` (mit
+`account.test.ts` und `mail-labels.test.ts`), `npm run build`,
+`npm run check:content`, die Typprüfung aller Edge Functions und den SQL-Test
+auf dem zusammengeführten Stand. Erst dieser SHA wird in Schritt 4 bis 7
+ausgerollt.
+
+*Stand 13.12.2026:* zusammengeführt auf dem lokalen Branch `settlement-merge`
+(Merge-Commit `c0cc82f` auf Live-Stand `2b16481`, noch nicht gepusht). Alle
+oben genannten Prüfungen grün, die SQL-Tests mit der ganzen Kette inklusive
+`20261213100000_account.sql` und einem zweiten Durchlauf. Abrechnungs-Labels
+sind transaktional, variable Labels (`receipt_reminder_*`, `admin_*`) per
+Muster in `TRANSACTIONAL_MAIL_LABEL_PATTERNS`; einziges neues optionales Label
+ist `witness_prompt` (Taxameter-Foto, nur ein Hinweis). Ausgerollt wird erst
+der SHA, den der Review dieses Branches freigibt.
 
 | # | Schritt | Stand 12.12.2026 |
 |---|---|---|
@@ -202,12 +214,12 @@ zusammengeführten Stand. Erst dieser SHA wird in Schritt 4 bis 7 ausgerollt.
 Aus den Bau-Stufen offen geblieben; keiner dieser Punkte betrifft Fahrten,
 solange der Schalter aus ist.
 
-1. **Lesbarkeit von Prüfwerten:** `payments.card_fingerprint` ist über eine
-   bestehende Regel für den Initiator lesbar, `profiles.payout_bank_fingerprint`
-   für Mitfahrende. Beide werden nur für Beleg-Fahrten bzw. bei
-   eingeschaltetem Schalter gefüllt. Vor dem Einschalten schließen: Das
-   Frontend liest dort mit `select("*")`, also erst feste Spaltenlisten, dann
-   Spaltenrechte entziehen.
+1. **Lesbarkeit von Prüfwerten:** erledigt. Der Karten-Fingerabdruck liegt in
+   `payment_signals`, Bank-Fingerabdruck und Meldesperre in
+   `profile_settlement_private`; beide Tabellen nur für `service_role`. Seit
+   `20261213100000_account.sql` liest das Frontend `profiles` nur mit festen
+   Spalten (`PROFILE_CLIENT_COLUMNS`), `select("*")` auf `profiles` scheitert
+   für Nutzer mit „permission denied" (geprüft im SQL-Test).
 2. **AGB-Mitteilung an alle:** Mail-Vorlage und ein einmaliger Versand über die
    Mail-Queue (gedrosselt) fehlen.
 3. **PDF „Abrechnungsbeleg"** für Mitfahrer (`get-settlement-document`, H.5)
@@ -236,6 +248,22 @@ solange der Schalter aus ist.
 8. **Belegbilder:** nur JPEG; GPS „am Ziel" ist immer unbekannt; C2PA wird als
    `unsupported` gemeldet. Das macht die Prüfung nicht falsch, nur weniger
    automatisch.
+9. **„Mein Konto" und Abrechnungsdaten** (beim Merge mit dem Live-Branch
+   aufgefallen, betrifft nur Beleg-Fahrten):
+   - `account-delete` prüft offene Abrechnungen (`ride_settlements`) nicht als
+     eigenen Hinderungsgrund. Wer als Mitfahrer auf seine Puffer-Erstattung
+     wartet oder als Initiator einen Beleg schuldet, kann sein Konto löschen.
+     Vor dem Einschalten: Abrechnung offen = Löschung blockiert.
+   - `account-export` enthält keine Belege, Bestätigungen, Meldungen und
+     `terms_acceptances`.
+   - `anonymize_account` leert keine Freitexte der Abrechnung (Meldungen und
+     Stellungnahmen in `receipt_objections`) und keine Zeile in
+     `profile_settlement_private` oder `payment_signals`. Aufbewahrungsfristen
+     dafür mit dem Steuerberater klären (Schritt 1).
+   - `anonymize_account` setzt `blocked_at`; der Trigger
+     `profiles_blocked_settlements` eskaliert dann offene Abrechnungen des
+     Initiators (`initiator_blocked`). Das ist gewollt, aber Admins sehen den
+     Grund „gesperrt", nicht „gelöscht".
 
 ## 6. Einschalten und Ausschalten
 

@@ -37,8 +37,12 @@ Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
   `enqueueEmail` hat eine Options-Form `{ userId, logAs, ttlMinutes, notice }`,
   jedes Mail-Label ist transaktional oder abschaltbar eingeteilt (Test
   `mail-labels.test.ts`), keine Gedankenstriche mehr in Mails und im
-  Checkout-Produktnamen (`check:content` prüft das). Backup des
-  Bau-Stands weiter auf `claude/settlement-wip`.
+  Checkout-Produktnamen (`app-copy.test.ts` prüft Texte in `src` und allen
+  Functions, `check:content` die gerenderten Seiten). Backup des Bau-Stands
+  weiter auf `claude/settlement-wip`.
+- Vor dem Einschalten zusätzlich: Konto-Löschung, Export und Anonymisierung
+  kennen die Abrechnungsdaten noch nicht (`docs/settlement.md`, Abschnitt 5,
+  Punkt 9).
 - Bleibt per `settlement_config.receipt_model_enabled = false` aus, bis
   Anwalt und Steuerberater zugestimmt haben.
 - Ausrollen nur von diesem gemergten SHA (`docs/settlement.md`, Abschnitt 4,
@@ -59,6 +63,7 @@ Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
   (E-Mail-Wechsel braucht beide Codes).
 - [C] Gedankenstriche in `_shared/emails.ts` und im Checkout-Produktnamen:
   im Merge-Stand entfernt, live erst mit dem nächsten Functions-Deploy.
+
 ## Beleg-Abrechnung (12.12.2026): gebaut, gemergt, ausgeschaltet, nicht ausgerollt
 
 Richtpreis je Richtung + 10 % Puffer, Abrechnung nach Taxibeleg, Prüfung
