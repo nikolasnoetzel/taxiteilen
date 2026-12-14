@@ -1,7 +1,7 @@
 # Roadmap & Handoff
 
-Stand: 13.12.2026 (Session 6: SEO/GEO-Seiten, Preise, Live-Audit, Mein
-Konto; Beleg-Abrechnung auf den Live-Stand gemergt, aus, nicht ausgerollt).
+Stand: 14.12.2026 (Session 6: SEO/GEO-Seiten, Preise, Live-Audit, Mein
+Konto, Domain-Umzug; Beleg-Abrechnung ausgerollt, aber ausgeschaltet).
 Einstieg für die nächste Arbeits-Session: erst `README.md`, dann
 `docs/policies.md`, dann dieses Dokument, dann `docs/go-live.md`; für die
 Beleg-Abrechnung `docs/settlement.md`.
@@ -9,6 +9,37 @@ Beleg-Abrechnung `docs/settlement.md`.
 **Arbeits-Branch:** `claude/taxi-talen-rebuild-rfp67x` — das ist der Stand,
 der auf Vercel und dem neuen Supabase-Projekt läuft. `main` wird noch von
 Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
+
+## Handoff 14.12.2026 (Pause bis Donnerstag)
+
+### Live seit heute
+
+- **Domain:** `https://www.taxi-teilen.de` (Details `docs/go-live.md`, Phase 5).
+- **Beleg-Abrechnung ausgerollt, Schalter aus** (`cc1a366`):
+  - 4 Migrationen (`20261215100000` bis `20261215130000`) per pg_net-Lader
+    angewendet, md5 geprüft, vorher Trockenlauf.
+  - Alle 41 Functions am selben SHA `cc1a366` (Einzeiler-Import),
+    `verify_jwt = false` nur für Cron/Webhook/Auth und `extract-receipt`.
+  - Vercel-Produktion `dpl_6Q9tcrro3Gjn1BCQAZyXEZfJJSP8` auf allen Domains.
+  - Geprüft: `get_settlement_public_config()` liefert
+    `receipt_model_enabled: false`; neue Crons `taxiteilen-settlement` und
+    `taxiteilen-receipt-retention` laufen mit 200; alle Cron-Läufe
+    `succeeded`; Seiten 200, Weiterleitungen 308, Canonical www; neue
+    Functions lehnen Anfragen ohne Login mit 401 ab.
+- Damit sind auch die Gedankenstriche in Mails und im Checkout-Namen live.
+
+### Nächste Schritte (Donnerstag)
+
+1. Ergebnis des Live-Checks mit Testkonten ansehen (Skript
+   `settle-live.mjs` im Scratchpad, falls der Container noch lebt; sonst neu
+   schreiben: Gast, Mitfahrer, Initiator auf www, Export enthält
+   `receipt_settlement`).
+2. Stripe-Branding (Sandbox) und Stripe-Schritte der Beleg-Abrechnung
+   (`docs/settlement.md`, Abschnitt 4, Schritt 3), dann
+   `stripe-bootstrap.mjs --verify`.
+3. Vault: `ADMIN_ALERT_EMAIL`, `SUPPORT_EMAIL` (Inhaber nennt Adressen).
+4. Inhaber: Sitemap in der Google Search Console einreichen; Anwalt und
+   Steuerberater für die Beleg-Abrechnung.
 
 ## Handoff 12.12.2026
 
@@ -29,7 +60,7 @@ Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
   speichern/ungültig/entfernen, Export, Lösch-Prüfung (ohne Bestätigung),
   Kundenportal.
 
-### Beleg-Abrechnung (gemergt, nicht live)
+### Beleg-Abrechnung (gemergt; seit 14.12. ausgerollt, aus)
 
 - Lokaler Branch `settlement-merge` (Worktree `/home/user/tt-merge`):
   `settlement-build` (`9ceb41e`) auf den Live-Stand (`2b16481`) gemergt.
@@ -64,7 +95,7 @@ Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
 - [C] Gedankenstriche in `_shared/emails.ts` und im Checkout-Produktnamen:
   im Merge-Stand entfernt, live erst mit dem nächsten Functions-Deploy.
 
-## Beleg-Abrechnung (12.12.2026): gebaut, gemergt, ausgeschaltet, nicht ausgerollt
+## Beleg-Abrechnung (12.12.2026): gebaut, gemergt, seit 14.12. ausgerollt, ausgeschaltet
 
 Richtpreis je Richtung + 10 % Puffer, Abrechnung nach Taxibeleg, Prüfung
 durch einen Admin (Regeln und KI vorbereitet, aber aus). Entscheidungen des
