@@ -32,7 +32,7 @@ const dortmund: AirportContent = {
   },
   intro: [
     "Ein Taxi vom Flughafen Dortmund zum Hauptbahnhof kostet laut Flughafen {fact:richtwert-hbf}; von 22 bis 6 Uhr und an Sonn- und Feiertagen etwa 10 % mehr. Mit Bus und Bahn wird es abends knapp: Der AirportExpress fährt zuletzt um {fact:airportexpress}, der letzte Bus 490 mit Anschluss an die U47 um {fact:bus490}.",
-    "Landen dürfen Flugzeuge regulär bis 23 Uhr, verspätete mit Genehmigung bis 23:30 Uhr. Wer spät ankommt, steht also oft nach dem letzten Bus am Ausgang. Mit TaxiTeilen teilst du dir das Taxi in die Stadt: Richtpreis {richtpreis_from_hub}, zu viert zahlst du voraussichtlich {p4_expected_from_hub}.",
+    "Landen dürfen Flugzeuge regulär bis 23 Uhr, verspätete mit Genehmigung bis 23:30 Uhr. Wer spät ankommt, steht also oft nach dem letzten Bus am Ausgang. Mit TaxiTeilen teilst du dir das Taxi in die Stadt: Richtpreis {richtpreis_from_hub}, zu viert zahlst du heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub}.",
   ],
   facts: [
     {

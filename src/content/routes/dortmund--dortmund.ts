@@ -17,9 +17,9 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf den Flughafen-Richtwert gesenkt (35 €). Die Copy setzt den neuen Snapshot voraus.",
   seo: {
-    title: "Taxi Dortmund Flughafen ↔ Hauptbahnhof: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Dortmund Flughafen ↔ Hauptbahnhof: zu viert {p4_today_span} p. P.",
     description:
-      "Taxi Flughafen Dortmund ↔ Hauptbahnhof: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Letzter Bus um 22:30 Uhr, Stand {stand}.",
+      "Taxi Flughafen Dortmund ↔ Hauptbahnhof: Richtpreis {richtpreis_to_hub}, zu viert heute {p4_today}, voraussichtlich {p4_expected} pro Mitfahrer. Letzter Bus um 22:30 Uhr, Stand {stand}.",
     h1: "Taxi teilen: Flughafen Dortmund ↔ Dortmund Hauptbahnhof",
     primaryQueries: ["taxi dortmund flughafen zum hauptbahnhof"],
   },
@@ -111,7 +111,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom Flughafen Dortmund in die Stadt kostet",
     paragraphs: [
       "Der Flughafen nennt für die Fahrt zum Hauptbahnhof {fact:richtwert-hbf}. Von 22 bis 6 Uhr sowie an Sonn- und Feiertagen kostet sie etwa 10 % mehr. Die Angabe hat den Stand Februar 2024; in Dortmund gilt inzwischen ein neuer Taxitarif ({fact:tarif-neu}).",
-      "TaxiTeilen übernimmt den Richtwert als Richtpreis: {richtpreis_to_hub} fürs ganze Taxi, in beide Richtungen. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}. Nachts kann der Taxameter etwas mehr zeigen; abgerechnet wird der Beleg, und alle teilen den Betrag zu gleichen Teilen.",
+      "TaxiTeilen übernimmt den Richtwert als Richtpreis: {richtpreis_to_hub} fürs ganze Taxi, in beide Richtungen. Zu dritt zahlst du heute {p3_today}, voraussichtlich {p3_expected}, zu zweit {p2_expected}. Nachts kann der Taxameter etwas mehr zeigen; abgerechnet wird der Beleg, und alle teilen den Betrag zu gleichen Teilen.",
     ],
     facts: [
       {

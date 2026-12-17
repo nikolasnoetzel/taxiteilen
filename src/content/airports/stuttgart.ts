@@ -23,7 +23,7 @@ const stuttgart: AirportContent = {
   seo: {
     title: "Taxi Flughafen Stuttgart: Kosten, Tarif, letzte S-Bahn",
     description:
-      "Taxi vom Flughafen Stuttgart in die Stadt: Richtpreis {richtpreis_from_hub} bei TaxiTeilen, zu viert ca. {p4_expected_from_hub} pro Person. Nach Tübingen {tuebingen.richtpreis_from_hub}. Tarif ohne Nachtzuschlag.",
+      "Taxi vom Flughafen Stuttgart in die Stadt: Richtpreis {richtpreis_from_hub} bei TaxiTeilen, zu viert heute {p4_today_from_hub}, ca. {p4_expected_from_hub} pro Person. Nach Tübingen {tuebingen.richtpreis_from_hub}. Tarif ohne Nachtzuschlag.",
     h1: "Taxi vom Flughafen Stuttgart: Kosten, letzte S-Bahn und Taxi teilen",
     primaryQueries: [
       "taxi flughafen stuttgart kosten",
@@ -33,7 +33,7 @@ const stuttgart: AirportContent = {
     ],
   },
   intro: [
-    "Ein Taxi vom Flughafen Stuttgart in die Stadt hat bei TaxiTeilen einen Richtpreis von {richtpreis_from_hub} für das ganze Taxi, nach Tübingen {tuebingen.richtpreis_from_hub}. Zu viert zahlst du voraussichtlich {p4_expected_from_hub} bis Stuttgart und {tuebingen.p4_expected_from_hub} bis Tübingen, inklusive Servicegebühr; abgerechnet wird nach dem Beleg. In die Stadt fährt die S2 direkt zum Hauptbahnhof, nach Tübingen der Expressbus X82; beide fahren unter der Woche nachts nicht durch.",
+    "Ein Taxi vom Flughafen Stuttgart in die Stadt hat bei TaxiTeilen einen Richtpreis von {richtpreis_from_hub} für das ganze Taxi, nach Tübingen {tuebingen.richtpreis_from_hub}. Zu viert zahlst du heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} bis Stuttgart und {tuebingen.p4_expected_from_hub} bis Tübingen, inklusive Servicegebühr; abgerechnet wird nach dem Beleg. In die Stadt fährt die S2 direkt zum Hauptbahnhof, nach Tübingen der Expressbus X82; beide fahren unter der Woche nachts nicht durch.",
   ],
   facts: [
     {
@@ -163,12 +163,12 @@ const stuttgart: AirportContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Stuttgart in die Innenstadt?",
-      a: "Am Stand fährt das Taxi nach dem Stuttgarter Tarif ohne Nachtzuschlag. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_from_hub} für das ganze Taxi; zu viert zahlst du voraussichtlich {p4_expected_from_hub} inklusive {fee_percent} Servicegebühr.",
+      a: "Am Stand fährt das Taxi nach dem Stuttgarter Tarif ohne Nachtzuschlag. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_from_hub} für das ganze Taxi; zu viert zahlst du heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} inklusive {fee_percent} Servicegebühr.",
       sourceIds: ["S2"],
     },
     {
       q: "Was kostet ein Taxi vom Flughafen Stuttgart nach Tübingen?",
-      a: "Ab Flughafen ist der Preis nach Tübingen laut Verordnung vor der Fahrt frei zu vereinbaren. Der Richtpreis von TaxiTeilen liegt bei {tuebingen.richtpreis_from_hub} für das ganze Taxi, berechnet nach dem Stuttgarter Tarif. Zu viert zahlst du voraussichtlich {tuebingen.p4_expected_from_hub}.",
+      a: "Ab Flughafen ist der Preis nach Tübingen laut Verordnung vor der Fahrt frei zu vereinbaren. Der Richtpreis von TaxiTeilen liegt bei {tuebingen.richtpreis_from_hub} für das ganze Taxi, berechnet nach dem Stuttgarter Tarif. Zu viert zahlst du heute {tuebingen.p4_today_from_hub}, voraussichtlich {tuebingen.p4_expected_from_hub}.",
       sourceIds: ["S2"],
     },
     {

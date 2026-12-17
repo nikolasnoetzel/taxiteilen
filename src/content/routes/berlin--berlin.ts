@@ -21,9 +21,9 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf den berlin.de-Richtwert gesenkt (55 €). Die Copy setzt den neuen Snapshot voraus; gate.ts PRICE_DECISION_PENDING muss BER:berlin noch freigeben.",
   seo: {
-    title: "Taxi BER ↔ Berlin Zentrum: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi BER ↔ Berlin Zentrum: zu viert {p4_today_span} p. P.",
     description:
-      "BER ↔ Berlin im geteilten Taxi: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Allein laut berlin.de {fact:richtwerte}. Nachts fahren FEX und N60.",
+      "BER ↔ Berlin im geteilten Taxi: Richtpreis {richtpreis_to_hub}, zu viert heute {p4_today}, voraussichtlich {p4_expected} pro Mitfahrer. Allein laut berlin.de {fact:richtwerte}. Nachts fahren FEX und N60.",
     primaryQueries: [
       "taxi flughafen berlin zentrum kosten",
       "was kostet ein taxi vom flughafen berlin ins zentrum",

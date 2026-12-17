@@ -19,9 +19,9 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf 65 € gesenkt (Bonner Tarif, Richtung Bonn → Flughafen); ab Flughafen läuft der Kölner Taxameter höher. Noindex bis zur Fahrplanprüfung ab 13.12.2026.",
   seo: {
-    title: "Taxi Flughafen Köln/Bonn ↔ Bonn: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Köln/Bonn ↔ Bonn: zu viert {p4_today_span} p. P.",
     description:
-      "Was kostet ein Taxi vom Flughafen Köln nach Bonn? Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Kölner Tarif ohne Nachtzuschlag.",
+      "Was kostet ein Taxi vom Flughafen Köln nach Bonn? Richtpreis {richtpreis_from_hub}, zu viert heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Kölner Tarif ohne Nachtzuschlag.",
     primaryQueries: ["was kostet ein taxi vom flughafen köln nach bonn"],
   },
   intro: [
@@ -146,7 +146,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich zu zweit oder zu dritt?",
-      a: "Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}, jeweils inklusive {fee_percent} Servicegebühr. Der Preis hängt an den Plätzen, die der Initiator anbietet; bleibt ein Platz frei, ändert sich dein Anteil nicht.",
+      a: "Zu dritt zahlst du heute {p3_today}, voraussichtlich {p3_expected}, zu zweit {p2_expected}, jeweils inklusive {fee_percent} Servicegebühr. Der Preis hängt an den Plätzen, die der Initiator anbietet; bleibt ein Platz frei, ändert sich dein Anteil nicht.",
     },
   ],
   doNotClaim: ["bis zu 75", "Am Flughafen Köln/Bonn gibt es keine Fahrdienste.", "keine Taxis"],

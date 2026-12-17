@@ -21,7 +21,8 @@ import {
 import { inNoReceiptHold } from "../../supabase/functions/_shared/settlement-cron";
 
 const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, " ");
-const kiel = settlementTerms(15000, 4);
+// Pinned to the v1 rules (10 % buffer, capped at R_cap): legacy rides keep this math.
+const kiel = settlementTerms(15000, 4, 15, 10, { rulesVersion: 1 });
 
 describe("U1: one no-receipt hold predicate", () => {
   it("hold, or 'kein Beleg' declared with no receipt; the cron uses the same rule", () => {
@@ -71,7 +72,7 @@ describe("U6: amount problems are named per field", () => {
 
 describe("U11: example labels are exact (PAngV)", () => {
   it("Lübeck large vehicle: cap 190,30 € is labelled as such and pays nothing back from there", () => {
-    const luebeck = settlementTerms(17300, 6);
+    const luebeck = settlementTerms(17300, 6, 15, 10, { rulesVersion: 1 });
     expect(luebeck.rCapCents).toBe(19030);
     const rows = exampleRows(luebeck, 1).map((r) => plain(r.label));
     expect(rows).toEqual(["Taxi kostet 138,40 €", "Taxi kostet 173 €", "Taxi kostet ab 190,30 €"]);

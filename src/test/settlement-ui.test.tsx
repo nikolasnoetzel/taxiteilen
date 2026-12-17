@@ -32,7 +32,8 @@ import { PolicyNote } from "@/components/PolicyNote";
 import type { RideGroupWithSeats } from "@/hooks/use-rides";
 import type { RouteWithPlaces } from "@/hooks/use-routes";
 
-const kiel = settlementTerms(15000, 4);
+// Pinned to the v1 rules (10 % buffer, capped at R_cap): legacy rides keep this math.
+const kiel = settlementTerms(15000, 4, 15, 10, { rulesVersion: 1 });
 const nb = (s: string) => new RegExp(s.replace(/ €/g, "\\s€").replace(/[().]/g, (c) => `\\${c}`));
 
 describe("ReceiptPriceBreakdown (F.2, N.1)", () => {

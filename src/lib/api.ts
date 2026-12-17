@@ -44,6 +44,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   checkout_open: "Die Zahlungsseite ist gerade offen. Bitte versuch es in ein paar Minuten noch einmal.",
   invalid_days: "Bitte 1 bis 14 Tage angeben.",
   attempts_exhausted: "Es gab schon drei Versuche mit der Karte. Bitte den Zahlungslink nutzen.",
+  charge_blocked: "Für diese Fahrt läuft ein Einspruch oder eine Rückbuchung. Erst klären, dann neu abbuchen.",
   busy: "Die Nachzahlung wird gerade bearbeitet. Bitte versuch es gleich noch einmal.",
   not_initiator: "Nur der Initiator kann das tun.",
   use_cancel_ride: "Als Initiator sagst du die ganze Fahrt ab.",

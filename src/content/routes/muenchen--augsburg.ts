@@ -18,9 +18,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen München ↔ Augsburg: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen München ↔ Augsburg: zu viert {p4_today_span} p. P.",
     description:
-      "Flughafen München nach Augsburg im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Ohne Direktzug, nachts mit Umstieg in München.",
+      "Flughafen München nach Augsburg im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Ohne Direktzug, nachts mit Umstieg in München.",
     h1: "Taxi teilen: Flughafen München ↔ Augsburg",
     primaryQueries: ["taxi augsburg münchen flughafen preis", "taxi von augsburg nach münchen flughafen kosten"],
   },
@@ -108,7 +108,7 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi von Augsburg zum Flughafen München?",
-      a: "Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_both}, berechnet nach dem Augsburger Taxitarif. Ab Flughafen zahlst du zu dritt voraussichtlich {p3_expected_from_hub}, zu viert {p4_expected_from_hub}, jeweils inklusive {fee_percent} Servicegebühr.",
+      a: "Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_both}, berechnet nach dem Augsburger Taxitarif. Ab Flughafen zahlst du zu dritt heute {p3_today_from_hub}, voraussichtlich {p3_expected_from_hub}, zu viert {p4_expected_from_hub}, jeweils inklusive {fee_percent} Servicegebühr.",
       sourceIds: ["S6"],
     },
     {

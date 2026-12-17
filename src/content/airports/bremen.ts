@@ -33,7 +33,7 @@ const bremen: AirportContent = {
   },
   intro: [
     "Ein Taxi vom Bremer Hauptbahnhof zum Flughafen kostet laut Flughafen Bremen {fact:taxi-hbf} und braucht {fact:taxi-hbf-fahrzeit}. Ohne Taxi fährst du mit der Straßenbahn 6 zwischen Flughafen und Hauptbahnhof; wann sie nach dem Fahrplanwechsel am 13.12.2026 nachts zuletzt fährt, prüfen wir gerade.",
-    "Mit TaxiTeilen teilst du dir das Taxi nach Bremen oder Oldenburg. Nach Bremen nennen wir als Richtpreis {richtpreis_from_hub}, den Richtwert des Flughafens; zu viert zahlst du voraussichtlich {p4_expected_from_hub}. Nach Oldenburg sind es {oldenburg.richtpreis_from_hub}, zu viert voraussichtlich {oldenburg.p4_expected_from_hub} pro Mitfahrer. Abgerechnet wird der echte Preis laut Beleg.",
+    "Mit TaxiTeilen teilst du dir das Taxi nach Bremen oder Oldenburg. Nach Bremen nennen wir als Richtpreis {richtpreis_from_hub}, den Richtwert des Flughafens; zu viert zahlst du heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub}. Nach Oldenburg sind es {oldenburg.richtpreis_from_hub}, zu viert voraussichtlich {oldenburg.p4_expected_from_hub} pro Mitfahrer. Abgerechnet wird der echte Preis laut Beleg.",
   ],
   facts: [
     {
@@ -198,7 +198,7 @@ const bremen: AirportContent = {
     },
     {
       q: "Was kostet ein Taxi vom Flughafen Bremen nach Oldenburg?",
-      a: "Einen amtlichen Festpreis haben wir nicht gefunden. Taxi-Ruf Bremen nennt einen Festpreis von {fact:festpreis-taxiruf-oldenburg}. Bei TaxiTeilen liegt der Richtpreis ab Flughafen bei {oldenburg.richtpreis_from_hub}; zu viert zahlst du voraussichtlich {oldenburg.p4_expected_from_hub}, zu dritt {oldenburg.p3_expected_from_hub}.",
+      a: "Einen amtlichen Festpreis haben wir nicht gefunden. Taxi-Ruf Bremen nennt einen Festpreis von {fact:festpreis-taxiruf-oldenburg}. Bei TaxiTeilen liegt der Richtpreis ab Flughafen bei {oldenburg.richtpreis_from_hub}; zu viert zahlst du heute {oldenburg.p4_today_from_hub}, voraussichtlich {oldenburg.p4_expected_from_hub}, zu dritt {oldenburg.p3_expected_from_hub}.",
       sourceIds: ["S6"],
     },
     {

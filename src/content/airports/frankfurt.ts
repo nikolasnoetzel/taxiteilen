@@ -27,7 +27,7 @@ const frankfurt: AirportContent = {
   seo: {
     title: "Taxi Flughafen Frankfurt: Kosten, Festpreis, S-Bahn nachts | TaxiTeilen",
     description:
-      "Taxi vom Flughafen Frankfurt: {fact:tarif}. In die Innenstadt mit TaxiTeilen zu viert voraussichtlich {p4_expected_from_hub} pro Person. Die S8 fährt auch nachts.",
+      "Taxi vom Flughafen Frankfurt: {fact:tarif}. In die Innenstadt mit TaxiTeilen zu viert heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} pro Person. Die S8 fährt auch nachts.",
     h1: "Taxi vom Flughafen Frankfurt: Kosten, S-Bahn nachts und Taxi teilen",
     primaryQueries: [
       "taxi flughafen frankfurt kosten",
@@ -258,7 +258,7 @@ const frankfurt: AirportContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Frankfurt zum Hauptbahnhof?",
-      a: "Der Flughafen nennt keinen Preis. Gerechnet wird nach dem Frankfurter Tarif, {fact:tarif}; die Fahrt aus Frankfurt dauert laut Flughafen {fact:fahrzeit}. Bei TaxiTeilen liegt der Richtpreis in die Innenstadt bei {richtpreis_from_hub}; zu viert zahlst du voraussichtlich {p4_expected_from_hub}, zu dritt {p3_expected_from_hub}.",
+      a: "Der Flughafen nennt keinen Preis. Gerechnet wird nach dem Frankfurter Tarif, {fact:tarif}; die Fahrt aus Frankfurt dauert laut Flughafen {fact:fahrzeit}. Bei TaxiTeilen liegt der Richtpreis in die Innenstadt bei {richtpreis_from_hub}; zu viert zahlst du heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub}, zu dritt {p3_expected_from_hub}.",
       sourceIds: ["S1", "S2"],
     },
     {
@@ -273,7 +273,7 @@ const frankfurt: AirportContent = {
     },
     {
       q: "Gibt es ein Sammeltaxi vom Flughafen Frankfurt?",
-      a: "Mit TaxiTeilen teilst du ein normales Taxi mit anderen, die in dieselbe Richtung wollen. Der Initiator legt die Fahrt an, jeder Mitfahrer zahlt seinen Anteil mit Puffer vorab, abgerechnet wird nach dem Beleg. Zu viert zahlst du ab Flughafen voraussichtlich in die Innenstadt {p4_expected_from_hub}, nach Mainz {mainz.p4_expected_from_hub}, nach Wiesbaden {wiesbaden.p4_expected_from_hub}, nach Darmstadt {darmstadt.p4_expected_from_hub}.",
+      a: "Mit TaxiTeilen teilst du ein normales Taxi mit anderen, die in dieselbe Richtung wollen. Der Initiator legt die Fahrt an, jeder Mitfahrer zahlt seinen Anteil mit Puffer vorab, abgerechnet wird nach dem Beleg. Zu viert zahlst du ab Flughafen in die Innenstadt heute {p4_today_from_hub} und am Ende voraussichtlich {p4_expected_from_hub}; voraussichtlich nach Mainz {mainz.p4_expected_from_hub}, nach Wiesbaden {wiesbaden.p4_expected_from_hub}, nach Darmstadt {darmstadt.p4_expected_from_hub}.",
     },
   ],
   doNotClaim: [

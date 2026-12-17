@@ -15,6 +15,7 @@
 import type { Stripe } from "./stripe.ts";
 import { type Admin, sendMoneyAlert } from "./stripe-settlement-notify.ts";
 import {
+  clearTopupCheckoutSession,
   markTopupActionRequired,
   readTopup,
   recordTopupIntent,
@@ -216,8 +217,7 @@ export async function handleTopupCheckoutExpired(admin: Admin, session: Stripe.C
   const topup = await topupOf(admin, session);
   if (!topup) return "unknown_topup";
   if (topup.stripe_checkout_session_id !== session.id) return "ignored";
-  const res = await setTopupStatus(admin, topup.id, topup.status, { stripe_checkout_session_id: null }, { kind: "webhook" });
-  return res.applied ? "applied" : "ignored";
+  return (await clearTopupCheckoutSession(admin, topup.id, session.id)) ? "applied" : "ignored";
 }
 
 // ---------------------------------------------------------------------------
@@ -283,6 +283,22 @@ export async function handleTopupDisputeClosed(
  * top-up part of a correction (settlement_corrections topup_* columns).
  * Never touches payments.
  */
+/** settlement_topups.refunded_cents from the per-refund table (atomic, idempotent). */
+export async function recordTopupRefund(
+  admin: Admin,
+  topupId: string,
+  refund: Pick<Stripe.Refund, "id" | "amount">,
+  status: string,
+  kind: string,
+  eventCreated: string | null,
+): Promise<void> {
+  const { error } = await admin.rpc("record_topup_refund", {
+    p_topup: topupId, p_refund_id: refund.id, p_amount: refund.amount, p_status: status, p_kind: kind,
+    p_event_created: eventCreated,
+  });
+  if (error) throw new Error(`record_topup_refund failed (${topupId}, ${refund.id}): ${error.message}`);
+}
+
 export async function handleTopupRefundEvent(admin: Admin, refund: Stripe.Refund, eventCreatedUnix: number): Promise<TopupEventOutcome> {
   const kind = refund.metadata?.kind;
   if (!kind || !TOPUP_REFUND_KINDS.includes(kind)) return "not_topup";
@@ -325,15 +341,9 @@ export async function handleTopupRefundEvent(admin: Admin, refund: Stripe.Refund
     ...(topupOnly && row.status !== "manual_paid" ? { status } : {}),
   }).eq("id", row.id);
   if (updateError) throw new Error(`settlement_corrections update failed: ${updateError.message}`);
-  if (status === "succeeded" && row.topup_refund_status !== "succeeded") {
-    const topupId = refund.metadata?.topup_id;
-    if (topupId) {
-      const topup = await readTopup(admin, topupId);
-      if (topup) {
-        const refunded = Math.min(topup.amount_cents, topup.refunded_cents + refund.amount);
-        await setTopupStatus(admin, topup.id, topup.status, { refunded_cents: refunded }, { kind: "webhook" });
-      }
-    }
-  }
+  // Keyed by the refund id (record_topup_refund): a redelivered or concurrent
+  // event (charge.refunded / refund.updated) never counts twice or gets lost.
+  const topupId = refund.metadata?.topup_id;
+  if (topupId) await recordTopupRefund(admin, topupId, refund, status, kind, eventCreated);
   return "applied";
 }

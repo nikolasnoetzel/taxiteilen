@@ -894,6 +894,12 @@ export interface RiderAmounts {
   chargeDateLabel?: string | null;
 }
 
+/** 150 -> "1,5", 125 -> "1,25", 200 -> "2": the top-up limit as a factor of the Richtpreis. */
+export function richtpreisFactor(pct: number): string {
+  const v = Math.max(0, Math.round(pct)) / 100;
+  return v.toLocaleString("de-DE", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+}
+
 /** Link to the top-up payment page (login required). */
 export function topupUrl(topupId: string): string {
   return `${siteUrl()}/nachzahlung/${encodeURIComponent(topupId)}`;
@@ -1311,7 +1317,7 @@ export const settlementTemplates = {
     ctx: RideEmailContext,
     groupId: string,
     a: { collectedNowCents: number; topupShareCents: number; riders: number; atLimit: boolean; rMaxCents: number | null;
-         advanceEnabled: boolean },
+         advanceEnabled: boolean; topupMaxPct?: number | null },
   ): Rendered {
     const now = formatEuro(a.collectedNowCents);
     const per = formatEuro(a.topupShareCents);
@@ -1323,7 +1329,7 @@ export const settlementTemplates = {
         : t`Du bekommst ${strong(now)} mit der Abrechnung.`),
     ];
     if (a.atLimit && a.rMaxCents != null) {
-      blocks.push(note(t`Verteilt werden höchstens ${strong(formatEuro(a.rMaxCents))} (das 1,5-fache des Richtpreises). Den Teil darüber trägst du.`));
+      blocks.push(note(t`Verteilt werden höchstens ${strong(formatEuro(a.rMaxCents))} (das ${richtpreisFactor(a.topupMaxPct ?? 150)}-fache des Richtpreises). Den Teil darüber trägst du.`));
     }
     if (a.advanceEnabled) {
       blocks.push(fine(t`Zahlt jemand nicht rechtzeitig, zahlen wir dir den offenen Betrag bis zu einer Grenze vor.`));
@@ -1339,9 +1345,54 @@ export const settlementTemplates = {
     });
   },
 
-  /** Off-session charge failed: payment link with deadline (C.2, marker topup_link:<id>). */
-  topup_payment_required(ctx: RideEmailContext, topupId: string, amountCents: number, dueLabel: string): Rendered {
+  /**
+   * Off-session charge failed: payment link with deadline (C.2, marker
+   * topup_link:<id>). variant "not_notified": no charge was tried because the
+   * rider never got the amount notice; the mail is that notice (receipt link,
+   * objection path, nothing charged). variant "overdue": the deadline has
+   * passed (admin resend); the link still works, no date is named.
+   */
+  topup_payment_required(
+    ctx: RideEmailContext,
+    topupId: string,
+    amountCents: number,
+    dueLabel: string,
+    variant: "failed" | "not_notified" | "overdue" = "failed",
+    groupId?: string,
+  ): Rendered {
     const amount = formatEuro(amountCents);
+    if (variant === "not_notified") {
+      return renderMail({
+        subject: `Mehrkosten laut Taxibeleg: dein Anteil ${amount}`,
+        preheader: `Das Taxi war teurer als die Obergrenze. Bitte zahl deinen Anteil bis ${dueLabel}.`,
+        kicker: { label: "Nachzahlung", tone: "neutral" },
+        headline: "Das Taxi war teurer als die Obergrenze",
+        blocks: [
+          para(t`Laut geprüftem Taxibeleg hat die Fahrt mehr gekostet als die Obergrenze. Den Mehrbetrag teilen sich alle Plätze zu gleichen Teilen, auch der Initiator. Dein Anteil mit Servicegebühr: ${strong(amount)}.`),
+          para(t`Wir haben dafür noch nichts von deiner Zahlungsart abgebucht. Bitte zahl ${strong(amount)} bis ${strong(dueLabel)} über diesen Link.`),
+          trip(ctx, [{ label: "Dein Anteil", value: amount, wide: true, big: true }]),
+          button("Jetzt bezahlen", topupUrl(topupId)),
+          ...(groupId ? [para(t`Den Beleg siehst du auf der Fahrtseite: ${inlineLink("Beleg ansehen", settlementUrl(groupId))}.`)] : []),
+          fine(t`Stimmt etwas mit dem Beleg nicht? ${writeUs()} Wir prüfen das, bevor die Frist abläuft.`),
+        ],
+        reason: WHY.rider,
+      });
+    }
+    if (variant === "overdue") {
+      return renderMail({
+        subject: `Bitte zahl ${amount} für deine Fahrt nach`,
+        preheader: "Deine Nachzahlung ist noch offen. Der Link funktioniert weiter.",
+        kicker: { label: "Nachzahlung", tone: "warning" },
+        headline: "Deine Nachzahlung ist noch offen",
+        blocks: [
+          para(t`Für deine Fahrt ist noch eine Nachzahlung über ${strong(amount)} offen. Bitte zahl sie so bald wie möglich über diesen Link.`),
+          trip(ctx, [{ label: "Offen", value: amount, wide: true, big: true }]),
+          button("Jetzt bezahlen", topupUrl(topupId)),
+          fine(t`Bis die Nachzahlung da ist, kannst du keine neuen Fahrten buchen oder anlegen. Stimmt etwas nicht? ${writeUs()}`),
+        ],
+        reason: WHY.rider,
+      });
+    }
     return renderMail({
       subject: `Bitte zahl ${amount} für deine Fahrt nach`,
       preheader: `Die Nachbuchung hat nicht geklappt. Bitte zahl bis ${dueLabel}.`,

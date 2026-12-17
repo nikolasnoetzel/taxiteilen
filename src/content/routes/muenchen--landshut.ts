@@ -16,9 +16,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen München ↔ Landshut: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen München ↔ Landshut: zu viert {p4_today_span} p. P.",
     description:
-      "Flughafen München nach Landshut im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Letzter RE22 um {fact:letzter-re22}, erster um {fact:erster-re22}.",
+      "Flughafen München nach Landshut im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Letzter RE22 um {fact:letzter-re22}, erster um {fact:erster-re22}.",
     h1: "Taxi teilen: Flughafen München ↔ Landshut",
     primaryQueries: ["taxi flughafen münchen landshut", "kosten taxi landshut flughafen münchen"],
   },
@@ -123,7 +123,7 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen München nach Landshut?",
-      a: "Einen amtlichen Festpreis gibt es dafür nicht; den Preis vereinbarst du vor der Fahrt, sonst gilt der Tarif. Der Richtpreis von TaxiTeilen liegt bei {richtpreis_from_hub} für das ganze Taxi. Voraussichtlich zahlst du zu zweit {p2_expected} und zu viert {p4_expected}, jeweils inklusive {fee_percent} Servicegebühr.",
+      a: "Einen amtlichen Festpreis gibt es dafür nicht; den Preis vereinbarst du vor der Fahrt, sonst gilt der Tarif. Der Richtpreis von TaxiTeilen liegt bei {richtpreis_from_hub} für das ganze Taxi. Zu viert zahlst du heute {p4_today}. Voraussichtlich zahlst du zu zweit {p2_expected} und zu viert {p4_expected}, jeweils inklusive {fee_percent} Servicegebühr.",
       sourceIds: ["S4", "S5"],
     },
     {

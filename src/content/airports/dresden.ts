@@ -53,7 +53,7 @@ const dresden: AirportContent = {
     heading: "Was ein Taxi am Flughafen Dresden kostet",
     paragraphs: [
       "Dresden legt für die Strecke Flughafen ↔ Hauptbahnhof einen Festpreis fest: {fact:festpreis-hbf}, in beide Richtungen und zu jeder Uhrzeit. Ab dem 15.01.2027 sind es {fact:festpreis-2027}. Für andere Ziele in der Stadt läuft der Taxameter.",
-      "TaxiTeilen übernimmt den amtlichen Festpreis als Richtpreis: {richtpreis_from_hub} fürs ganze Taxi. Abgerechnet wird der Beleg. Zu viert zahlst du voraussichtlich {p4_expected_from_hub}, zu dritt {p3_expected_from_hub}.",
+      "TaxiTeilen übernimmt den amtlichen Festpreis als Richtpreis: {richtpreis_from_hub} fürs ganze Taxi. Abgerechnet wird der Beleg. Zu viert zahlst du heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub}, zu dritt {p3_expected_from_hub}.",
     ],
     facts: [
       {

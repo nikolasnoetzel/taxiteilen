@@ -36,7 +36,7 @@ const duesseldorf: AirportContent = {
   },
   intro: [
     "Ein Taxi vom Flughafen Düsseldorf ins Zentrum kostet laut Flughafen {fact:richtwert-zentrum}, zum Hauptbahnhof {fact:richtwert-hbf}. Gerechnet wird nach dem Düsseldorfer Tarif, {fact:tarif} plus {fact:zuschlag-flughafen} Flughafenzuschlag, tags wie nachts gleich. Mit S11, U80 und Bus 721 kommst du bis etwa 1:30 Uhr in die Stadt, ab etwa 3:45 Uhr wieder.",
-    "Mit TaxiTeilen teilst du dir das Taxi nach Düsseldorf, Duisburg oder Essen. Ab Flughafen nach Düsseldorf liegt unser Richtpreis bei {richtpreis_from_hub}, zu viert zahlst du voraussichtlich {p4_expected_from_hub}; nach Duisburg bei {duisburg.richtpreis_from_hub}, nach Essen bei {essen.richtpreis_from_hub}. Abgerechnet wird der echte Preis laut Beleg.",
+    "Mit TaxiTeilen teilst du dir das Taxi nach Düsseldorf, Duisburg oder Essen. Ab Flughafen nach Düsseldorf liegt unser Richtpreis bei {richtpreis_from_hub}, zu viert zahlst du heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub}; nach Duisburg bei {duisburg.richtpreis_from_hub}, nach Essen bei {essen.richtpreis_from_hub}. Abgerechnet wird der echte Preis laut Beleg.",
   ],
   facts: [
     {

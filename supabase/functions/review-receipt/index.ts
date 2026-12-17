@@ -60,6 +60,7 @@ import {
   declaredShared,
   recheck,
   settlementCard,
+  topupsPreviewOf,
 } from "../_shared/settlement-card.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -434,11 +435,7 @@ async function approveDecision(
     const bookings = await heldBookings(admin, group.id);
     const persons = await initiatorPersons(admin, group.id, group.initiator_id);
     const plan = previewPlan(terms, persons, shared, bookings, lateFromHold);
-    topups = plan.bookings.filter((b) => (b.topup_cents ?? 0) > 0).map((b) => ({
-      payment_id: b.id,
-      persons: bookings.find((x) => x.payment_id === b.id)?.num_persons ?? 0,
-      amount_cents: b.topup_cents ?? 0,
-    }));
+    topups = topupsPreviewOf(plan, bookings);
     // Amendment 20: explicit confirmation with the checklist item.
     if (body.confirm_topup !== true || body.trip_matches !== true) {
       throw new ApiError("topup_confirmation_required", 422,
@@ -517,6 +514,7 @@ async function approveDecision(
         atLimit: decision === "approve_at_limit",
         rMaxCents: terms.rMaxCents ?? null,
         advanceEnabled: await topupAdvanceEnabled(admin),
+        topupMaxPct: terms.topupMaxPct,
       }), "settlement_topup_initiator");
     } else if (initiator?.email && decision !== "settle_no_receipt" && settlement.status !== "approved") {
       const bookings = await heldBookings(admin, group.id);

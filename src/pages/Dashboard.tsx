@@ -90,10 +90,19 @@ const Dashboard = () => {
     const amount = ride.payment ? formatEuro(ride.payment.amount_cents) : "";
     // Initiators pay the driver, not the app: only a refund (after a takeover) concerns them
     const receipt = ride.group.settlement_model === "receipt";
-    const chip = receipt ? chipOf(actionByRide.get(ride.group.id) ?? { chip: null, due_at: null, amount_cents: null }) : null;
+    const actionRow = actionByRide.get(ride.group.id) ?? null;
+    const chip = receipt ? chipOf(actionRow ?? { chip: null, due_at: null, amount_cents: null }) : null;
+    // The top-up chips carry the top-up amount: an open one keeps the booking
+    // from reading as "gezahlt", a paid one is added to the text.
+    const topupBrief =
+      actionRow?.chip === "topup_open" || actionRow?.chip === "topup_scheduled"
+        ? { status: "action_required" }
+        : actionRow?.chip === "topup_paid"
+          ? { status: "succeeded", amount_cents: actionRow.amount_cents }
+          : null;
     const moneyText =
-      receipt && !isInitiator && ride.payment && isSettledPayment(ride.payment)
-        ? settledMoneyText(ride.payment)
+      receipt && !isInitiator && ride.payment && isSettledPayment(ride.payment, topupBrief)
+        ? settledMoneyText(ride.payment, topupBrief)
         : outcome === "refunded"
         ? `${amount} erstattet`
         : isInitiator

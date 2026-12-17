@@ -98,13 +98,24 @@ export interface SettlementPaymentRow extends PaymentRow {
  * Amendment 16, the one funding predicate: true when the base transfer of a
  * frozen payment cannot use the booking's charge as source_transaction and
  * must come from the platform balance. v2 (topup_cents set at the freeze):
- * only when money was refunded by hand before the freeze (a waiver alone
- * keeps the base inside the charge). v1: when the platform absorbed a part.
+ * when money was refunded by hand before the freeze, or when the base
+ * transfer (final share minus the charged top-up share) is more than the
+ * charge still holds after the settlement refund. The second case is a top-up
+ * that was capped (notice, consent maximum) or waived below its due share:
+ * the platform pays that part of the initiator's share. v1: when the
+ * platform absorbed a part.
  */
 export function needsPlatformFunding(
-  p: Pick<SettlementPaymentRow, "topup_cents" | "prior_refunded_cents" | "platform_absorbed_cents">,
+  p: Pick<SettlementPaymentRow, "topup_cents" | "prior_refunded_cents" | "platform_absorbed_cents"> &
+    Partial<Pick<SettlementPaymentRow, "amount_cents" | "final_share_cents" | "topup_share_cents" | "settlement_refund_cents">>,
 ): boolean {
-  if (p.topup_cents != null) return (p.prior_refunded_cents ?? 0) > 0;
+  if (p.topup_cents != null) {
+    const x = p.prior_refunded_cents ?? 0;
+    if (x > 0) return true;
+    if (p.final_share_cents == null || p.amount_cents == null) return false;
+    return baseShareCents({ final_share_cents: p.final_share_cents, topup_share_cents: p.topup_share_cents ?? 0 }) >
+      p.amount_cents - (p.settlement_refund_cents ?? 0) - x;
+  }
   return (p.platform_absorbed_cents ?? 0) > 0;
 }
 
@@ -589,7 +600,7 @@ export async function committedSettlementCents(admin: Admin): Promise<number> {
   // base transfer that cannot use its charge as source_transaction.
   const { data: absorbed, error: absorbedError } = await admin
     .from("payments")
-    .select("final_share_cents, topup_cents, topup_share_cents, prior_refunded_cents, platform_absorbed_cents")
+    .select("amount_cents, final_share_cents, settlement_refund_cents, topup_cents, topup_share_cents, prior_refunded_cents, platform_absorbed_cents")
     .not("final_share_cents", "is", null)
     .in("status", HELD_STATUSES);
   if (absorbedError) throw new Error(`absorbed transfers lookup failed: ${absorbedError.message}`);

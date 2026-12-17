@@ -85,27 +85,28 @@ const AirportsIndex = () => {
                 {a.code}
               </span>
             </div>
-            <table className="w-full border-collapse text-left text-[15px]">
+            <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-[14px] tabular-nums sm:text-[15px]">
               <caption className="sr-only">
                 Strecken ab {a.hub.name}: Richtpreis fürs ganze Taxi und voraussichtlicher Preis pro Person zu viert
               </caption>
               <thead>
                 <tr className="border-y border-border/70 bg-secondary/40 text-[13px] text-muted-foreground">
-                  <th scope="col" className="px-4 py-2.5 font-semibold sm:px-5">
+                  <th scope="col" className="px-2.5 py-2.5 font-semibold sm:px-5">
                     Nach
                   </th>
-                  <th scope="col" className={`px-2 py-2.5 font-semibold ${num}`}>
+                  <th scope="col" className={`px-1.5 py-2.5 font-semibold sm:px-2 ${num}`}>
                     Richtpreis
                   </th>
-                  <th scope="col" className={`px-4 py-2.5 font-semibold sm:px-5 ${num}`}>
-                    Zu viert ca. p.&nbsp;P.
+                  <th scope="col" className={`px-2.5 py-2.5 font-semibold sm:px-5 ${num}`}>
+                    Zu viert heute p.&nbsp;P.
                   </th>
                 </tr>
               </thead>
               <tbody>
                 {a.routes.map((r) => (
                   <tr key={r.key} className="border-b border-border/60 align-top last:border-b-0">
-                    <th scope="row" className="px-4 py-2 font-normal sm:px-5">
+                    <th scope="row" className="px-2.5 py-2 font-normal sm:px-5">
                       {isLivePath(r.path) ? (
                         <Link to={r.path} className="group inline-flex min-h-[44px] flex-col justify-center">
                           <span className="font-semibold underline decoration-foreground/25 underline-offset-4 group-hover:decoration-foreground">
@@ -122,18 +123,22 @@ const AirportsIndex = () => {
                         </span>
                       )}
                     </th>
-                    <td className={`px-2 py-2 ${num}`}>
+                    <td className={`px-1.5 py-2 sm:px-2 ${num}`}>
                       <span className="flex min-h-[44px] items-center justify-end">{formatEur(receiptSeatPrice(r.pricing, "from_hub", 4).richtpreisCents)}</span>
                     </td>
-                    <td className={`px-4 py-2 font-semibold sm:px-5 ${num}`}>
-                      <span className="flex min-h-[44px] items-center justify-end">
-                        {formatEur(receiptSeatPrice(r.pricing, "from_hub", 4).expectedCents, "always")}
+                    <td className={`px-2.5 py-2 font-semibold sm:px-5 ${num}`}>
+                      <span className="flex min-h-[44px] flex-col items-end justify-center whitespace-nowrap">
+                        <span>{formatEur(receiptSeatPrice(r.pricing, "from_hub", 4).todayCents, "always")}</span>
+                        <span className="text-[12px] font-normal text-muted-foreground">
+                          ca. {formatEur(receiptSeatPrice(r.pricing, "from_hub", 4).expectedCents, "always")}
+                        </span>
                       </span>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            </div>
             {isLivePath(a.path) && (
               <Link
                 to={a.path}

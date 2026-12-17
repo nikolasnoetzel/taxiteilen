@@ -20,7 +20,7 @@ const hannover: AirportContent = {
   seo: {
     title: "Taxi Flughafen Hannover: Kosten, Tarif, S-Bahn nachts",
     description:
-      "Taxi vom Flughafen Hannover in die Stadt: Richtpreis {richtpreis_from_hub} bei TaxiTeilen, zu viert ca. {p4_expected_from_hub} pro Person. Taxis rund um die Uhr, die S5 fährt auch nachts.",
+      "Taxi vom Flughafen Hannover in die Stadt: Richtpreis {richtpreis_from_hub} bei TaxiTeilen, zu viert heute {p4_today_from_hub}, ca. {p4_expected_from_hub} pro Person. Taxis rund um die Uhr, die S5 fährt auch nachts.",
     h1: "Taxi vom Flughafen Hannover: Kosten, S-Bahn nachts und Taxi teilen",
     primaryQueries: [
       "taxi flughafen hannover kosten",
@@ -31,7 +31,7 @@ const hannover: AirportContent = {
     ],
   },
   intro: [
-    "Ein Taxi vom Flughafen Hannover zum Hauptbahnhof hat bei TaxiTeilen einen Richtpreis von {richtpreis_from_hub} für das ganze Taxi, berechnet nach dem Taxitarif der Stadt Hannover; zu viert zahlst du voraussichtlich {p4_expected_from_hub} inklusive Servicegebühr, abgerechnet nach dem Beleg. Nachts musst du hier nicht auf den Morgen warten: Laut Stadt Hannover stehen rund um die Uhr Taxis vor den Terminals, und die S5 fährt die ganze Nacht, mit einer längsten Pause von {fact:laengste-pause}.",
+    "Ein Taxi vom Flughafen Hannover zum Hauptbahnhof hat bei TaxiTeilen einen Richtpreis von {richtpreis_from_hub} für das ganze Taxi, berechnet nach dem Taxitarif der Stadt Hannover; zu viert zahlst du heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} inklusive Servicegebühr, abgerechnet nach dem Beleg. Nachts musst du hier nicht auf den Morgen warten: Laut Stadt Hannover stehen rund um die Uhr Taxis vor den Terminals, und die S5 fährt die ganze Nacht, mit einer längsten Pause von {fact:laengste-pause}.",
   ],
   facts: [
     {
@@ -193,7 +193,7 @@ const hannover: AirportContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Hannover in die Innenstadt?",
-      a: "Nach dem Taxitarif der Stadt Hannover {fact:tarif}, ohne Nachtzuschlag. Bei TaxiTeilen liegt der Richtpreis zum Hauptbahnhof bei {richtpreis_from_hub} für das ganze Taxi; zu viert zahlst du voraussichtlich {p4_expected_from_hub}.",
+      a: "Nach dem Taxitarif der Stadt Hannover {fact:tarif}, ohne Nachtzuschlag. Bei TaxiTeilen liegt der Richtpreis zum Hauptbahnhof bei {richtpreis_from_hub} für das ganze Taxi; zu viert zahlst du heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub}.",
       sourceIds: ["S5"],
     },
     {
@@ -213,7 +213,7 @@ const hannover: AirportContent = {
     },
     {
       q: "Kann ich mir am Flughafen Hannover ein Taxi teilen?",
-      a: "Ja, mit TaxiTeilen. Der Initiator legt die Fahrt an und bestellt das Taxi, die Mitfahrer buchen einen Platz und zahlen ihren Anteil mit Puffer vorab. Abgerechnet wird nach dem Beleg: zu dritt voraussichtlich {p3_expected_from_hub} pro Person, zu viert {p4_expected_from_hub}.",
+      a: "Ja, mit TaxiTeilen. Der Initiator legt die Fahrt an und bestellt das Taxi, die Mitfahrer buchen einen Platz und zahlen ihren Anteil mit Puffer vorab. Abgerechnet wird nach dem Beleg: zu dritt heute {p3_today_from_hub}, voraussichtlich {p3_expected_from_hub} pro Person, zu viert {p4_expected_from_hub}.",
     },
   ],
   doNotClaim: [

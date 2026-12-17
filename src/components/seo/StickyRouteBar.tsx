@@ -29,7 +29,8 @@ export function StickyRouteBar({ route }: { route: SnapRoute }) {
             <span className="max-sm:sr-only">{label}</span>
           </span>
           <span className="shrink-0 whitespace-nowrap">
-            &nbsp;·&nbsp;ca. {formatEur(p4.expectedCents, "always")} p.&nbsp;P. zu viert
+            &nbsp;·&nbsp;heute {formatEur(p4.todayCents, "always")} p.&nbsp;P. zu viert
+            <span className="max-sm:hidden">, voraussichtlich {formatEur(p4.expectedCents, "always")}</span>
           </span>
         </p>
         <div className="mt-2 grid grid-cols-2 gap-2">

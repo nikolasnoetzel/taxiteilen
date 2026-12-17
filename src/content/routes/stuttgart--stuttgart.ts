@@ -15,9 +15,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Stuttgart ↔ Hauptbahnhof: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Stuttgart ↔ Hauptbahnhof: zu viert {p4_today_span} p. P.",
     description:
-      "Flughafen Stuttgart zum Hauptbahnhof im geteilten Taxi: Richtpreis {richtpreis_from_hub} nach Stuttgarter Tarif, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Kein Nachtzuschlag.",
+      "Flughafen Stuttgart zum Hauptbahnhof im geteilten Taxi: Richtpreis {richtpreis_from_hub} nach Stuttgarter Tarif, zu viert heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Kein Nachtzuschlag.",
     h1: "Taxi teilen: Flughafen Stuttgart ↔ Stuttgart",
     primaryQueries: ["taxi stuttgart hauptbahnhof flughafen preis", "taxi flughafen stuttgart kosten"],
   },
@@ -132,7 +132,7 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Stuttgart zum Hauptbahnhof?",
-      a: "Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_to_hub}, berechnet nach dem Stuttgarter Tarif. Voraussichtlich zahlst du zu zweit {p2_expected}, zu dritt {p3_expected} und zu viert {p4_expected}, jeweils inklusive {fee_percent} Servicegebühr.",
+      a: "Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_to_hub}, berechnet nach dem Stuttgarter Tarif. Zu viert zahlst du heute {p4_today}. Voraussichtlich zahlst du zu zweit {p2_expected}, zu dritt {p3_expected} und zu viert {p4_expected}, jeweils inklusive {fee_percent} Servicegebühr.",
       sourceIds: ["S2"],
     },
     {

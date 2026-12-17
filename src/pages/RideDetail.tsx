@@ -848,9 +848,9 @@ const RideDetail = () => {
                     <div ref={setCtaEl} role="status">
                       <SeatConfirmation phase={seatPhase} freeCancel={freeCancel} />
                     </div>
-                  ) : receiptRide && myPayment && isSettledPayment(myPayment) ? (
+                  ) : receiptRide && myPayment && isSettledPayment(myPayment, receiptView?.my?.topup) ? (
                     <p className="flex items-center gap-2 text-sm text-success">
-                      <ShieldCheck className="h-4 w-4" /> {settledMoneyText(myPayment)}
+                      <ShieldCheck className="h-4 w-4" /> {settledMoneyText(myPayment, receiptView?.my?.topup)}
                     </p>
                   ) : receiptRide && myMembership && myPayment && moneyOutcome(myMembership.status, myPayment) === "paid" ? (
                     <p className="flex items-center gap-2 text-sm text-success">

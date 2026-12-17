@@ -4,6 +4,8 @@
 // top-up may open it. An open session is reused, a completed one answers
 // topup_already_paid; no setup_future_usage (an on-session payment).
 // Apple Pay and Google Pay work as in every Checkout.
+// Runs under the top-up's lease (the cron cannot move the top-up meanwhile);
+// the session id is recorded with a status-independent conditional update.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { siteUrl, trustedOrigin } from "../_shared/config.ts";
@@ -11,7 +13,7 @@ import { createStripeCustomer, isMissingCustomerError, type Stripe, stripeClient
 import { CHECKOUT_SESSION_MINUTES } from "../_shared/policy.ts";
 import { loadGroup } from "../_shared/rides.ts";
 import { formatEuro } from "../_shared/pricing.ts";
-import { readTopup, recordTopupIntent, setTopupStatus } from "../_shared/stripe-topup.ts";
+import { readTopup, recordTopupIntent, type TopupRow, withTopupLease } from "../_shared/stripe-topup.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Sessions per top-up (abuse guard; an open one is reused anyway). */
@@ -25,8 +27,24 @@ serve(handler(async (req) => {
   const topupId = typeof body?.topup_id === "string" ? body.topup_id.toLowerCase() : "";
   if (!UUID.test(topupId)) throw new ApiError("missing_fields");
 
-  const topup = await readTopup(admin, topupId);
-  if (!topup || topup.user_id !== user.id) throw new ApiError("topup_not_found", 404, "Diese Nachzahlung gibt es nicht.");
+  const first = await readTopup(admin, topupId);
+  if (!first || first.user_id !== user.id) throw new ApiError("topup_not_found", 404, "Diese Nachzahlung gibt es nicht.");
+  const result = await withTopupLease(admin, topupId, async () => {
+    // Re-read under the lease: the cron may have moved it in between.
+    const topup = await readTopup(admin, topupId);
+    if (!topup || topup.user_id !== user.id) throw new ApiError("topup_not_found", 404, "Diese Nachzahlung gibt es nicht.");
+    return await openCheckout(req, admin, user, topup);
+  });
+  if (result === null) throw new ApiError("busy", 409, "Wir prüfen deine Nachzahlung gerade. Bitte versuch es in einer Minute noch einmal.");
+  return json({ url: result });
+}));
+
+async function openCheckout(
+  req: Request,
+  admin: ReturnType<typeof adminClient>,
+  user: { id: string; email?: string | null },
+  topup: TopupRow,
+): Promise<string> {
   if (topup.status === "succeeded") throw new ApiError("topup_already_paid", 409, "Diese Nachzahlung ist schon bezahlt.");
   if (!["action_required", "defaulted"].includes(topup.status) || topup.dispute_status === "open") {
     throw new ApiError("topup_not_payable", 409, "Diese Nachzahlung kannst du gerade nicht bezahlen.");
@@ -37,7 +55,7 @@ serve(handler(async (req) => {
     try {
       const existing = await stripe.checkout.sessions.retrieve(topup.stripe_checkout_session_id);
       const fresh = existing.expires_at && existing.expires_at * 1000 > Date.now() + 60_000;
-      if (existing.status === "open" && fresh && existing.url) return json({ url: existing.url });
+      if (existing.status === "open" && fresh && existing.url) return existing.url;
       if (existing.status === "complete") {
         const pi = typeof existing.payment_intent === "string" ? await stripe.paymentIntents.retrieve(existing.payment_intent) : null;
         if (pi?.status === "succeeded") await recordTopupIntent(admin, topup, pi);
@@ -110,9 +128,13 @@ serve(handler(async (req) => {
     session = await stripe.checkout.sessions.create(params(await createCustomer(customerId)),
       { idempotencyKey: `topup-checkout-${topup.id}-${n}-c` });
   }
-  await setTopupStatus(admin, topup.id, topup.status, {
-    checkout_sessions: n, stripe_checkout_session_id: session.id,
-  }, { kind: "system" });
+  // Status-independent: only the session counter guards it, so a status
+  // change by a webhook in between cannot drop the session id (the
+  // off-session guard needs it to see the open link payment).
+  const { error: recordError } = await admin.from("settlement_topups")
+    .update({ checkout_sessions: n, stripe_checkout_session_id: session.id })
+    .eq("id", topup.id).eq("checkout_sessions", n - 1);
+  if (recordError) throw new Error(`settlement_topups update failed (${topup.id}): ${recordError.message}`);
   if (!session.url) throw new ApiError("internal", 500, "Etwas ist schiefgelaufen. Bitte versuche es erneut.");
-  return json({ url: session.url });
-}));
+  return session.url;
+}

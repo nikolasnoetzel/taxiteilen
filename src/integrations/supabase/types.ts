@@ -703,6 +703,8 @@ export type MyTopupSummary = {
   status: TopupStatus
   due_at: string | null
   paid_via: TopupPaidVia | null
+  /** 'not_notified': the amount notice never went out, nothing was charged */
+  failure_code?: 'not_notified' | null
   payable: boolean
 }
 
@@ -713,6 +715,11 @@ export type InitiatorTopupSummary = {
   collected_cents: number
   open_count: number
   open_until: string | null
+  /** paid top-ups (succeeded) */
+  paid_count?: number
+  /** waived or canceled (not paid, nothing owed any more) */
+  waived_count?: number
+  defaulted_count?: number
   transferred_cents: number
   advanced_cents: number
   owed_cents: number
@@ -790,6 +797,10 @@ export type SettlementActionRow = {
     | 'refund_expected'
     | 'refund_delayed'
     | 'refunded'
+    | 'topup_scheduled'
+    | 'topup_open'
+    | 'topup_paid'
+    | 'topup_waived'
     | null
   status: SettlementStatus
   due_at: string | null

@@ -15,9 +15,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Leipzig ↔ Halle (Saale): zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Leipzig ↔ Halle (Saale): zu viert {p4_today_span} p. P.",
     description:
-      "Flughafen Leipzig/Halle nach Halle im geteilten Taxi: Richtpreis {richtpreis_from_hub} nach Flughafentarif, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Nachts lange S-Bahn-Pause.",
+      "Flughafen Leipzig/Halle nach Halle im geteilten Taxi: Richtpreis {richtpreis_from_hub} nach Flughafentarif, zu viert heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Nachts lange S-Bahn-Pause.",
     h1: "Taxi teilen: Flughafen Leipzig/Halle ↔ Halle (Saale)",
     primaryQueries: ["taxi flughafen leipzig nach halle", "taxi von halle zum flughafen leipzig kosten"],
   },
@@ -49,7 +49,7 @@ const route: RouteContent = {
     hasHardNightGap: true,
     paragraphs: [
       "Nach Halle fährt die S5 nachts deutlich früher zum letzten Mal als nach Leipzig. Danach gibt es jede Nacht mehrere Stunden lang keine Verbindung: Der Nachtbus NXL fährt nur nach Leipzig.",
-      "Landest du in dieser Lücke, kommst du nur mit dem Taxi nach Halle. Ein Platz im geteilten Taxi kostet zu viert voraussichtlich {p4_expected_from_hub}.",
+      "Landest du in dieser Lücke, kommst du nur mit dem Taxi nach Halle. Ein Platz im geteilten Taxi kostet zu viert heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub}.",
       "Die genauen Zeiten der S5 prüfen wir für den Fahrplan ab 13.12.2026 gerade. Bis dahin zeigen wir sie nicht.",
     ],
     facts: [
@@ -107,7 +107,7 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Leipzig nach Halle?",
-      a: "Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_from_hub}, berechnet nach dem Flughafentarif der Stadt Halle. Voraussichtlich zahlst du zu zweit {p2_expected} und zu viert {p4_expected}, jeweils inklusive {fee_percent} Servicegebühr.",
+      a: "Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_from_hub}, berechnet nach dem Flughafentarif der Stadt Halle. Zu viert zahlst du heute {p4_today}. Voraussichtlich zahlst du zu zweit {p2_expected} und zu viert {p4_expected}, jeweils inklusive {fee_percent} Servicegebühr.",
       sourceIds: ["S3"],
     },
     {

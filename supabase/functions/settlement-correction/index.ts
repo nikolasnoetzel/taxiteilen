@@ -138,7 +138,11 @@ serve(handler(async (req) => {
   let topupPart = 0;
   let resumed = false;
   if (open) {
-    if (open.stripe_refund_id || open.stripe_topup_refund_id) {
+    // A split correction whose top-up part already went out but whose booking
+    // part is missing (lost response, 5xx) is resumed: the booking refund is
+    // looked up and, if absent, created under the same key correction-<id>.
+    const topupOnly = (open.topup_refund_cents ?? 0) >= open.amount_cents;
+    if (open.stripe_refund_id || (open.stripe_topup_refund_id && topupOnly)) {
       throw new ApiError("correction_pending", 409, "Für diese Zahlung läuft schon eine Korrektur. Warte, bis Stripe sie abgeschlossen hat.");
     }
     if (open.amount_cents !== amount) {
@@ -223,8 +227,8 @@ serve(handler(async (req) => {
           "Die Antwort von Stripe fehlt. Schick dieselbe Korrektur gleich noch einmal, dann prüfen wir bei Stripe nach.");
       }
     }
-    // Only the id here: the refund webhook sets the final status and adds the
-    // amount to settlement_topups.refunded_cents exactly once (first success).
+    // Only the id here: the refund webhook sets the final status and books the
+    // amount in settlement_topups.refunded_cents by refund id (record_topup_refund).
     const { error: topupRecordError } = await admin.from("settlement_corrections")
       .update({ stripe_topup_refund_id: topupRefund.id })
       .eq("id", correction.id).is("stripe_topup_refund_id", null);

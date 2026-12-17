@@ -31,7 +31,8 @@ import { shortcutsAllowed } from "@/components/settlement/AdminReceipts";
 const plain = (s: string) => s.replace(/ /g, " ");
 
 // Spec A.1 / F.2 worked example: Kiel, Richtpreis 150 €, 4 seats.
-const kiel = settlementTerms(15000, 4);
+// Pinned to the v1 rules (10 % buffer, capped at R_cap): legacy rides keep this math.
+const kiel = settlementTerms(15000, 4, 15, 10, { rulesVersion: 1 });
 
 describe("receipt price (F.2)", () => {
   it("Kiel, 1 person: 47,44 € today, 43,13 € expected, 4,31 € buffer", () => {

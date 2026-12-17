@@ -74,7 +74,7 @@ const RoutePage = () => {
     ...siblings.map((s) => ({
       to: s.snap.path,
       label: `Taxi vom ${r.airport.searchName} nach ${s.snap.city.name} teilen`,
-      meta: `Richtpreis ${formatEur(receiptSeatPrice(s.snap.pricing, "from_hub", 4).richtpreisCents)}, zu viert ca. ${formatEur(receiptSeatPrice(s.snap.pricing, "from_hub", 4).expectedCents, "always")} pro Person`,
+      meta: `Richtpreis ${formatEur(receiptSeatPrice(s.snap.pricing, "from_hub", 4).richtpreisCents)}, zu viert heute ${formatEur(receiptSeatPrice(s.snap.pricing, "from_hub", 4).todayCents, "always")}, voraussichtlich ${formatEur(receiptSeatPrice(s.snap.pricing, "from_hub", 4).expectedCents, "always")} pro Person`,
     })),
     {
       to: NIGHT_GUIDE_PATH,
@@ -127,8 +127,8 @@ const RoutePage = () => {
             ))}
             <p className="max-w-[42rem] text-sm leading-relaxed text-muted-foreground">
               Der Initiator ist die Person, die die Fahrt anlegt und das Taxi bestellt. Er zahlt keine Gebühr und trägt seinen Platz wie
-              alle anderen; einen freien Platz trägt er zusätzlich. Wird das Taxi teurer, teilen alle den Mehrbetrag, er bleibt nicht
-              allein darauf sitzen.
+              alle anderen; einen freien Platz trägt er zusätzlich. Wird das Taxi teurer, teilen alle den Mehrbetrag zu gleichen Teilen,
+              bis zur Höchstgrenze automatisch; was darüber liegt, prüfen wir im Einzelfall.
             </p>
           </Section>
 

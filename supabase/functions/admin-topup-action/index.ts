@@ -20,11 +20,13 @@ import { loadGroup } from "../_shared/rides.ts";
 import { requireAdmin, requireNoConflictOfInterest } from "../_shared/settlement-io.ts";
 import {
   chargeTopupOffSession,
+  clearTopupCheckoutSession,
   loadTopupConfig,
   readTopup,
   recordTopupIntent,
   sendTopupMail,
   setTopupStatus,
+  topupChargeBlocker,
   TOPUP_MAX_OFFSESSION_ATTEMPTS,
   type TopupRow,
   withTopupLease,
@@ -65,7 +67,7 @@ async function settleOpenSession(admin: ReturnType<typeof adminClient>, stripe: 
     const expired = await stripe.checkout.sessions.expire(session.id);
     if (expired.status !== "expired") return "wait";
   }
-  await setTopupStatus(admin, topup.id, topup.status, { stripe_checkout_session_id: null }, { kind: "admin" });
+  await clearTopupCheckoutSession(admin, topup.id, session.id);
   return "clear";
 }
 
@@ -108,8 +110,14 @@ serve(handler(async (req) => {
         }
         const now = new Date().toISOString();
         const t = topup;
+        // A defaulted top-up (or one whose deadline has passed) gets the
+        // variant without a date: the link still works, a past date would
+        // read as if it did not.
+        const overdue = t.status === "defaulted" || !t.due_at || Date.parse(t.due_at) <= Date.now();
         await sendTopupMail(admin, t, `topup_link_resend:${t.id}:${now.slice(0, 13)}`, "topup_payment_required",
-          (c) => [c, t.id, t.amount_cents, berlinDateLabel(t.due_at as string)]);
+          (c) => overdue
+            ? [c, t.id, t.amount_cents, "", "overdue", t.ride_group_id]
+            : [c, t.id, t.amount_cents, berlinDateLabel(t.due_at as string), "failed", t.ride_group_id]);
         await setTopupStatus(admin, t.id, t.status, { link_sent_at: now }, actor);
         return { outcome: "sent" };
       }
@@ -125,6 +133,13 @@ serve(handler(async (req) => {
         if (topup.status !== "action_required") throw notAllowed();
         if (topup.offsession_attempts >= TOPUP_MAX_OFFSESSION_ATTEMPTS) {
           throw new ApiError("attempts_exhausted", 409, "Es gab schon drei Versuche. Bitte den Zahlungslink nutzen.");
+        }
+        // No merchant-initiated charge against a rider who disputes the ride
+        // or the booking charge, or while a receipt objection is open.
+        const blocker = await topupChargeBlocker(admin, topup);
+        if (blocker) {
+          throw new ApiError("charge_blocked", 409,
+            "Für diese Fahrt läuft ein Einspruch oder eine Rückbuchung. Erst klären, dann neu abbuchen.", { reason: blocker });
         }
         const res = await setTopupStatus(admin, topup.id, "scheduled", {
           offsession_attempts: topup.offsession_attempts + 1,
@@ -168,7 +183,16 @@ serve(handler(async (req) => {
         });
         if (error) throw new Error(`reduce_topup_claim failed: ${error.message}`);
         const r = data as { applied: boolean; reason?: string };
-        if (!r.applied) throw r.reason === "version_conflict" ? conflict() : notAllowed();
+        if (!r.applied) {
+          if (r.reason === "version_conflict") throw conflict();
+          if (r.reason === "below_transferred") {
+            throw new ApiError("amount_invalid", 400, "So weit geht es nicht: Ein Teil ist schon an den Initiator überwiesen.");
+          }
+          if (r.reason === "attempts_exhausted") {
+            throw new ApiError("attempts_exhausted", 409, "Es gab schon drei Abbuchungsversuche. Bitte erst den Zahlungslink nutzen.");
+          }
+          throw notAllowed();
+        }
         return { outcome: share + fee === 0 ? "closed" : "reduced" };
       }
     }

@@ -38,7 +38,7 @@ const faq: FaqPageContent = {
       items: [
         {
           q: "Was kostet mich die Fahrt?",
-          a: "Jede Strecke hat einen Richtpreis. Beim Buchen zahlst du deinen Anteil am Richtpreis plus {fee_percent} Servicegebühr und {buffer_percent} Puffer. Nach der Fahrt teilen alle den echten Taxipreis laut Beleg zu gleichen Teilen, auch der Initiator, und den Puffer, den ihr nicht braucht, bekommst du zurück. Beispiel {HAM:kiel.hub_name} nach Kiel mit vier Plätzen und {HAM:kiel.richtpreis_to_hub} Richtpreis: Heute zahlst du {HAM:kiel.p4_today}, voraussichtlich sind es {HAM:kiel.p4_expected}, höchstens {HAM:kiel.p4_max}.",
+          a: "Jede Strecke hat einen Richtpreis. Beim Buchen zahlst du deinen Anteil am Richtpreis plus {fee_percent} Servicegebühr und {buffer_percent} Puffer. Nach der Fahrt teilen alle den echten Taxipreis laut Beleg zu gleichen Teilen, auch der Initiator, und den Puffer, den ihr nicht braucht, bekommst du zurück. Beispiel Kiel nach {HAM:kiel.hub_name} mit vier Plätzen und {HAM:kiel.richtpreis_to_hub} Richtpreis: Heute zahlst du {HAM:kiel.p4_today}, voraussichtlich sind es {HAM:kiel.p4_expected}, höchstens {HAM:kiel.p4_max}.",
         },
         {
           q: "Woher kommt der Richtpreis einer Strecke?",
@@ -58,7 +58,7 @@ const faq: FaqPageContent = {
         },
         {
           q: "Was zahlt der Initiator?",
-          a: "Er zahlt das Taxi direkt beim Fahrer, lädt danach ein Foto vom Taxibeleg hoch und bekommt frühestens 48 Stunden nach der Abfahrt die Anteile der Mitfahrer. Eine Servicegebühr zahlt er nicht. Den Taxipreis trägt er zu gleichen Teilen wie alle anderen, bei vier Plätzen nach Kiel und {HAM:kiel.richtpreis_to_hub} also {HAM:kiel.p4_seat}. Wird das Taxi teurer, teilen alle den Mehrbetrag, er bleibt nicht darauf sitzen. Um eine Fahrt anzulegen, richtest du einmal ein Auszahlungskonto bei unserem Zahlungsdienstleister Stripe ein.",
+          a: "Er zahlt das Taxi direkt beim Fahrer, lädt danach ein Foto vom Taxibeleg hoch und bekommt frühestens 48 Stunden nach der Abfahrt die Anteile der Mitfahrer. Eine Servicegebühr zahlt er nicht. Den Taxipreis trägt er zu gleichen Teilen wie alle anderen, bei vier Plätzen von Kiel zum Flughafen und {HAM:kiel.richtpreis_to_hub} also {HAM:kiel.p4_seat}. Wird das Taxi teurer, teilen alle den Mehrbetrag zu gleichen Teilen, bis zur Höchstgrenze von {HAM:kiel.max_fare_to_hub} automatisch; was darüber liegt, prüfen wir und entscheiden im Einzelfall. Einen freien Platz trägt er mit. Um eine Fahrt anzulegen, richtest du einmal ein Auszahlungskonto bei unserem Zahlungsdienstleister Stripe ein.",
         },
         {
           q: "Wie bezahle ich?",

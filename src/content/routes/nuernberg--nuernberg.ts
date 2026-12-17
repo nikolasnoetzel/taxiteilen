@@ -14,9 +14,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Nürnberg ↔ Hauptbahnhof: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Nürnberg ↔ Hauptbahnhof: zu viert {p4_today_span} p. P.",
     description:
-      "Flughafen Nürnberg in die Stadt im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Letzte U2 um {fact:letzte-u2}, am Wochenende N12.",
+      "Flughafen Nürnberg in die Stadt im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Letzte U2 um {fact:letzte-u2}, am Wochenende N12.",
     h1: "Taxi teilen: Flughafen Nürnberg ↔ Nürnberg",
     primaryQueries: ["taxi flughafen nürnberg hauptbahnhof", "taxi nürnberg flughafen preise"],
   },
@@ -57,7 +57,7 @@ const route: RouteContent = {
     paragraphs: [
       "Die U2 fährt jede Nacht zuletzt um {fact:letzte-u2} und ist um 1:08 Uhr am Hauptbahnhof. In den Nächten von Montag bis Donnerstag fährt danach weder U-Bahn noch Nachtbus zum Hauptbahnhof, bis um {fact:erste-u2} die erste U2 fährt.",
       "In den Nächten auf Samstag und Sonntag und vor Feiertagen fährt der Nachtbus N12 um {fact:n12}. Er braucht bis zum Hauptbahnhof 26 Minuten.",
-      "Landest du unter der Woche nach der letzten U2, nimmst du das Taxi. Laut Flughafen stehen rund um die Uhr Taxen bereit; geteilt zahlst du zu viert voraussichtlich {p4_expected_from_hub}.",
+      "Landest du unter der Woche nach der letzten U2, nimmst du das Taxi. Laut Flughafen stehen rund um die Uhr Taxen bereit; geteilt zahlst du zu viert heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub}.",
     ],
     facts: [
       {
@@ -144,7 +144,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahlt jeder, wenn wir zu dritt fahren?",
-      a: "Bietet der Initiator drei Plätze an, zahlst du voraussichtlich {p3_expected_from_hub} inklusive {fee_percent} Servicegebühr. Der Initiator trägt einen Platz wie jeder andere; zeigt der Taxameter mehr als {cap_from_hub}, teilen sich alle den Mehrbetrag.",
+      a: "Bietet der Initiator drei Plätze an, zahlst du heute {p3_today_from_hub}, voraussichtlich {p3_expected_from_hub} inklusive {fee_percent} Servicegebühr. Der Initiator trägt einen Platz wie jeder andere; zeigt der Taxameter mehr als {cap_from_hub}, teilen sich alle den Mehrbetrag.",
     },
     {
       q: "Gibt es nachts einen Zuschlag im Nürnberger Taxi?",

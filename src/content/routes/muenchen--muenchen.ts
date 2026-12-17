@@ -17,9 +17,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen München ↔ Hauptbahnhof: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen München ↔ Hauptbahnhof: zu viert {p4_today_span} p. P.",
     description:
-      "Flughafen München zum Hauptbahnhof im geteilten Taxi: {fact:festpreis-hbf} amtlicher Festpreis, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Letzte S8 {fact:letzte-s8}, am Wochenende {fact:letzte-s8-we}.",
+      "Flughafen München zum Hauptbahnhof im geteilten Taxi: {fact:festpreis-hbf} amtlicher Festpreis, zu viert heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Letzte S8 {fact:letzte-s8}, am Wochenende {fact:letzte-s8-we}.",
     h1: "Taxi teilen: Flughafen München ↔ München",
     primaryQueries: ["taxi flughafen münchen innenstadt kosten"],
   },

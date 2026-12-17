@@ -23,9 +23,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Frankfurt ↔ Mainz: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Frankfurt ↔ Mainz: zu viert {p4_today_span} p. P.",
     description:
-      "Taxi Flughafen Frankfurt ↔ Mainz: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Die Mainzer Taxizentrale nennt {fact:festpreis-mainz}. Stand {stand}.",
+      "Taxi Flughafen Frankfurt ↔ Mainz: Richtpreis {richtpreis_to_hub}, zu viert heute {p4_today}, voraussichtlich {p4_expected} pro Mitfahrer. Die Mainzer Taxizentrale nennt {fact:festpreis-mainz}. Stand {stand}.",
     h1: "Taxi teilen: Flughafen Frankfurt ↔ Mainz",
     primaryQueries: ["taxi flughafen frankfurt mainz", "taxi mainz flughafen frankfurt kosten"],
   },
@@ -98,7 +98,7 @@ const route: RouteContent = {
   taxiContext: {
     heading: "Was ein Taxi vom Flughafen Frankfurt nach Mainz kostet",
     paragraphs: [
-      "Die Allgemeine Funktaxizentrale Mainz nennt für die Fahrt aus der Mainzer Altstadt oder Neustadt zum Terminal 1 einen Festpreis von {fact:festpreis-mainz}. TaxiTeilen nennt als Richtpreis {richtpreis_both}; zum Flughafen haben wir ihn aus diesem Festpreis abgeleitet. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
+      "Die Allgemeine Funktaxizentrale Mainz nennt für die Fahrt aus der Mainzer Altstadt oder Neustadt zum Terminal 1 einen Festpreis von {fact:festpreis-mainz}. TaxiTeilen nennt als Richtpreis {richtpreis_both}; zum Flughafen haben wir ihn aus diesem Festpreis abgeleitet. Zu dritt zahlst du heute {p3_today}, voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
       "Ab Flughafen fährt ein Taxi vom Frankfurter Taxistand nach dem Frankfurter Tarif, {fact:tarif}. Auf {distance_km} Kilometern kann das mehr ergeben als unser Richtpreis; den Mehrbetrag teilen sich dann alle. Als Initiator bestellst du für die Fahrt ab Flughafen am besten vorher ein Taxi und fragst nach einem Festpreis.",
     ],
     facts: [
@@ -133,7 +133,7 @@ const route: RouteContent = {
     sourceIds: ["S1"],
   },
   localTips: [
-    "Die S8 hält in Mainz am Hauptbahnhof. Für Adressen weiter draußen bringt dich das geteilte Taxi bis vor die Tür, zu viert voraussichtlich für {p4_expected_from_hub} pro Person.",
+    "Die S8 hält in Mainz am Hauptbahnhof. Für Adressen weiter draußen bringt dich das geteilte Taxi bis vor die Tür, zu viert heute für {p4_today_from_hub}, voraussichtlich für {p4_expected_from_hub} pro Person.",
     "Trag deine Flugnummer ein, damit die anderen wissen, wann du landest. Anlegen und Buchen geht bis 60 Minuten vor der Abfahrt.",
   ],
   faq: [

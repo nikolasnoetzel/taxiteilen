@@ -16,9 +16,9 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf den amtlichen Festpreis gesetzt (48 €); ab 15.01.2027 amtlich 51 €. gate.ts PRICE_DECISION_PENDING muss DRS:dresden noch freigeben.",
   seo: {
-    title: "Taxi Flughafen Dresden ↔ Innenstadt: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Dresden ↔ Innenstadt: zu viert {p4_today_span} p. P.",
     description:
-      "Taxi Flughafen Dresden ↔ Hauptbahnhof zum amtlichen Festpreis {fact:festpreis-hbf}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Letzte S2 {fact:s2}, Stand {stand}.",
+      "Taxi Flughafen Dresden ↔ Hauptbahnhof zum amtlichen Festpreis {fact:festpreis-hbf}, zu viert heute {p4_today}, voraussichtlich {p4_expected} pro Mitfahrer. Letzte S2 {fact:s2}, Stand {stand}.",
     h1: "Taxi teilen: Flughafen Dresden ↔ Dresden Innenstadt",
     primaryQueries: ["taxi flughafen dresden innenstadt"],
   },
@@ -102,7 +102,7 @@ const route: RouteContent = {
     heading: "Der amtliche Festpreis zwischen Flughafen und Hauptbahnhof",
     paragraphs: [
       "Dresden legt für Taxis zwischen Flughafen und Hauptbahnhof einen Festpreis fest: {fact:festpreis-hbf}, in beide Richtungen und tagsüber wie nachts. Ab dem 15.01.2027 sind es {fact:festpreis-2027}. Für andere Adressen läuft der Taxameter.",
-      "TaxiTeilen übernimmt den amtlichen Festpreis als Richtpreis: {richtpreis_to_hub} fürs ganze Taxi. Abgerechnet wird der Beleg, zu gleichen Teilen für alle. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
+      "TaxiTeilen übernimmt den amtlichen Festpreis als Richtpreis: {richtpreis_to_hub} fürs ganze Taxi. Abgerechnet wird der Beleg, zu gleichen Teilen für alle. Zu dritt zahlst du heute {p3_today}, voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
     ],
     facts: [
       {

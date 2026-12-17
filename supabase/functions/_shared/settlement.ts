@@ -1064,28 +1064,38 @@ export function topupTransferredCents(rows: readonly TopupTransferRow[], opts: {
 /**
  * D2.D1 "resolved for the initiator": the top-up no longer holds up the
  * settlement. succeeded (no open dispute) or waived: the share is fully
- * transferred; defaulted (or a lost dispute): the advance was made, or the
- * advance is switched off; canceled: always.
+ * transferred; defaulted (or a lost dispute): the advance was made, the
+ * advance is switched off, or the ride's advance budget was used up and the
+ * shortfall is recorded (advance_shortfall_cents set); canceled: always.
  */
 export function topupResolvedForInitiator(
-  topup: { status: TopupStatus; share_cents: number; dispute_status?: string | null },
+  topup: {
+    status: TopupStatus;
+    share_cents: number;
+    dispute_status?: string | null;
+    /** set by reserve_topup_transfer('advance'): what stayed open for lack of budget */
+    advance_shortfall_cents?: number | null;
+  },
   transfers: readonly TopupTransferRow[],
   opts: { advanceEnabled?: boolean } = {},
 ): boolean {
   const paid = topupTransferredCents(transfers, { includePending: false });
   const advanceDone = transfers.some((t) => t.kind === "advance" && t.status === "paid");
+  const advancePending = transfers.some((t) => t.kind === "advance" && t.status === "pending");
   const advanceEnabled = opts.advanceEnabled ?? true;
+  // budget used up: nothing more will be advanced (a pending advance still has to land)
+  const shortfallRecorded = topup.advance_shortfall_cents != null && !advancePending;
   switch (topup.status) {
     case "canceled":
       return true;
     case "succeeded":
       if (topup.dispute_status === "open") return false;
       if (paid >= topup.share_cents) return true;
-      return topup.dispute_status === "lost" && (advanceDone || !advanceEnabled);
+      return topup.dispute_status === "lost" && (advanceDone || !advanceEnabled || shortfallRecorded);
     case "waived":
       return paid >= topup.share_cents;
     case "defaulted":
-      return paid >= topup.share_cents || advanceDone || !advanceEnabled;
+      return paid >= topup.share_cents || advanceDone || !advanceEnabled || shortfallRecorded;
     default:
       return false;
   }
@@ -1101,8 +1111,11 @@ export function advanceBudget(input: {
   uncollectedTopupFeesCents: number;
   absorbedCents: number;
   advancesCents: number;
+  /** share parts of top-ups with a lost dispute that already went to the initiator (a platform loss) */
+  lostShareTransferredCents?: number;
 }): number {
-  return Math.max(0, input.finalFeesCents - input.uncollectedTopupFeesCents - input.absorbedCents - input.advancesCents);
+  return Math.max(0, input.finalFeesCents - input.uncollectedTopupFeesCents - input.absorbedCents - input.advancesCents
+    - (input.lostShareTransferredCents ?? 0));
 }
 
 /** D2.C5: the advance of one defaulted top-up: min(share still owed, budget). */

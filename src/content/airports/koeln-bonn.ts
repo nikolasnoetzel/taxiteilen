@@ -36,7 +36,7 @@ const koelnBonn: AirportContent = {
   },
   intro: [
     "Ein Taxi ab dem Flughafen Köln/Bonn rechnet nach dem Kölner Taxitarif: {fact:tarif}, ohne Nachtzuschlag. Das gilt auch für Fahrten nach Bonn, denn Bonn gehört zum Pflichtfahrgebiet. Nach Köln fuhr die S19 im Fahrplan 2026 die ganze Nacht; nach Bonn hatten Schnellbus und Bahn nachts eine Pause.",
-    "Mit TaxiTeilen teilst du dir das Taxi nach Köln oder Bonn. Ab Flughafen nach Köln liegt unser Richtpreis bei {richtpreis_from_hub}, zu viert zahlst du voraussichtlich {p4_expected_from_hub}; nach Bonn bei {bonn.richtpreis_from_hub}, zu viert ca. {bonn.p4_expected_from_hub} pro Person.",
+    "Mit TaxiTeilen teilst du dir das Taxi nach Köln oder Bonn. Ab Flughafen nach Köln liegt unser Richtpreis bei {richtpreis_from_hub}, zu viert zahlst du heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub}; nach Bonn bei {bonn.richtpreis_from_hub}, zu viert ca. {bonn.p4_expected_from_hub} pro Person.",
   ],
   facts: [
     {
@@ -235,7 +235,7 @@ const koelnBonn: AirportContent = {
     },
     {
       q: "Was kostet ein Taxi vom Flughafen Köln nach Bonn?",
-      a: "Auch nach Bonn gilt der Kölner Tarif: {fact:tarif}, ohne Nachtzuschlag. Bei TaxiTeilen liegt der Richtpreis nach Bonn bei {bonn.richtpreis_from_hub} fürs ganze Taxi; zu viert zahlst du voraussichtlich {bonn.p4_expected_from_hub}, zu dritt {bonn.p3_expected_from_hub}.",
+      a: "Auch nach Bonn gilt der Kölner Tarif: {fact:tarif}, ohne Nachtzuschlag. Bei TaxiTeilen liegt der Richtpreis nach Bonn bei {bonn.richtpreis_from_hub} fürs ganze Taxi; zu viert zahlst du heute {bonn.p4_today_from_hub}, voraussichtlich {bonn.p4_expected_from_hub}, zu dritt {bonn.p3_expected_from_hub}.",
       sourceIds: ["S3"],
     },
     {

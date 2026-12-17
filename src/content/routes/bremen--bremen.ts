@@ -19,9 +19,9 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf den Flughafen-Richtwert gesenkt (18 €); die Copy setzt den neuen Snapshot voraus. Noindex bis zur Fahrplanprüfung ab 13.12.2026.",
   seo: {
-    title: "Taxi Bremen Flughafen ↔ Hauptbahnhof: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Bremen Flughafen ↔ Hauptbahnhof: zu viert {p4_today_span} p. P.",
     description:
-      "Taxi Flughafen Bremen ↔ Hauptbahnhof: laut Flughafen {fact:taxi-hbf}. Geteilt zu viert voraussichtlich {p4_expected} pro Mitfahrer. Straßenbahn 6 als Alternative, Stand {stand}.",
+      "Taxi Flughafen Bremen ↔ Hauptbahnhof: laut Flughafen {fact:taxi-hbf}. Geteilt zu viert heute {p4_today}, voraussichtlich {p4_expected} pro Mitfahrer. Straßenbahn 6 als Alternative, Stand {stand}.",
     h1: "Taxi teilen: Flughafen Bremen ↔ Bremer Innenstadt",
     primaryQueries: ["taxi bremen flughafen hauptbahnhof", "taxikosten bremen hbf zum flughafen"],
   },
@@ -102,7 +102,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi zwischen Flughafen und Hauptbahnhof kostet",
     paragraphs: [
       "Der Flughafen Bremen nennt für die Fahrt vom Hauptbahnhof {fact:taxi-hbf} bei {fact:taxi-hbf-fahrzeit} Fahrzeit. Diesen Betrag nimmt TaxiTeilen als Richtpreis fürs ganze Taxi, in beide Richtungen: {richtpreis_to_hub}. Bezahlt wird am Ende, was auf dem Beleg steht, zu gleichen Teilen für alle.",
-      "Voraussichtlich zahlst du zu viert {p4_expected}, zu dritt {p3_expected} und zu zweit {p2_expected}, jeweils inklusive Servicegebühr. Tarifzahlen für Bremen drucken wir nicht ab, weil wir den amtlichen Text der Tarifordnung nicht abrufen konnten.",
+      "Zu viert zahlst du heute {p4_today}. Voraussichtlich zahlst du zu viert {p4_expected}, zu dritt {p3_expected} und zu zweit {p2_expected}, jeweils inklusive Servicegebühr. Tarifzahlen für Bremen drucken wir nicht ab, weil wir den amtlichen Text der Tarifordnung nicht abrufen konnten.",
     ],
     sourceIds: ["S1"],
   },

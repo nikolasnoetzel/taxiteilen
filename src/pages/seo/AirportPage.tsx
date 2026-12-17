@@ -1,4 +1,3 @@
-import { Fragment } from "react";
 import { Link, useParams } from "react-router-dom";
 import NotFound from "@/pages/NotFound";
 import { getCatalogEntry, filledFaq, isLivePath, NIGHT_GUIDE_PATH } from "@/content/catalog";
@@ -27,40 +26,38 @@ import {
 } from "./parts";
 
 /**
- * Price table of all routes of one airport: fixed price and per-person prices
- * for 4, 3 and 2 seats. Below 360 px the per-person column would not fit, so
- * the three prices move under the city name. Routes that fail the publish
- * gate are plain text, without a link (content-strategy §5).
+ * Price table of all routes of one airport: Richtpreis and, per person with
+ * four seats, what is paid today (largest figure, PAngV) with the expected
+ * share below it. Below 360 px the per-person column would not fit, so the
+ * two amounts move under the city name. Routes that fail the publish gate are
+ * plain text, without a link (content-strategy §5). The wrapper scrolls
+ * sideways instead of clipping a column.
  */
 function RoutesTable({ routes, airportName, hubName }: { routes: SnapRoute[]; airportName: string; hubName: string }) {
-  const num = "text-right";
+  const num = "text-right tabular-nums";
   return (
-    <div className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-lift">
+    <div className="overflow-x-auto rounded-2xl border border-border/70 bg-card shadow-lift">
       <table className="w-full border-collapse text-left text-[15px]">
         <caption className="border-b border-border/70 px-4 py-3 text-left text-sm leading-snug text-muted-foreground sm:px-5">
-          Strecken ab {hubName}, jede in beide Richtungen. Richtpreis vom Flughafen in die Stadt; pro Person voraussichtlich, nach Beleg abgerechnet, inklusive {FEE_PERCENT}&nbsp;% Servicegebühr.
+          Strecken ab {hubName}, jede in beide Richtungen. Richtpreis vom Flughafen in die Stadt. Pro Person zu viert: heute
+          bezahlt inklusive {FEE_PERCENT}&nbsp;% Servicegebühr und Puffer, darunter voraussichtlich nach Beleg.
         </caption>
         <thead>
           <tr className="border-b border-border/70 bg-secondary/40 text-[13px] text-muted-foreground">
-            <th scope="col" className="px-4 py-3 font-semibold sm:px-5">
+            <th scope="col" className="px-3 py-3 font-semibold sm:px-5">
               Nach
             </th>
             <th scope="col" className={`px-2 py-3 font-semibold ${num}`}>
               Richtpreis
             </th>
-            <th scope="col" className={`px-4 py-3 font-semibold max-[359px]:hidden sm:px-5 ${num}`}>
-              Pro Person
+            <th scope="col" className={`px-3 py-3 font-semibold max-[359px]:hidden sm:px-5 ${num}`}>
+              Zu viert p.&nbsp;P.
             </th>
           </tr>
         </thead>
         <tbody>
           {routes.map((r) => {
-            const [p4, p3, p2] = [4, 3, 2].map((n) => receiptSeatPrice(r.pricing, "from_hub", n));
-            const perPerson = [
-              { p: p4, label: "zu viert" },
-              { p: p3, label: "zu dritt" },
-              { p: p2, label: "zu zweit" },
-            ];
+            const p4 = receiptSeatPrice(r.pricing, "from_hub", 4);
             const meta = (
               <span className="mt-0.5 text-[13px] text-muted-foreground">
                 {r.distanceKm == null ? RECHECK_TEXT : `${r.distanceKm} km`} ·{" "}
@@ -69,7 +66,7 @@ function RoutesTable({ routes, airportName, hubName }: { routes: SnapRoute[]; ai
             );
             return (
               <tr key={r.key} className="border-b border-border/60 align-top last:border-b-0">
-                <th scope="row" className="px-4 py-3.5 font-normal sm:px-5">
+                <th scope="row" className="px-3 py-3.5 font-normal sm:px-5">
                   {isLivePath(r.path) ? (
                     <Link to={r.path} className="group -my-1 inline-flex min-h-[44px] flex-col justify-center py-1">
                       <span className="font-semibold underline decoration-foreground/25 underline-offset-4 group-hover:decoration-foreground">
@@ -86,31 +83,21 @@ function RoutesTable({ routes, airportName, hubName }: { routes: SnapRoute[]; ai
                     </span>
                   )}
                   <span className="mt-1.5 block text-[13px] leading-snug text-muted-foreground min-[360px]:hidden">
-                    Pro Person:{" "}
-                    {perPerson.map(({ p, label }, i) => (
-                      <Fragment key={label}>
-                        {i > 0 && " · "}
-                        <span className="whitespace-nowrap">
-                          {label}{" "}
-                          <span className={i === 0 ? "font-semibold text-foreground" : undefined}>{formatEur(p.expectedCents, "always")}</span>
-                        </span>
-                      </Fragment>
-                    ))}
+                    Zu viert p.&nbsp;P.: heute{" "}
+                    <span className="whitespace-nowrap font-semibold text-foreground">{formatEur(p4.todayCents, "always")}</span>,
+                    voraussichtlich <span className="whitespace-nowrap">{formatEur(p4.expectedCents, "always")}</span>
                   </span>
                 </th>
                 <td className={`px-2 py-3.5 ${num}`}>
                   <span className="block py-1 font-semibold">{formatEur(p4.richtpreisCents)}</span>
                 </td>
-                <td className={`px-4 py-3.5 max-[359px]:hidden sm:px-5 ${num}`}>
-                  <span className="ml-auto grid w-max grid-cols-[auto_auto] items-baseline gap-x-2 whitespace-nowrap py-1">
-                    {perPerson.map(({ p, label }, i) => (
-                      <Fragment key={label}>
-                        <span className="text-[13px] text-muted-foreground">{label}</span>
-                        <span className={i === 0 ? "font-semibold" : "text-[13px] leading-snug text-muted-foreground"}>
-                          {formatEur(p.expectedCents, "always")}
-                        </span>
-                      </Fragment>
-                    ))}
+                <td className={`px-3 py-3.5 max-[359px]:hidden sm:px-5 ${num}`}>
+                  <span className="block whitespace-nowrap py-1">
+                    <span className="block text-[13px] text-muted-foreground">heute</span>
+                    <span className="block font-display text-base font-bold">{formatEur(p4.todayCents, "always")}</span>
+                    <span className="block text-[13px] text-muted-foreground">
+                      ca. {formatEur(p4.expectedCents, "always")}
+                    </span>
                   </span>
                 </td>
               </tr>

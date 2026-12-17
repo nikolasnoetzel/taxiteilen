@@ -463,7 +463,9 @@ const BLOCK_SEL = "p, li, td, th, h1, h2, h3, h4, h5, h6, dt, dd, figcaption, ca
 const FIXED_MODEL_BANS = [
   /Mehr zahlst du nie/i,
   /fester Anteil/i,
-  /\bsteht fest\b/i,
+  /\bsteht (?:vorher |vorab |schon |bereits )?fest\b/i,
+  /\b(?:der|dein|unser|euer) Preis steht\b/i,
+  /Preis (?:ist|bleibt) (?:fix|fest)\b/i,
   /trägt[^.]{0,40}\bDifferenz/i,
   /fester Preis/i,
   /Fester Streckenpreis/i,
@@ -604,6 +606,48 @@ function checkCopyGuards() {
   }
 }
 
+// ------------------------------------------------------------ direction wording
+
+/**
+ * "{X.hub_name} nach Kiel" is the from_hub direction, "Kiel nach
+ * {X.hub_name}" the to_hub one: price tokens of the same route prefix in the
+ * same string must use that direction's suffix (unsuffixed = to_hub).
+ */
+const DIRECTED_TOKEN = /\{((?:[A-Z]{3}:)?(?:[a-z0-9-]+\.)?)(richtpreis|cap|max_fare|above_cap_fare|p[234]_[a-z_]+?)(_to_hub|_from_hub)?\}/g;
+function contentFiles(dir, out = []) {
+  for (const f of readdirSync(dir)) {
+    const full = path.join(dir, f);
+    if (statSync(full).isDirectory()) contentFiles(full, out);
+    else if (f.endsWith(".ts")) out.push(full);
+  }
+  return out;
+}
+function checkDirectionWording() {
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  for (const file of contentFiles(path.join(root, "src/content"))) {
+    const rel = path.relative(root, file);
+    for (const str of readFileSync(file, "utf8").match(/"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g) ?? []) {
+      for (const sentence of str.split(/(?<=[.!?])\s+/)) {
+        for (const hm of sentence.matchAll(/\{((?:[A-Z]{3}:)?(?:[a-z0-9-]+\.)?)hub_name\}/g)) {
+          const prefix = hm[1];
+          const fromHub = new RegExp(`${esc(hm[0])} nach `).test(sentence);
+          const toHub = new RegExp(` nach ${esc(hm[0])}`).test(sentence);
+          if (fromHub === toHub) continue;
+          for (const tm of sentence.matchAll(DIRECTED_TOKEN)) {
+            if (tm[1] !== prefix) continue;
+            if (tm[2] === "richtpreis" && !tm[3]) continue; // richtpreis_both etc.
+            if (/_both$/.test(tm[2])) continue;
+            const isFrom = tm[3] === "_from_hub";
+            if (fromHub !== isFrom) {
+              fail("e copy", `${rel}: "${tm[0]}" is the ${isFrom ? "from_hub" : "to_hub"} price, but the text says ${fromHub ? `${hm[0]} nach ...` : `... nach ${hm[0]}`}`);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 // ------------------------------------------------------------ run
 
 checkBans();
@@ -611,6 +655,7 @@ const euroCount = checkPrices();
 const pairs = checkSimilarity();
 checkRecheck();
 checkCopyGuards();
+checkDirectionWording();
 
 console.log(`check-content: ${pages.size} pages, ${euroCount} euro amounts checked against ${ALLOWED_CENTS.size} snapshot/pricing values`);
 console.log("check-content: most similar route pages (Jaccard of 5-word shingles, numbers and places stripped):");

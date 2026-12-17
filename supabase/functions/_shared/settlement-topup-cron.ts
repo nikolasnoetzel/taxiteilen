@@ -20,6 +20,7 @@ import {
   chargeTopupOffSession,
   type ChargeContext,
   DEFAULT_TOPUP_CONFIG,
+  endMandate,
   loadTopupConfig,
   readTopup,
   recordTopupIntent,
@@ -33,8 +34,8 @@ import {
 
 /** Top-ups per cron-settlement run. */
 export const TOPUP_TICK_BATCH = 50;
-/** Settled top-ups looked at for late share transfers (days since the last change). */
-export const TOPUP_LATE_WINDOW_DAYS = 60;
+/** Mandates ended per cron-settlement run (amendment 15 sweep). */
+export const MANDATE_SWEEP_BATCH = 50;
 
 const DAY = 86_400_000;
 
@@ -55,6 +56,8 @@ export interface TopupTickInput {
   share_cents: number;
   /** expires_at of an open Checkout session of this top-up (amendment 10) */
   checkoutOpenUntil?: string | null;
+  /** advance budget used up, shortfall recorded: no further advance attempts */
+  advance_shortfall_cents?: number | null;
 }
 
 function ms(v: string | null | undefined): number | null {
@@ -93,10 +96,12 @@ export function planTopupTick(
       return [];
     }
     case "defaulted":
-      return owed > 0 && config.advanceEnabled && !advanceMade ? ["advance"] : [];
+      return owed > 0 && config.advanceEnabled && !advanceMade && row.advance_shortfall_cents == null ? ["advance"] : [];
     case "succeeded":
       if (row.dispute_status === "open" || owed <= 0) return [];
-      if (row.dispute_status === "lost") return config.advanceEnabled && !advanceMade ? ["advance"] : [];
+      if (row.dispute_status === "lost") {
+        return config.advanceEnabled && !advanceMade && row.advance_shortfall_cents == null ? ["advance"] : [];
+      }
       return ["transfer_share"];
     case "waived":
       return owed > 0 ? ["transfer_waive"] : [];
@@ -179,18 +184,22 @@ async function defaultTopup(admin: Admin, stripe: Stripe, topup: TopupRow, ctx: 
   if (open !== "clear") return false;
   const res = await setTopupStatus(admin, topup.id, "defaulted", { defaulted_at: ctx.now.toISOString() }, { kind: "cron" });
   if (!res.applied) return false;
-  if (ctx.config.strike) {
+  // No strike when the rider never got the amount notice before the charge
+  // (failure_code not_notified): the link mail was the first notice.
+  const strike = ctx.config.strike && topup.failure_code !== "not_notified";
+  if (strike) {
     const { error } = await admin.from("strikes").insert({ user_id: topup.user_id, ride_group_id: topup.ride_group_id, reason: "topup_unpaid" });
     if (error && (error as { code?: string }).code !== "23505") {
       console.error("topup_unpaid strike failed", { topup: topup.id, error: error.message });
     }
   }
   await sendTopupMail(admin, topup, `topup_defaulted:${topup.id}`, "topup_defaulted_rider",
-    (c) => [c, topup.id, topup.amount_cents, ctx.config.strike]);
+    (c) => [c, topup.id, topup.amount_cents, strike]);
   await sendMoneyAlert(admin, "topup_defaulted", {
     rideId: topup.ride_group_id, paymentId: topup.payment_id,
     detail: `Nachbelastung ${topup.amount_cents} Cent nach Fristablauf nicht bezahlt. ` +
-      (ctx.config.advanceEnabled ? "Vorschuss an die Initiator:in im Rahmen des Budgets." : "Vorschuss ausgeschaltet."),
+      (ctx.config.advanceEnabled ? "Vorschuss an die Initiator:in im Rahmen des Budgets." : "Vorschuss ausgeschaltet.") +
+      (topup.failure_code === "not_notified" ? " Ohne vorherige Betragsmitteilung: kein Strike, bitte von Hand entscheiden." : ""),
   }, { marker: `alert:topup_defaulted:${topup.id}` });
   return true;
 }
@@ -257,6 +266,15 @@ export async function topupStep(admin: Admin, stripe: Stripe, topupId: string, c
     }
     if (ctx.late && result.transferredCents > 0) {
       await sendInitiatorTopupPayout(admin, topup.ride_group_id, result.transferredCents, `topup_payout_late:${topup.id}`);
+    }
+    // Amendment 15: the saved method was only for this top-up; once it is paid,
+    // waived or canceled the consent "für diese Fahrt" is used up.
+    if (topup.status === "succeeded" || topup.status === "waived" || topup.status === "canceled") {
+      try {
+        await endMandate(admin, stripe, topup.payment_id, ctx.now);
+      } catch (err) {
+        console.warn("Mandate not ended (the mandate sweep retries)", { topup: topup.id, error: (err as Error).message });
+      }
     }
     return result;
   });
@@ -352,24 +370,31 @@ export async function runTopupTick(
 ): Promise<TopupTickResults> {
   const results: TopupTickResults = { topups_checked: 0, topup_reminders: 0, topup_defaults: 0, topup_transfers: 0, topup_errors: 0 };
   const config = await loadTopupConfig(admin);
-  const { data: open, error } = await admin.from("settlement_topups").select("id, ride_group_id")
-    .in("status", ["action_required", "defaulted"]).order("due_at", { ascending: true }).limit(TOPUP_TICK_BATCH);
+  // Only rows with work left, most urgent first (late share and waiver
+  // transfers, transfers in flight, open links, advances), filtered in SQL.
+  const { data: candidates, error } = await admin.rpc("topup_tick_candidates", {
+    p_limit: TOPUP_TICK_BATCH * 2, p_advance: config.advanceEnabled,
+  });
   if (error) {
     // Migration not applied yet: nothing to do
-    if ((error as { code?: string }).code === "42P01" || (error as { code?: string }).code === "PGRST205") return results;
-    throw new Error(`open top-ups lookup failed: ${error.message}`);
+    const code = (error as { code?: string }).code;
+    if (code === "42P01" || code === "PGRST205" || code === "PGRST202" || code === "42883") return results;
+    throw new Error(`top-up tick candidates lookup failed: ${error.message}`);
   }
-  const since = new Date(now.getTime() - TOPUP_LATE_WINDOW_DAYS * DAY).toISOString();
-  const { data: paid, error: paidError } = await admin.from("settlement_topups").select("id, ride_group_id, share_cents")
-    .in("status", ["succeeded", "waived"]).gte("updated_at", since).order("updated_at", { ascending: true }).limit(TOPUP_TICK_BATCH * 4);
-  if (paidError) throw new Error(`paid top-ups lookup failed: ${paidError.message}`);
-  const paidRows = (paid ?? []) as Array<{ id: string; ride_group_id: string; share_cents: number }>;
-  const paidTransfers = await readTopupTransfers(admin, paidRows.map((r) => r.id));
-  const owedRows = paidRows.filter((r) => topupTransferredCents(paidTransfers.get(r.id) ?? []) < r.share_cents);
-  const rows = [...((open ?? []) as Array<{ id: string; ride_group_id: string }>), ...owedRows].slice(0, TOPUP_TICK_BATCH * 2);
-  if (rows.length === 0) return results;
+  const rows = (candidates ?? []) as Array<{ id: string; ride_group_id: string; reason: string }>;
+  const { data: mandates, error: mandateError } = await admin.rpc("mandates_to_end", { p_limit: MANDATE_SWEEP_BATCH });
+  if (mandateError) console.error("mandates_to_end failed", { error: mandateError.message });
+  const mandateRows = (mandates ?? []) as Array<{ payment_id: string }>;
+  if (rows.length === 0 && mandateRows.length === 0) return results;
   // The Stripe client only when there is work (the cron runs every few minutes)
   const stripe = typeof stripeOrGetter === "function" ? await stripeOrGetter() : stripeOrGetter;
+  for (const m of mandateRows) {
+    try {
+      await endMandate(admin, stripe, m.payment_id, now);
+    } catch (err) {
+      console.error("Mandate sweep: not ended, retried next run", { payment: m.payment_id, error: (err as Error).message });
+    }
+  }
   const destinations = new Map<string, string | null>();
   const settledRides = new Map<string, boolean>();
   for (const row of rows) {

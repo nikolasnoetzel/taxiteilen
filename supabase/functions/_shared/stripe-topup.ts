@@ -60,6 +60,8 @@ export interface TopupRow {
   waive_reason?: string | null;
   dispute_status: "none" | "open" | "won" | "lost";
   refunded_cents: number;
+  /** what stayed open after the advance for lack of budget (null = not evaluated) */
+  advance_shortfall_cents?: number | null;
   last_event_at?: string | null;
   version: number;
   created_at: string;
@@ -158,8 +160,33 @@ export function offSessionKey(topupId: string, attempt: number): string {
   return `topup-${topupId}-offsession-${Math.max(1, attempt)}`;
 }
 
-export function topupTransferKey(kind: "share" | "advance" | "waive", topupId: string): string {
-  return `topup-${kind}-${topupId}`;
+/**
+ * Idempotency key of a top-up transfer. One key per reservation attempt: a
+ * reservation that failed for good is reserved again with attempt + 1 (the
+ * amount can differ, e.g. a smaller advance budget), so Stripe never sees one
+ * key with two amounts. Attempt 1 keeps the plain key.
+ */
+export function topupTransferKey(kind: "share" | "advance" | "waive", topupId: string, attempt = 1): string {
+  return attempt > 1 ? `topup-${kind}-${topupId}-a${attempt}` : `topup-${kind}-${topupId}`;
+}
+
+/**
+ * True only when Stripe definitely did not create the transfer (a 4xx answer
+ * such as balance_insufficient or an invalid destination). Timeouts, network
+ * errors, 5xx and idempotency conflicts are unknown outcomes: the reservation
+ * stays pending and the next run looks the transfer up first.
+ */
+export function transferDefinitelyFailed(err: unknown): boolean {
+  const e = err as { type?: string; statusCode?: number; code?: string; raw?: { type?: string; code?: string } } | null;
+  const type = e?.type ?? e?.raw?.type ?? "";
+  const status = e?.statusCode ?? 0;
+  const code = stripeErrorCode(err);
+  if (type === "StripeConnectionError" || type === "StripeAPIError" || type === "StripeRateLimitError") return false;
+  if (type === "StripeIdempotencyError" || code === "idempotency_key_in_use" || code === "rate_limit" || code === "lock_timeout") {
+    return false;
+  }
+  if (status >= 400 && status < 500 && status !== 409 && status !== 429) return true;
+  return type === "StripeInvalidRequestError" || type === "StripePermissionError";
 }
 
 /** due_at of the payment link: now + topup_payment_days. */
@@ -206,6 +233,17 @@ export async function readTopup(admin: Admin, topupId: string): Promise<TopupRow
   return (data as TopupRow | null) ?? null;
 }
 
+/**
+ * Clears the Checkout session id only while it is still this session
+ * (status-independent, so a concurrent status change cannot block it).
+ */
+export async function clearTopupCheckoutSession(admin: Admin, topupId: string, sessionId: string): Promise<boolean> {
+  const { data, error } = await admin.from("settlement_topups").update({ stripe_checkout_session_id: null })
+    .eq("id", topupId).eq("stripe_checkout_session_id", sessionId).select("id");
+  if (error) throw new Error(`settlement_topups update failed (${topupId}): ${error.message}`);
+  return ((data ?? []) as unknown[]).length > 0;
+}
+
 export async function readMandate(admin: Admin, paymentId: string): Promise<MandateRow | null> {
   const { data, error } = await admin.from("payment_mandates").select("*").eq("payment_id", paymentId).maybeSingle();
   if (error) throw new Error(`payment_mandates read failed (${paymentId}): ${error.message}`);
@@ -230,25 +268,52 @@ export async function setTopupStatus(
   return (data ?? { applied: false, reason: "no_result" }) as TopupStatusResult;
 }
 
-export async function claimTopupLease(admin: Admin, topupId: string): Promise<boolean> {
-  const { data, error } = await admin.rpc("claim_topup_lease", { p_topup: topupId, p_seconds: TOPUP_LEASE_SECONDS });
+/** Claim the lease with a fresh token; the token is needed to release it. */
+export async function claimTopupLease(admin: Admin, topupId: string, token: string): Promise<boolean> {
+  const { data, error } = await admin.rpc("claim_topup_lease", { p_topup: topupId, p_seconds: TOPUP_LEASE_SECONDS, p_token: token });
   if (error) throw new Error(`claim_topup_lease failed (${topupId}): ${error.message}`);
   return data === true;
 }
 
-export async function releaseTopupLease(admin: Admin, topupId: string): Promise<void> {
-  const { error } = await admin.rpc("release_topup_lease", { p_topup: topupId });
+/** Release only our own lease (a lease that expired and went to another worker stays theirs). */
+export async function releaseTopupLease(admin: Admin, topupId: string, token: string): Promise<void> {
+  const { error } = await admin.rpc("release_topup_lease", { p_topup: topupId, p_token: token });
   if (error) console.error("release_topup_lease failed", { topup: topupId, error: error.message });
 }
 
 /** Run fn under the top-up's lease; null when another worker holds it. */
 export async function withTopupLease<T>(admin: Admin, topupId: string, fn: () => Promise<T>): Promise<T | null> {
-  if (!(await claimTopupLease(admin, topupId))) return null;
+  const token = crypto.randomUUID();
+  if (!(await claimTopupLease(admin, topupId, token))) return null;
   try {
     return await fn();
   } finally {
-    await releaseTopupLease(admin, topupId);
+    await releaseTopupLease(admin, topupId, token);
   }
+}
+
+/**
+ * Why a merchant-initiated charge of this top-up must not happen now, or
+ * null: the top-up itself is disputed, the booking's own charge has an open
+ * chargeback, the ride has an open dispute (P8 or a Stripe chargeback) or an
+ * open receipt objection. Used by the off-session charge and the admin retry.
+ */
+export async function topupChargeBlocker(admin: Admin, topup: Pick<TopupRow, "payment_id" | "ride_group_id" | "dispute_status">): Promise<string | null> {
+  if (topup.dispute_status === "open") return "topup_disputed";
+  const { data: pay, error } = await admin.from("payments").select("settlement_refund_status").eq("id", topup.payment_id).maybeSingle();
+  if (error) throw new Error(`payments read failed (${topup.payment_id}): ${error.message}`);
+  if ((pay as { settlement_refund_status?: string | null } | null)?.settlement_refund_status === "blocked_chargeback") {
+    return "booking_chargeback";
+  }
+  const { count: disputes, error: dError } = await admin.from("disputes").select("id", { count: "exact", head: true })
+    .eq("ride_group_id", topup.ride_group_id).eq("status", "open");
+  if (dError) throw new Error(`disputes read failed (${topup.ride_group_id}): ${dError.message}`);
+  if ((disputes ?? 0) > 0) return "ride_disputed";
+  const { count: objections, error: oError } = await admin.from("receipt_objections").select("id", { count: "exact", head: true })
+    .eq("ride_group_id", topup.ride_group_id).eq("status", "open");
+  if (oError) throw new Error(`receipt_objections read failed (${topup.ride_group_id}): ${oError.message}`);
+  if ((objections ?? 0) > 0) return "objection_open";
+  return null;
 }
 
 function berlinDateLabel(iso: string): string {
@@ -304,8 +369,10 @@ export async function markTopupActionRequired(
   const fresh = (await readTopup(admin, topup.id)) ?? topup;
   if (fresh.status === "action_required" && fresh.due_at) {
     await bumpTopupsOpenUntil(admin, topup.ride_group_id, fresh.due_at);
+    // Not notified: no charge was tried; this mail is the amount notice (receipt link, objection path).
+    const variant = fresh.failure_code === "not_notified" ? "not_notified" : "failed";
     await sendTopupMail(admin, fresh, `topup_link:${fresh.id}`, "topup_payment_required",
-      (ctx) => [ctx, fresh.id, fresh.amount_cents, berlinDateLabel(fresh.due_at as string)]);
+      (ctx) => [ctx, fresh.id, fresh.amount_cents, berlinDateLabel(fresh.due_at as string), variant, fresh.ride_group_id]);
     await sendMoneyAlert(admin, "topup_failed", {
       rideId: topup.ride_group_id, paymentId: topup.payment_id,
       detail: `Nachbelastung ${fresh.amount_cents} Cent nicht abgebucht (${fresh.failure_code ?? "?"}). Zahlungslink verschickt, Frist ${fresh.due_at}.`,
@@ -389,6 +456,12 @@ export async function chargeTopupOffSession(
   const topup = (await readTopup(admin, topupIn.id)) ?? topupIn;
   if (topup.status !== "scheduled") return "skipped";
   const now = ctx.now ?? new Date();
+  // Never a merchant-initiated charge against a disputing rider or while the receipt is contested.
+  const blocker = await topupChargeBlocker(admin, topup);
+  if (blocker) {
+    console.warn("Off-session top-up waits", { topup: topup.id, reason: blocker });
+    return "skipped";
+  }
   const mandate = await readMandate(admin, topup.payment_id);
   const { data: pay } = await admin.from("payments").select("topup_notified_cents").eq("id", topup.payment_id).maybeSingle();
   const notified = (pay as { topup_notified_cents: number | null } | null)?.topup_notified_cents ?? null;
@@ -478,29 +551,50 @@ interface Reservation {
   status?: string;
   stripe_transfer_id?: string | null;
   reason?: string;
+  /** reservation attempt (idempotency key per attempt) */
+  attempt?: number;
 }
 
-/** Our existing Stripe transfer of this kind for this top-up (lookup before create). */
-export async function findTopupTransfer(stripe: Stripe, topup: TopupRow, kind: "share" | "advance" | "waive"): Promise<Stripe.Transfer | null> {
+/** Every Stripe transfer of this top-up (any kind, any attempt), from the ride's transfer group. */
+export async function listTopupTransfers(stripe: Stripe, topup: TopupRow): Promise<Stripe.Transfer[]> {
+  const out: Stripe.Transfer[] = [];
   let startingAfter: string | undefined;
   for (let page = 0; page < 20; page++) {
     const params: Stripe.TransferListParams = { transfer_group: topup.ride_group_id, limit: 100 };
     if (startingAfter) params.starting_after = startingAfter;
     const list: Stripe.ApiList<Stripe.Transfer> = await stripe.transfers.list(params);
-    const hit = list.data.find((t: Stripe.Transfer) =>
-      t.metadata?.topup_id === topup.id && t.metadata?.kind === `settlement_topup_${kind}`
-    );
-    if (hit) return hit;
+    out.push(...list.data.filter((t: Stripe.Transfer) => t.metadata?.topup_id === topup.id));
     if (!list.has_more || list.data.length === 0) break;
     startingAfter = list.data[list.data.length - 1].id;
   }
-  return null;
+  return out;
+}
+
+/** Our existing Stripe transfer of this kind (and attempt) for this top-up (lookup before create). */
+export async function findTopupTransfer(
+  stripe: Stripe,
+  topup: TopupRow,
+  kind: "share" | "advance" | "waive",
+  attempt = 1,
+): Promise<Stripe.Transfer | null> {
+  const all = await listTopupTransfers(stripe, topup);
+  return all.find((t: Stripe.Transfer) =>
+    t.metadata?.kind === `settlement_topup_${kind}` && (t.metadata?.attempt ?? "1") === String(attempt)
+  ) ?? null;
 }
 
 /**
  * share (after payment, source_transaction = top-up charge unless paid out of
  * band), advance (after the deadline, platform balance, within the budget) or
  * waive (admin waiver, platform balance). Amount computed by the reservation.
+ *
+ * Lost responses: a reservation is marked 'failed' only when Stripe
+ * definitely refused the transfer (transferDefinitelyFailed); any other error
+ * leaves it 'pending', so it keeps counting against the share and the next
+ * run adopts the transfer Stripe may have made. Before creating anything,
+ * the transfers of EVERY kind of this top-up are looked up: one that exists
+ * at Stripe but is not recorded as paid is adopted (with Stripe's amount)
+ * and this run stops, so the next reservation sees it.
  */
 export async function transferTopupPart(
   admin: Admin,
@@ -509,6 +603,8 @@ export async function transferTopupPart(
   kind: "share" | "advance" | "waive",
   destinationAccount: string,
 ): Promise<{ outcome: TopupTransferOutcome; amountCents: number }> {
+  const adopted = await adoptUnrecordedTopupTransfers(admin, stripe, topup);
+  if (adopted.some((a) => a.kind !== kind)) return { outcome: "waiting", amountCents: 0 };
   const { data, error } = await admin.rpc("reserve_topup_transfer", { p_topup: topup.id, p_kind: kind });
   if (error) throw new Error(`reserve_topup_transfer failed (${topup.id}, ${kind}): ${error.message}`);
   const r = (data ?? { reserved: false }) as Reservation;
@@ -516,9 +612,10 @@ export async function transferTopupPart(
     return { outcome: r.reason === "not_collected" ? "waiting" : "nothing", amountCents: 0 };
   }
   if (r.status === "paid") return { outcome: "recovered", amountCents: r.amount_cents };
-  const existing = await findTopupTransfer(stripe, topup, kind);
+  const attempt = r.attempt ?? 1;
+  const existing = await findTopupTransfer(stripe, topup, kind, attempt);
   if (existing) {
-    await admin.rpc("finish_topup_transfer", { p_transfer: r.id, p_status: existing.reversed ? "reversed" : "paid", p_stripe_transfer_id: existing.id });
+    await finishTopupTransfer(admin, topup, r.id, existing.reversed ? "reversed" : "paid", existing.id, existing.amount);
     return { outcome: "recovered", amountCents: existing.amount };
   }
   const fresh = (await readTopup(admin, topup.id)) ?? topup;
@@ -535,15 +632,76 @@ export async function transferTopupPart(
         topup_id: topup.id,
         topup_payment_id: topup.payment_id,
         ride_group_id: topup.ride_group_id,
+        attempt: String(attempt),
       },
-    }, { idempotencyKey: topupTransferKey(kind, topup.id) });
-    await admin.rpc("finish_topup_transfer", { p_transfer: r.id, p_status: "paid", p_stripe_transfer_id: transfer.id });
-    return { outcome: "created", amountCents: r.amount_cents };
+    }, { idempotencyKey: topupTransferKey(kind, topup.id, attempt) });
+    await finishTopupTransfer(admin, topup, r.id, "paid", transfer.id, transfer.amount);
+    return { outcome: "created", amountCents: transfer.amount };
   } catch (err) {
-    console.error("Top-up transfer failed", { topup: topup.id, kind, error: (err as Error).message });
-    await admin.rpc("finish_topup_transfer", { p_transfer: r.id, p_status: "failed", p_stripe_transfer_id: null });
+    if (transferDefinitelyFailed(err)) {
+      console.error("Top-up transfer refused by Stripe: reserved again next run (new key)", {
+        topup: topup.id, kind, code: stripeErrorCode(err),
+      });
+      await finishTopupTransfer(admin, topup, r.id, "failed", null, null);
+    } else {
+      console.error("Top-up transfer outcome unknown: reservation stays pending, looked up next run", {
+        topup: topup.id, kind, error: (err as Error).message,
+      });
+    }
     return { outcome: "failed", amountCents: 0 };
   }
+}
+
+async function finishTopupTransfer(
+  admin: Admin,
+  topup: TopupRow,
+  reservationId: string,
+  status: "paid" | "failed" | "reversed",
+  transferId: string | null,
+  amountCents: number | null,
+): Promise<void> {
+  const { error } = await admin.rpc("finish_topup_transfer", {
+    p_transfer: reservationId, p_status: status, p_stripe_transfer_id: transferId, p_amount: amountCents,
+  });
+  if (error) {
+    // e.g. topup_transfers_exceed_share: Stripe paid more than the share allows
+    await sendMoneyAlert(admin, "topup_error", {
+      rideId: topup.ride_group_id, paymentId: topup.payment_id,
+      detail: `Überweisung ${transferId ?? "?"} zur Nachbelastung nicht verbucht (${error.message}). Bitte von Hand prüfen.`,
+    }, { marker: `alert:topup_transfer_record:${reservationId}:${transferId ?? "none"}` });
+    throw new Error(`finish_topup_transfer failed (${reservationId}): ${error.message}`);
+  }
+}
+
+/**
+ * Transfers of this top-up that exist at Stripe but whose reservation is not
+ * 'paid' (lost response, row marked failed by an older run): record them
+ * with Stripe's amount. Returns what was adopted.
+ */
+async function adoptUnrecordedTopupTransfers(
+  admin: Admin,
+  stripe: Stripe,
+  topup: TopupRow,
+): Promise<Array<{ kind: string; amount: number }>> {
+  const { data, error } = await admin.from("settlement_topup_transfers")
+    .select("id, kind, status, stripe_transfer_id").eq("topup_id", topup.id);
+  if (error) throw new Error(`settlement_topup_transfers read failed (${topup.id}): ${error.message}`);
+  const rows = (data ?? []) as Array<{ id: string; kind: string; status: string; stripe_transfer_id: string | null }>;
+  const open = rows.filter((r) => r.status === "failed" || r.status === "pending");
+  if (open.length === 0) return [];
+  const all = await listTopupTransfers(stripe, topup);
+  const recorded = new Set(rows.map((r) => r.stripe_transfer_id).filter(Boolean));
+  const out: Array<{ kind: string; amount: number }> = [];
+  for (const row of open) {
+    const hit = all.find((t: Stripe.Transfer) =>
+      t.metadata?.kind === `settlement_topup_${row.kind}` && !recorded.has(t.id)
+    );
+    if (!hit) continue;
+    await finishTopupTransfer(admin, topup, row.id, hit.reversed ? "reversed" : "paid", hit.id, hit.amount);
+    recorded.add(hit.id);
+    if (row.status === "failed") out.push({ kind: row.kind, amount: hit.amount });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------

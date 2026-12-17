@@ -19,9 +19,9 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf 80 € gesenkt (Richtwert Essen Zentrum ca. 83 €). Die Copy setzt den neuen Snapshot voraus.",
   seo: {
-    title: "Taxi Flughafen Düsseldorf ↔ Essen: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Düsseldorf ↔ Essen: zu viert {p4_today_span} p. P.",
     description:
-      "Taxi Flughafen Düsseldorf ↔ Essen: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Allein laut Flughafen {fact:richtwert-essen}. Letzte Bahn {fact:s11-s6}.",
+      "Taxi Flughafen Düsseldorf ↔ Essen: Richtpreis {richtpreis_to_hub}, zu viert heute {p4_today}, voraussichtlich {p4_expected} pro Mitfahrer. Allein laut Flughafen {fact:richtwert-essen}. Letzte Bahn {fact:s11-s6}.",
     primaryQueries: ["taxi flughafen düsseldorf essen", "taxi essen flughafen düsseldorf preis"],
   },
   intro: [
@@ -112,7 +112,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi zwischen Flughafen Düsseldorf und Essen kostet",
     paragraphs: [
       "Ab Flughafen fährst du nach dem Düsseldorfer Tarif, {fact:tarif}, dazu {fact:zuschlag-flughafen} Flughafenzuschlag. Der Flughafen nennt ins Essener Zentrum {fact:richtwert-essen}.",
-      "TaxiTeilen nennt als Richtpreis {richtpreis_both}. Die Preise haben wir aus dem Richtwert des Flughafens abgeleitet und mit dem Essener Tarif gegengerechnet; laut unserer Recherche kostet das Taxi zum Flughafen etwa {fare_range_to_hub}. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
+      "TaxiTeilen nennt als Richtpreis {richtpreis_both}. Die Preise haben wir aus dem Richtwert des Flughafens abgeleitet und mit dem Essener Tarif gegengerechnet; laut unserer Recherche kostet das Taxi zum Flughafen etwa {fare_range_to_hub}. Zu dritt zahlst du heute {p3_today}, voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
     ],
     facts: [
       {

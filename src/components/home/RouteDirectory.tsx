@@ -104,9 +104,12 @@ function RouteRow({ route: r }: { route: SnapRoute }) {
         </span>
         <span className="block text-[13px] text-muted-foreground">{facts}</span>
       </span>
-      <span className="shrink-0 text-right">
-        <span className="block font-display font-bold">{formatEur(p4.expectedCents, "always")}</span>
-        <span className="block text-[11px] text-muted-foreground">ca. p. P. zu viert</span>
+      <span className="shrink-0 text-right tabular-nums">
+        {/* PAngV: what is charged today is the largest figure, the expected share below */}
+        <span className="block font-display font-bold">Heute {formatEur(p4.todayCents, "always")}</span>
+        <span className="block text-[11px] text-muted-foreground">
+          voraussichtlich {formatEur(p4.expectedCents, "always")} p.&nbsp;P. zu viert
+        </span>
       </span>
     </>
   );

@@ -14,9 +14,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen BER ↔ Potsdam: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen BER ↔ Potsdam: zu viert {p4_today_span} p. P.",
     description:
-      "Taxi BER ↔ Potsdam teilen: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Letzte RB22 {fact:rb22}, danach nur mit Umstiegen. Stand {stand}.",
+      "Taxi BER ↔ Potsdam teilen: Richtpreis {richtpreis_to_hub}, zu viert heute {p4_today}, voraussichtlich {p4_expected} pro Mitfahrer. Letzte RB22 {fact:rb22}, danach nur mit Umstiegen. Stand {stand}.",
     primaryQueries: ["taxi flughafen ber nach potsdam", "taxi potsdam flughafen ber"],
   },
   intro: [
@@ -108,7 +108,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom BER nach Potsdam kostet",
     paragraphs: [
       "Für alle Fahrten ab BER gilt die Tarifstufe 3: {fact:tarifstufe-3}, dazu {fact:zuschlag-ber} Zuschlag. Einen eigenen Nachttarif gibt es nicht. Einen amtlichen Festpreis nach Potsdam haben wir nicht gefunden.",
-      "TaxiTeilen nennt als Richtpreis {richtpreis_both}. Die Preise haben wir nach dem Potsdamer Taxitarif berechnet; laut unserer Recherche kostet das Taxi ab BER etwa {fare_range_from_hub}. Zeigt der Taxameter mehr, teilen sich alle den Mehrbetrag. Fragt der Initiator bei der Bestellung nach einem Festpreis, wissen alle vorher, was das Taxi kostet. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
+      "TaxiTeilen nennt als Richtpreis {richtpreis_both}. Die Preise haben wir nach dem Potsdamer Taxitarif berechnet; laut unserer Recherche kostet das Taxi ab BER etwa {fare_range_from_hub}. Zeigt der Taxameter mehr, teilen sich alle den Mehrbetrag. Fragt der Initiator bei der Bestellung nach einem Festpreis, wissen alle vorher, was das Taxi kostet. Zu dritt zahlst du heute {p3_today}, voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
     ],
     facts: [
       {
@@ -161,7 +161,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich zu zweit oder zu dritt?",
-      a: "Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}, jeweils inklusive {fee_percent} Servicegebühr. Der Preis hängt an den Plätzen, die der Initiator anbietet; bleibt ein Platz frei, ändert sich dein Anteil nicht.",
+      a: "Zu dritt zahlst du heute {p3_today}, voraussichtlich {p3_expected}, zu zweit {p2_expected}, jeweils inklusive {fee_percent} Servicegebühr. Der Preis hängt an den Plätzen, die der Initiator anbietet; bleibt ein Platz frei, ändert sich dein Anteil nicht.",
     },
   ],
   doNotClaim: ["ohne Bestellung warten", "bis zu 75"],

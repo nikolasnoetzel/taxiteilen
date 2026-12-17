@@ -534,6 +534,35 @@ Abgelehnt oder Bestätigung nötig: Status `action_required`, Mail
 Abrechnung ist erst `settled`, wenn jede Nachbelastung für den Initiator
 erledigt ist (`ride_settlements.topups_done_at`).
 
+**Sonderfälle.**
+
+- **Mitteilung nie verschickt** (`topup_notified_cents` leer, z. B. Mail
+  fehlgeschlagen oder Betrag nach einer neuen Mitteilung geändert): keine
+  Abbuchung off-session. Die Mitfahrerin bekommt `topup_payment_required` in
+  der Fassung `not_notified` (erklärt den Mehrbetrag, Link zum Beleg, „noch
+  nichts abgebucht"), nach Fristablauf **kein** Strike. Eine neue Mitteilung
+  (`notice_generation`) setzt alte Werte zurück.
+- **Gedeckelt oder erlassen:** Ist die Nachbelastung kleiner als ihr Anteil
+  (Grenze aus der Mitteilung oder dem Mandat), zahlt die Plattform den Rest
+  des Anteils an den Initiator aus ihrem Guthaben (`needsPlatformFunding`),
+  nie über `source_transaction` der Buchung.
+- **Kein Budget mehr für den Vorschuss:** `reserve_topup_transfer('advance')`
+  vermerkt den Rest in `advance_shortfall_cents`; die Nachbelastung gilt dann
+  für den Initiator als erledigt (die Forderung gegen den Mitfahrer bleibt).
+  Lost Disputes zählen mit ihrem schon überwiesenen Anteil gegen das Budget.
+- **Überweisungen:** Ein Fehler zählt nur als endgültig bei einer klaren
+  Ablehnung (4xx). Bei Zeitüberschreitung bleibt die Reservierung `pending`;
+  vor jeder neuen Überweisung sucht der Lauf bestehende Stripe-Transfers aller
+  Arten der Nachbelastung. Ein neuer Versuch bekommt einen neuen Schlüssel
+  (`topup-<art>-<id>-a<n>`).
+- **Erstattungen** von Nachzahlungen stehen je Refund-ID in
+  `settlement_topup_refunds`; `refunded_cents` ist deren Summe.
+- **Gespeicherte Zahlungsart:** endet, sobald nichts mehr offen ist (bezahlt,
+  erlassen, gestrichen, storniert, erstattet, Fahrt aufgelöst). Der
+  Nachbelastungs-Lauf räumt übrige Mandate auf (`mandates_to_end`).
+- **Erneute Abbuchung durch Admins** ist gesperrt, solange eine Rückbuchung,
+  ein Streitfall oder eine Meldung zum Beleg offen ist (`charge_blocked`).
+
 **Admin-Liste.** `admin-list-settlements` liefert im Abschnitt `topups` alle
 offenen Nachbelastungen (und bezahlte mit offener Rückbuchung), sortiert nach
 Frist, mit dem, was dem Initiator noch zusteht. Aktionen über
@@ -637,23 +666,18 @@ menschliche Prüfung weiter (`ai_disabled`).
    Heute kann ein spät stornierter Platz neu verkauft werden, und der Initiator
    bekommt beide Anteile. Einschalten ändert Auszahlungen an Festpreis-Fahrten
    und braucht einen Satz in den Regeln (Text liegt in `docs/policies.md`).
-2. **Automatische Deckelung im Modus `manual`:** Diese Belege sieht kein Mensch
-   vor der Abrechnung. Reicht der tägliche Blick (Abschnitt 7), oder sollen sie
-   zur Blind-Lesung?
-3. **Kiel und Oldenburg:** Richtpreise mit niedriger Sicherheit. Nach den
+2. **Kiel und Oldenburg:** Richtpreise mit niedriger Sicherheit. Nach den
    ersten 20 Belegen je Richtung prüfen; Oldenburg zum Flughafen auf 130 €
    senken, falls der amtliche Tarif bestätigt wird.
-4. **Abweichungen von der Spezifikation**, zu bestätigen:
-   - Die AGB behalten die Festpreis-Regeln als § 5a (damit das Ausschalten
-     keine neuen AGB braucht).
+3. **Abweichungen von der Spezifikation**, zu bestätigen:
    - Wer sagt, die Fahrt fand nicht statt, löst bei fehlendem Beleg die
      Auflösung aus (keine Abrechnung ohne Beleg).
    - Der Großraum-Zuschlag gilt nicht für den Betrag ohne Beleg (`fare_low`).
-5. **Vorschuss bei unbezahlter Nachbelastung** (`topup_default_advance_enabled`,
+4. **Vorschuss bei unbezahlter Nachbelastung** (`topup_default_advance_enabled`,
    Voreinstellung an): soll die Plattform dem Initiator nach Fristablauf den
    offenen Anteil vorstrecken (höchstens die Gebühren der Fahrt), oder trägt
    er das Ausfallrisiko? Und: Strike nach Fristablauf (`topup_default_strike`)?
-6. **Sie-Form in der Datenschutzerklärung:** Abschnitt 5 der bestehenden Seite
+5. **Sie-Form in der Datenschutzerklärung:** Abschnitt 5 der bestehenden Seite
    („Ihre Rechte") bei der Gelegenheit auf du umstellen?
 
 ## Anhang A: Richtpreise je Strecke

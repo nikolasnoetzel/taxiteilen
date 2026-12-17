@@ -14,9 +14,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Hannover ↔ Hauptbahnhof: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Hannover ↔ Hauptbahnhof: zu viert {p4_today_span} p. P.",
     description:
-      "Flughafen Hannover in die Stadt im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Nachts fährt die S5 durch, Taxis stehen rund um die Uhr.",
+      "Flughafen Hannover in die Stadt im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Nachts fährt die S5 durch, Taxis stehen rund um die Uhr.",
     h1: "Taxi teilen: Flughafen Hannover ↔ Hannover",
     primaryQueries: ["taxi flughafen hannover zum hauptbahnhof", "taxi hannover hbf flughafen kosten"],
   },
@@ -131,7 +131,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich zu zweit oder zu dritt?",
-      a: "Bietet der Initiator zwei Plätze an, zahlst du als Mitfahrer voraussichtlich {p2_expected_from_hub}, bei drei Plätzen {p3_expected_from_hub}. Der echte Taxipreis wird immer auf alle angebotenen Plätze gleich verteilt, auch auf den des Initiators.",
+      a: "Bietet der Initiator zwei Plätze an, zahlst du als Mitfahrer heute {p2_today_from_hub}, voraussichtlich {p2_expected_from_hub}, bei drei Plätzen {p3_expected_from_hub}. Der echte Taxipreis wird immer auf alle angebotenen Plätze gleich verteilt, auch auf den des Initiators.",
     },
     {
       q: "Fährt nachts eine S-Bahn vom Flughafen Hannover in die Stadt?",

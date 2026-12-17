@@ -188,6 +188,10 @@ CREATE TABLE IF NOT EXISTS public.settlement_topups (
   dispute_status text NOT NULL DEFAULT 'none' CHECK (dispute_status IN ('none','open','won','lost')),
   refunded_cents integer NOT NULL DEFAULT 0 CHECK (refunded_cents >= 0),
   worker_lease_until timestamptz,
+  worker_lease_token uuid,                          -- nur der Inhaber gibt den Lease frei
+  -- Vorschuss nach Fristablauf: so viel blieb mangels Budget offen (NULL = nicht
+  -- geprüft, 0 = voll vorgestreckt). Gesetzt: für die Initiator:in erledigt.
+  advance_shortfall_cents integer CHECK (advance_shortfall_cents >= 0),
   last_event_at timestamptz,
   version integer NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -227,6 +231,8 @@ CREATE TABLE IF NOT EXISTS public.settlement_topup_transfers (
   stripe_transfer_id text UNIQUE,
   source_charge_id text,
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','paid','failed','reversed')),
+  -- +1 bei jeder neuen Reservierung nach 'failed': eigener Stripe-Schlüssel je Versuch
+  attempt smallint NOT NULL DEFAULT 1 CHECK (attempt BETWEEN 1 AND 50),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT settlement_topup_transfers_one_per_kind UNIQUE (topup_id, kind)
@@ -253,6 +259,21 @@ DROP TRIGGER IF EXISTS topup_transfers_within_share ON public.settlement_topup_t
 CREATE TRIGGER topup_transfers_within_share
   BEFORE INSERT OR UPDATE ON public.settlement_topup_transfers
   FOR EACH ROW EXECUTE FUNCTION public.topup_transfers_within_share();
+
+-- Erstattungen auf Nachbelastungs-Charges, eine Zeile je Stripe-Refund
+-- (doppelte oder gleichzeitige Webhook-Ereignisse zählen nie doppelt);
+-- settlement_topups.refunded_cents ist immer die Summe dieser Zeilen.
+CREATE TABLE IF NOT EXISTS public.settlement_topup_refunds (
+  stripe_refund_id text PRIMARY KEY CHECK (stripe_refund_id ~ '^re_[A-Za-z0-9]{1,250}$'),
+  topup_id uuid NOT NULL REFERENCES public.settlement_topups(id),
+  amount_cents integer NOT NULL CHECK (amount_cents >= 0),
+  status text NOT NULL CHECK (status IN ('pending','requires_action','succeeded','failed','canceled')),
+  kind text NOT NULL CHECK (kind ~ '^[a-z_]{1,64}$'),
+  last_event_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_topup_refunds_topup ON public.settlement_topup_refunds (topup_id);
 
 -- ============================================================================
 -- 7. Korrekturen: Erstattung aus der Nachbelastungs-Charge (eigene Spalten)
@@ -717,6 +738,13 @@ BEGIN
   INTO v_version, v_generation
   USING p_to, v_reasons, v_patch, p_ride, v_bump;
 
+  -- Amendment 8: eine neue Mitteilungs-Generation macht angekündigte
+  -- Nachbelastungen ungültig, bis die neue Mitteilung je Buchung raus ist.
+  IF v_bump = 1 THEN
+    UPDATE public.payments SET topup_notified_cents = NULL
+    WHERE ride_group_id = p_ride AND final_share_cents IS NULL AND topup_notified_cents IS NOT NULL;
+  END IF;
+
   INSERT INTO public.settlement_events (ride_group_id, kind, from_status, to_status, actor_kind, actor_id, payload)
   VALUES (p_ride, 'transition', s.status, p_to, p_actor_kind, p_actor_id,
           jsonb_build_object('version', v_version, 'patch', v_patch - 'decision_note'));
@@ -885,6 +913,7 @@ BEGIN
         'topup', (SELECT jsonb_build_object('id', t.id, 'amount_cents', t.amount_cents, 'share_cents', t.share_cents,
                                             'fee_cents', t.fee_cents, 'status', t.status, 'due_at', t.due_at,
                                             'paid_via', t.paid_via,
+                                            'failure_code', CASE WHEN t.failure_code = 'not_notified' THEN 'not_notified' END,
                                             'payable', t.status IN ('action_required','defaulted') AND t.dispute_status <> 'open')
                   FROM public.settlement_topups t WHERE t.payment_id = v_p.id));
     END IF;
@@ -907,6 +936,9 @@ BEGIN
              'collected_cents', coalesce(sum(t.share_cents) FILTER (WHERE t.status = 'succeeded'), 0),
              'open_count', count(*) FILTER (WHERE t.status IN ('scheduled','processing','action_required','defaulted')),
              'open_until', max(t.due_at) FILTER (WHERE t.status IN ('action_required','defaulted')),
+             'paid_count', count(*) FILTER (WHERE t.status = 'succeeded'),
+             'waived_count', count(*) FILTER (WHERE t.status IN ('waived','canceled')),
+             'defaulted_count', count(*) FILTER (WHERE t.status = 'defaulted'),
              'transferred_cents', coalesce((SELECT sum(x.amount_cents) FROM public.settlement_topup_transfers x
                                             WHERE x.ride_group_id = p_group AND x.status = 'paid'), 0),
              'advanced_cents', coalesce((SELECT sum(x.amount_cents) FROM public.settlement_topup_transfers x
@@ -1052,10 +1084,25 @@ BEGIN
       IF (v_my->>'can_object')::boolean AND jsonb_typeof(v_my->'attestation') <> 'object' THEN
         action := 'check_receipt'; due_at := (v->>'objection_deadline')::timestamptz;
       END IF;
-      -- offene Nachzahlung geht vor (sperrt Buchen)
-      IF jsonb_typeof(v_my->'topup') = 'object' AND (v_my->'topup'->>'payable')::boolean THEN
-        action := 'topup_payment'; due_at := (v_my->'topup'->>'due_at')::timestamptz;
-        amount_cents := (v_my->'topup'->>'amount_cents')::integer;
+      -- Nachbelastung geht vor: eigene Chips (nie "Erstattet" oder "zurück
+      -- erwartet" für Geld, das die Person noch schuldet); amount_cents ist
+      -- dann der Betrag der Nachbelastung.
+      IF jsonb_typeof(v_my->'topup') = 'object' THEN
+        IF v_my->'topup'->>'status' IN ('scheduled','processing') THEN
+          chip := 'topup_scheduled'; amount_cents := (v_my->'topup'->>'amount_cents')::integer;
+        ELSIF v_my->'topup'->>'status' IN ('action_required','defaulted') THEN
+          chip := 'topup_open'; amount_cents := (v_my->'topup'->>'amount_cents')::integer;
+        ELSIF v_my->'topup'->>'status' = 'succeeded' THEN
+          chip := 'topup_paid'; amount_cents := (v_my->'topup'->>'amount_cents')::integer;
+        ELSIF v_my->'topup'->>'status' IN ('waived','canceled') THEN
+          chip := 'topup_waived'; amount_cents := NULL;
+        END IF;
+        -- offene Nachzahlung sperrt Buchen: Aktion mit Frist
+        IF (v_my->'topup'->>'payable')::boolean THEN
+          action := 'topup_payment'; due_at := (v_my->'topup'->>'due_at')::timestamptz;
+        END IF;
+      ELSIF coalesce((v_my->>'expected_topup_cents')::integer, 0) > 0 AND r.status IN ('approved','executing','settled') THEN
+        chip := 'topup_scheduled'; amount_cents := (v_my->>'expected_topup_cents')::integer;
       END IF;
     END IF;
     RETURN NEXT;
@@ -1069,7 +1116,7 @@ BEGIN
       AND s.status = 'settled' AND s.settled_at <= now() - interval '30 days'
     ORDER BY t.due_at
   LOOP
-    ride_group_id := tp.ride_group_id; role := 'rider'; action := 'topup_payment'; chip := NULL;
+    ride_group_id := tp.ride_group_id; role := 'rider'; action := 'topup_payment'; chip := 'topup_open';
     status := tp.status; due_at := tp.due_at; amount_cents := tp.amount_cents;
     RETURN NEXT;
   END LOOP;
@@ -1269,7 +1316,10 @@ END $$;
 -- A.5 Vorschuss-Budget einer Fahrt: Summe der Servicegebühren der Fahrt minus
 -- nicht eingenommene Gebührenteile von Nachbelastungen, minus von der
 -- Plattform getragene Beträge, minus schon reservierte Vorschüsse und
--- Verzichte. Verlorene Rückbuchungen gelten als nicht eingenommen.
+-- Verzichte. Verlorene Rückbuchungen gelten als nicht eingenommen; ein schon
+-- an die Initiator:in überwiesener Anteil einer verlorenen Rückbuchung ist
+-- ein Verlust der Plattform und mindert das Budget ebenfalls (die Plattform
+-- verliert an einer Fahrt nie mehr als ihre Gebühren).
 CREATE OR REPLACE FUNCTION public.topup_advance_budget(p_ride uuid) RETURNS integer
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT greatest(0,
@@ -1282,6 +1332,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
                 WHERE p.ride_group_id = p_ride AND p.platform_absorbed_cents IS NOT NULL), 0)
     - coalesce((SELECT sum(x.amount_cents) FROM public.settlement_topup_transfers x
                 WHERE x.ride_group_id = p_ride AND x.kind IN ('advance','waive') AND x.status IN ('pending','paid')), 0)
+    - coalesce((SELECT sum(x.amount_cents) FROM public.settlement_topup_transfers x
+                JOIN public.settlement_topups t ON t.id = x.topup_id
+                WHERE x.ride_group_id = p_ride AND x.kind = 'share' AND x.status IN ('pending','paid')
+                  AND t.dispute_status = 'lost'), 0)
   )::integer;
 $$;
 
@@ -1298,28 +1352,44 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 
 -- Ein Arbeiter je Nachbelastung (Abbuchung, Frist, Überweisungen): 5 Minuten.
-CREATE OR REPLACE FUNCTION public.claim_topup_lease(p_topup uuid, p_seconds integer DEFAULT 300) RETURNS boolean
+-- Der Aufrufer gibt ein Token mit; nur mit demselben Token wird der Lease
+-- wieder freigegeben (ein abgelaufener und neu vergebener Lease bleibt beim
+-- neuen Inhaber).
+DROP FUNCTION IF EXISTS public.claim_topup_lease(uuid, integer);
+DROP FUNCTION IF EXISTS public.release_topup_lease(uuid);
+CREATE OR REPLACE FUNCTION public.claim_topup_lease(p_topup uuid, p_seconds integer DEFAULT 300, p_token uuid DEFAULT NULL)
+RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_id uuid;
 BEGIN
   UPDATE public.settlement_topups
-  SET worker_lease_until = now() + make_interval(secs => greatest(30, least(coalesce(p_seconds, 300), 900)))
+  SET worker_lease_until = now() + make_interval(secs => greatest(30, least(coalesce(p_seconds, 300), 900))),
+      worker_lease_token = p_token
   WHERE id = p_topup AND (worker_lease_until IS NULL OR worker_lease_until < now())
   RETURNING id INTO v_id;
   RETURN v_id IS NOT NULL;
 END $$;
 
-CREATE OR REPLACE FUNCTION public.release_topup_lease(p_topup uuid) RETURNS void
-LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$
-  UPDATE public.settlement_topups SET worker_lease_until = NULL WHERE id = p_topup;
-$$;
+CREATE OR REPLACE FUNCTION public.release_topup_lease(p_topup uuid, p_token uuid DEFAULT NULL) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_id uuid;
+BEGIN
+  UPDATE public.settlement_topups SET worker_lease_until = NULL, worker_lease_token = NULL
+  WHERE id = p_topup AND worker_lease_token IS NOT DISTINCT FROM p_token
+  RETURNING id INTO v_id;
+  RETURN v_id IS NOT NULL;
+END $$;
 
 -- Reserviert die Überweisung an die Initiator:in VOR dem Stripe-Aufruf
 -- (unter Sperre der Nachbelastung). share: offener Anteil nach Zahlung;
 -- advance: min(offener Anteil, Budget) nach Fristablauf oder verlorener
 -- Rückbuchung; waive: offener Anteil nach Verzicht. Eine bestehende
 -- pending/paid-Zeile derselben Art wird zurückgegeben (gleicher Stripe-Schlüssel).
+-- Eine 'failed'-Zeile wird mit attempt + 1 neu reserviert (neuer Schlüssel,
+-- der Betrag kann sich geändert haben). advance: was mangels Budget offen
+-- bleibt, steht in advance_shortfall_cents (für die Initiator:in erledigt).
 CREATE OR REPLACE FUNCTION public.reserve_topup_transfer(p_topup uuid, p_kind text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -1335,7 +1405,7 @@ BEGIN
   SELECT * INTO x FROM public.settlement_topup_transfers WHERE topup_id = p_topup AND kind = p_kind;
   IF FOUND AND x.status IN ('pending','paid') THEN
     RETURN jsonb_build_object('reserved', true, 'created', false, 'id', x.id, 'amount_cents', x.amount_cents,
-                              'status', x.status, 'stripe_transfer_id', x.stripe_transfer_id);
+                              'status', x.status, 'stripe_transfer_id', x.stripe_transfer_id, 'attempt', x.attempt);
   END IF;
   IF p_kind = 'share' AND (t.status <> 'succeeded' OR t.dispute_status IN ('open','lost')) THEN
     RETURN jsonb_build_object('reserved', false, 'reason', 'not_collected');
@@ -1350,15 +1420,22 @@ BEGIN
   WHERE topup_id = p_topup AND kind <> p_kind AND status IN ('pending','paid');
   v_owed := greatest(0, t.share_cents - v_other)::integer;
   v_amount := CASE WHEN p_kind = 'advance' THEN least(v_owed, public.topup_advance_budget(t.ride_group_id)) ELSE v_owed END;
+  IF p_kind = 'advance' THEN
+    -- D2.D1: kein (volles) Budget mehr: Fehlbetrag festhalten, die Nachbelastung
+    -- hält die Abrechnung dann nicht länger auf.
+    UPDATE public.settlement_topups SET advance_shortfall_cents = greatest(0, v_owed - greatest(v_amount, 0))
+    WHERE id = p_topup AND advance_shortfall_cents IS DISTINCT FROM greatest(0, v_owed - greatest(v_amount, 0));
+  END IF;
   IF v_amount <= 0 THEN
     RETURN jsonb_build_object('reserved', false, 'reason', CASE WHEN v_owed <= 0 THEN 'nothing_owed' ELSE 'no_budget' END,
                               'owed_cents', v_owed);
   END IF;
   IF x.id IS NOT NULL THEN
     UPDATE public.settlement_topup_transfers
-    SET amount_cents = v_amount, status = 'pending', stripe_transfer_id = NULL,
+    SET amount_cents = v_amount, status = 'pending', stripe_transfer_id = NULL, attempt = least(x.attempt + 1, 50),
         source_charge_id = CASE WHEN p_kind = 'share' AND t.paid_via <> 'out_of_band' THEN t.stripe_charge_id END
-    WHERE id = x.id;
+    WHERE id = x.id
+    RETURNING * INTO x;
   ELSE
     INSERT INTO public.settlement_topup_transfers (topup_id, ride_group_id, kind, amount_cents, source_charge_id, status)
     VALUES (p_topup, t.ride_group_id, p_kind, v_amount,
@@ -1366,26 +1443,35 @@ BEGIN
     RETURNING * INTO x;
   END IF;
   RETURN jsonb_build_object('reserved', true, 'created', true, 'id', x.id, 'amount_cents', v_amount, 'status', 'pending',
-                            'owed_cents', v_owed);
+                            'owed_cents', v_owed, 'attempt', x.attempt);
 END $$;
 
-CREATE OR REPLACE FUNCTION public.finish_topup_transfer(p_transfer uuid, p_status text, p_stripe_transfer_id text DEFAULT NULL)
+-- Abschluss einer Reservierung. p_amount: Betrag der tatsächlichen Stripe-
+-- Überweisung, wenn eine bestehende übernommen wird (verlorene Antwort).
+-- 'failed' -> 'paid'/'reversed' nur mit Stripe-Überweisung (sie gab es doch).
+DROP FUNCTION IF EXISTS public.finish_topup_transfer(uuid, text, text);
+CREATE OR REPLACE FUNCTION public.finish_topup_transfer(
+  p_transfer uuid, p_status text, p_stripe_transfer_id text DEFAULT NULL, p_amount integer DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   x public.settlement_topup_transfers%ROWTYPE;
 BEGIN
   IF p_status NOT IN ('paid','failed','reversed') THEN RAISE EXCEPTION 'finish_topup_transfer: invalid status'; END IF;
+  IF p_amount IS NOT NULL AND p_amount <= 0 THEN RAISE EXCEPTION 'finish_topup_transfer: invalid amount'; END IF;
   SELECT * INTO x FROM public.settlement_topup_transfers WHERE id = p_transfer FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('applied', false, 'reason', 'not_found'); END IF;
-  IF NOT ((x.status = 'pending' AND p_status IN ('paid','failed')) OR (x.status = 'paid' AND p_status = 'reversed')
+  IF NOT ((x.status = 'pending' AND p_status IN ('paid','failed','reversed'))
+          OR (x.status = 'paid' AND p_status = 'reversed')
+          OR (x.status = 'failed' AND p_status IN ('paid','reversed') AND p_stripe_transfer_id IS NOT NULL)
           OR x.status = p_status) THEN
     RETURN jsonb_build_object('applied', false, 'reason', 'not_allowed', 'status', x.status);
   END IF;
   UPDATE public.settlement_topup_transfers
-  SET status = p_status, stripe_transfer_id = coalesce(p_stripe_transfer_id, stripe_transfer_id)
+  SET status = p_status, stripe_transfer_id = coalesce(p_stripe_transfer_id, stripe_transfer_id),
+      amount_cents = coalesce(p_amount, amount_cents)
   WHERE id = p_transfer;
-  RETURN jsonb_build_object('applied', true, 'status', p_status);
+  RETURN jsonb_build_object('applied', true, 'status', p_status, 'amount_cents', coalesce(p_amount, x.amount_cents));
 END $$;
 
 -- Amendment 8: Nachbelastung dieser Buchung wurde in der Betragsmitteilung
@@ -1416,7 +1502,10 @@ END $$;
 -- Amendment 18: Admin senkt die offene Forderung (z. B. Korrektur des Fahr-
 -- preises). Senkt Nachbelastung und eingefrorenen Anteil/Gebühr gleich stark,
 -- damit die Geldidentität hält; 0 schließt die Forderung (canceled bzw.
--- waived nach Fristablauf). Nur ohne laufende oder erfolgte Abbuchung.
+-- waived nach Fristablauf). Nur ohne laufende oder erfolgte Abbuchung, nie
+-- unter einen schon gezahlten oder reservierten Vorschuss. Eine geplante
+-- Abbuchung, die schon versucht wurde, bekommt einen neuen Versuch (neuer
+-- Stripe-Schlüssel für den neuen Betrag).
 CREATE OR REPLACE FUNCTION public.reduce_topup_claim(
   p_topup uuid, p_new_share integer, p_new_fee integer, p_admin uuid, p_expected_version integer DEFAULT NULL)
 RETURNS jsonb
@@ -1427,6 +1516,8 @@ DECLARE
   v_df integer;
   v_new integer;
   v_res jsonb;
+  v_advanced bigint;
+  v_attempts integer;
 BEGIN
   IF p_new_share IS NULL OR p_new_fee IS NULL OR p_new_share < 0 OR p_new_fee < 0 OR p_admin IS NULL THEN
     RAISE EXCEPTION 'reduce_topup_claim: invalid input';
@@ -1449,13 +1540,26 @@ BEGIN
   IF v_ds < 0 OR v_df < 0 OR v_new >= t.amount_cents THEN
     RETURN jsonb_build_object('applied', false, 'reason', 'not_a_reduction');
   END IF;
+  SELECT coalesce(sum(x.amount_cents), 0) INTO v_advanced FROM public.settlement_topup_transfers x
+  WHERE x.topup_id = p_topup AND x.status IN ('pending','paid');
+  IF p_new_share < v_advanced THEN
+    RETURN jsonb_build_object('applied', false, 'reason', 'below_transferred', 'transferred_cents', v_advanced);
+  END IF;
+  v_attempts := t.offsession_attempts;
+  IF t.status = 'scheduled' AND t.charge_runs > 0 AND v_new > 0 THEN
+    IF t.offsession_attempts >= 3 THEN
+      RETURN jsonb_build_object('applied', false, 'reason', 'attempts_exhausted');
+    END IF;
+    v_attempts := t.offsession_attempts + 1;
+  END IF;
   UPDATE public.payments
   SET final_share_cents = final_share_cents - v_ds, final_fee_cents = final_fee_cents - v_df,
       topup_cents = v_new, topup_share_cents = p_new_share, topup_fee_cents = p_new_fee
   WHERE id = t.payment_id;
   IF v_new > 0 THEN
     UPDATE public.settlement_topups
-    SET amount_cents = v_new, share_cents = p_new_share, fee_cents = p_new_fee, version = version + 1
+    SET amount_cents = v_new, share_cents = p_new_share, fee_cents = p_new_fee, offsession_attempts = v_attempts,
+        charge_runs = CASE WHEN v_attempts <> t.offsession_attempts THEN 0 ELSE charge_runs END, version = version + 1
     WHERE id = p_topup;
     INSERT INTO public.settlement_events (ride_group_id, kind, from_status, to_status, actor_kind, actor_id, payload)
     VALUES (t.ride_group_id, 'topup', t.status, t.status, 'admin', p_admin,
@@ -1468,6 +1572,107 @@ BEGIN
                   ELSE '{}'::jsonb END, 'admin', p_admin, NULL);
   RETURN v_res || jsonb_build_object('amount_cents', 0);
 END $$;
+
+-- Eine Erstattung auf einer Nachbelastungs-Charge festhalten (Webhook, eigene
+-- Erstattungen). Schlüssel ist die Stripe-Refund-ID: doppelte und
+-- gleichzeitige Ereignisse zählen nie doppelt, ältere Ereignisse ändern den
+-- Stand nicht zurück (außer zu succeeded). refunded_cents = Summe der
+-- erfolgreichen Erstattungen, berechnet unter Sperre der Nachbelastung.
+CREATE OR REPLACE FUNCTION public.record_topup_refund(
+  p_topup uuid, p_refund_id text, p_amount integer, p_status text, p_kind text, p_event_created timestamptz DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  t public.settlement_topups%ROWTYPE;
+  r public.settlement_topup_refunds%ROWTYPE;
+  v_sum bigint;
+BEGIN
+  IF p_topup IS NULL OR p_refund_id IS NULL OR p_amount IS NULL OR p_amount < 0 OR p_status IS NULL THEN
+    RAISE EXCEPTION 'record_topup_refund: invalid input';
+  END IF;
+  SELECT * INTO t FROM public.settlement_topups WHERE id = p_topup FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('applied', false, 'reason', 'not_found'); END IF;
+  SELECT * INTO r FROM public.settlement_topup_refunds WHERE stripe_refund_id = p_refund_id FOR UPDATE;
+  IF FOUND THEN
+    IF r.topup_id <> p_topup THEN RETURN jsonb_build_object('applied', false, 'reason', 'other_topup'); END IF;
+    IF r.status = 'succeeded' AND p_status <> 'succeeded' AND p_status <> 'failed' THEN
+      RETURN jsonb_build_object('applied', false, 'reason', 'ignored_sticky', 'refunded_cents', t.refunded_cents);
+    END IF;
+    IF p_status <> 'succeeded' AND p_event_created IS NOT NULL AND r.last_event_at IS NOT NULL
+       AND p_event_created < r.last_event_at THEN
+      RETURN jsonb_build_object('applied', false, 'reason', 'ignored_stale', 'refunded_cents', t.refunded_cents);
+    END IF;
+    UPDATE public.settlement_topup_refunds
+    SET amount_cents = p_amount, status = p_status, updated_at = now(),
+        last_event_at = coalesce(greatest(r.last_event_at, p_event_created), p_event_created, r.last_event_at)
+    WHERE stripe_refund_id = p_refund_id;
+  ELSE
+    INSERT INTO public.settlement_topup_refunds (stripe_refund_id, topup_id, amount_cents, status, kind, last_event_at)
+    VALUES (p_refund_id, p_topup, p_amount, p_status, coalesce(p_kind, 'other'), p_event_created);
+  END IF;
+  SELECT coalesce(sum(amount_cents), 0) INTO v_sum FROM public.settlement_topup_refunds
+  WHERE topup_id = p_topup AND status = 'succeeded';
+  UPDATE public.settlement_topups SET refunded_cents = least(v_sum, t.amount_cents)::integer, version = version + 1
+  WHERE id = p_topup AND refunded_cents IS DISTINCT FROM least(v_sum, t.amount_cents)::integer;
+  RETURN jsonb_build_object('applied', true, 'refunded_cents', least(v_sum, t.amount_cents));
+END $$;
+
+-- Arbeitsliste des Nachbelastungs-Takts (cron-settlement): nur Zeilen, für die
+-- noch etwas zu tun ist, dringendste zuerst. Überweisungen nach später
+-- Zahlung oder Verzicht vor allem anderen; endgültig offene Forderungen mit
+-- Vorschuss oder festgehaltenem Fehlbetrag kommen nicht mehr vor.
+CREATE OR REPLACE FUNCTION public.topup_tick_candidates(p_limit integer DEFAULT 100, p_advance boolean DEFAULT true)
+RETURNS TABLE (id uuid, ride_group_id uuid, reason text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  WITH x AS (
+    SELECT t.id, t.ride_group_id, t.status, t.due_at, t.updated_at, t.share_cents, t.dispute_status,
+           t.advance_shortfall_cents,
+           coalesce((SELECT sum(r.amount_cents) FROM public.settlement_topup_transfers r
+                     WHERE r.topup_id = t.id AND r.status IN ('pending','paid')), 0) AS moved,
+           EXISTS (SELECT 1 FROM public.settlement_topup_transfers r
+                   WHERE r.topup_id = t.id AND r.status = 'pending') AS has_pending
+    FROM public.settlement_topups t
+    WHERE t.status IN ('action_required','defaulted','succeeded','waived')
+  ), c AS (
+    SELECT x.id, x.ride_group_id, x.due_at, x.updated_at,
+      CASE
+        WHEN x.has_pending THEN 'pending_transfer'
+        WHEN x.status = 'action_required' THEN 'open'
+        WHEN x.status = 'defaulted' AND coalesce(p_advance, true) AND x.advance_shortfall_cents IS NULL
+             AND x.moved < x.share_cents THEN 'advance'
+        WHEN x.status = 'succeeded' AND x.dispute_status = 'lost' AND coalesce(p_advance, true)
+             AND x.advance_shortfall_cents IS NULL AND x.moved < x.share_cents THEN 'advance'
+        WHEN x.status = 'succeeded' AND x.dispute_status IN ('none','won') AND x.moved < x.share_cents THEN 'share'
+        WHEN x.status = 'waived' AND x.moved < x.share_cents THEN 'waive'
+      END AS reason
+    FROM x
+  )
+  SELECT c.id, c.ride_group_id, c.reason FROM c
+  WHERE c.reason IS NOT NULL
+  ORDER BY CASE c.reason WHEN 'share' THEN 0 WHEN 'waive' THEN 1 WHEN 'pending_transfer' THEN 2 WHEN 'open' THEN 3 ELSE 4 END,
+           c.due_at NULLS LAST, c.updated_at
+  LIMIT greatest(1, least(coalesce(p_limit, 100), 500));
+$$;
+
+-- Amendment 15: Einwilligungen "für diese Fahrt", deren Zweck erledigt ist:
+-- keine offene Nachbelastung der Buchung und die Buchung erstattet oder
+-- gescheitert, die Fahrt abgesagt oder die Abrechnung abgeschlossen/void.
+CREATE OR REPLACE FUNCTION public.mandates_to_end(p_limit integer DEFAULT 100)
+RETURNS TABLE (payment_id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT m.payment_id
+  FROM public.payment_mandates m
+  JOIN public.payments p ON p.id = m.payment_id
+  JOIN public.ride_groups g ON g.id = p.ride_group_id
+  LEFT JOIN public.ride_settlements s ON s.ride_group_id = g.id
+  WHERE m.ended_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM public.settlement_topups t
+                    WHERE t.payment_id = m.payment_id
+                      AND t.status IN ('scheduled','processing','action_required','defaulted'))
+    AND (p.status IN ('refunded','failed') OR g.status = 'cancelled' OR s.status IN ('settled','void'))
+  ORDER BY m.created_at
+  LIMIT greatest(1, least(coalesce(p_limit, 100), 500));
+$$;
 
 -- ============================================================================
 -- 13. Lesesicht für Mitfahrer:innen
@@ -1500,6 +1705,7 @@ BEGIN
     'status', t.status,
     'due_at', t.due_at,
     'paid_via', t.paid_via,
+    'failure_code', CASE WHEN t.failure_code = 'not_notified' THEN 'not_notified' END,
     'succeeded_at', t.succeeded_at,
     'hub_name', g.hub_name,
     'hub_code', g.hub_code,
@@ -1564,9 +1770,11 @@ GRANT SELECT ON public.settlement_topup_reconciliation TO service_role;
 ALTER TABLE public.payment_mandates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.settlement_topups ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.settlement_topup_transfers ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.payment_mandates, public.settlement_topups, public.settlement_topup_transfers
-  FROM PUBLIC, anon, authenticated;
-GRANT ALL ON public.payment_mandates, public.settlement_topups, public.settlement_topup_transfers TO service_role;
+ALTER TABLE public.settlement_topup_refunds ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.payment_mandates, public.settlement_topups, public.settlement_topup_transfers,
+  public.settlement_topup_refunds FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.payment_mandates, public.settlement_topups, public.settlement_topup_transfers,
+  public.settlement_topup_refunds TO service_role;
 
 REVOKE EXECUTE ON FUNCTION public.settlement_ceil_div(bigint, bigint) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.settlement_terms_v2(integer, integer, integer, integer, integer) FROM PUBLIC, anon, authenticated;
@@ -1577,10 +1785,13 @@ REVOKE EXECUTE ON FUNCTION public.topup_transition_allowed(text, text, boolean) 
 REVOKE EXECUTE ON FUNCTION public.set_topup_status(uuid, text, jsonb, text, uuid, timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.topup_advance_budget(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.user_open_topups(uuid, boolean) FROM PUBLIC, anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.claim_topup_lease(uuid, integer) FROM PUBLIC, anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.release_topup_lease(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.claim_topup_lease(uuid, integer, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.release_topup_lease(uuid, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.record_topup_refund(uuid, text, integer, text, text, timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.topup_tick_candidates(integer, boolean) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.mandates_to_end(integer) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.reserve_topup_transfer(uuid, text) FROM PUBLIC, anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.finish_topup_transfer(uuid, text, text) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.finish_topup_transfer(uuid, text, text, integer) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.mark_topup_notice_sent(uuid, integer, integer) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.reduce_topup_claim(uuid, integer, integer, uuid, integer) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.topup_transfers_within_share() FROM PUBLIC, anon, authenticated;
@@ -1600,10 +1811,13 @@ GRANT EXECUTE ON FUNCTION public.topup_transition_allowed(text, text, boolean) T
 GRANT EXECUTE ON FUNCTION public.set_topup_status(uuid, text, jsonb, text, uuid, timestamptz) TO service_role;
 GRANT EXECUTE ON FUNCTION public.topup_advance_budget(uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.user_open_topups(uuid, boolean) TO service_role;
-GRANT EXECUTE ON FUNCTION public.claim_topup_lease(uuid, integer) TO service_role;
-GRANT EXECUTE ON FUNCTION public.release_topup_lease(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.claim_topup_lease(uuid, integer, uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.release_topup_lease(uuid, uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.record_topup_refund(uuid, text, integer, text, text, timestamptz) TO service_role;
+GRANT EXECUTE ON FUNCTION public.topup_tick_candidates(integer, boolean) TO service_role;
+GRANT EXECUTE ON FUNCTION public.mandates_to_end(integer) TO service_role;
 GRANT EXECUTE ON FUNCTION public.reserve_topup_transfer(uuid, text) TO service_role;
-GRANT EXECUTE ON FUNCTION public.finish_topup_transfer(uuid, text, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.finish_topup_transfer(uuid, text, text, integer) TO service_role;
 GRANT EXECUTE ON FUNCTION public.mark_topup_notice_sent(uuid, integer, integer) TO service_role;
 GRANT EXECUTE ON FUNCTION public.reduce_topup_claim(uuid, integer, integer, uuid, integer) TO service_role;
 GRANT EXECUTE ON FUNCTION public.create_ride_with_settlement(uuid, text, timestamptz, text, integer, uuid, integer, timestamptz, integer)

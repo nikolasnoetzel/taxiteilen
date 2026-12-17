@@ -1,7 +1,9 @@
 // Signed links to the receipt image(s) of a receipt ride for its members
-// (spec E.1, D.8). Who may look: the current initiator and riders whose seat
-// is active (they sat in the cab); everyone else gets "Den Beleg zeigen wir
-// dir auf Nachfrage" in the mail. Links live 15 minutes.
+// (spec E.1, D.8). Who may look: the current initiator, riders whose seat is
+// active (they sat in the cab), and late cancellers and no-shows whose seat
+// is still paid: they pay their share of the real fare (and a possible
+// Nachbelastung), so they see the receipt and may object. Links live 15
+// minutes.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { isReceiptRide } from "../_shared/settlement-io.ts";
@@ -20,9 +22,18 @@ serve(handler(async (req) => {
   const { data: group } = await admin.from("ride_groups").select("id, initiator_id, settlement_model").eq("id", rideId).maybeSingle();
   if (!group || !isReceiptRide(group)) throw new ApiError("not_a_member", 404);
   if (group.initiator_id !== user.id) {
-    const { count } = await admin.from("memberships").select("id", { count: "exact", head: true })
-      .eq("ride_group_id", rideId).eq("user_id", user.id).eq("status", "active");
-    if (!count) throw new ApiError("not_a_member", 404);
+    const { data: seats, error: seatError } = await admin.from("memberships").select("status")
+      .eq("ride_group_id", rideId).eq("user_id", user.id).in("status", ["active", "no_show", "cancelled_late"]);
+    if (seatError) throw new Error(`memberships read failed: ${seatError.message}`);
+    const statuses = ((seats ?? []) as Array<{ status: string }>).map((m) => m.status);
+    if (statuses.length === 0) throw new ApiError("not_a_member", 404);
+    if (!statuses.includes("active")) {
+      // no_show / cancelled_late: only while their seat is still paid on this ride
+      const { count, error: payError } = await admin.from("payments").select("id", { count: "exact", head: true })
+        .eq("ride_group_id", rideId).eq("user_id", user.id).not("status", "in", "(refunded,failed,requires_payment)");
+      if (payError) throw new Error(`payments read failed: ${payError.message}`);
+      if (!count) throw new ApiError("not_a_member", 404);
+    }
   }
 
   const { data: receipts, error } = await admin.from("receipts").select("id, cab_index, storage_path, image_deleted_at")

@@ -19,9 +19,9 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf 120 € gesenkt; die Copy setzt den neuen Snapshot voraus. Noindex bis zur Fahrplanprüfung ab 13.12.2026.",
   seo: {
-    title: "Taxi Flughafen Bremen ↔ Oldenburg: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Bremen ↔ Oldenburg: zu viert {p4_today_span} p. P.",
     description:
-      "Taxi Flughafen Bremen ↔ Oldenburg teilen: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Mit der Bahn nur mit Umstieg in Bremen. Stand {stand}.",
+      "Taxi Flughafen Bremen ↔ Oldenburg teilen: Richtpreis {richtpreis_to_hub}, zu viert heute {p4_today}, voraussichtlich {p4_expected} pro Mitfahrer. Mit der Bahn nur mit Umstieg in Bremen. Stand {stand}.",
     primaryQueries: ["taxi flughafen bremen oldenburg"],
   },
   intro: [
@@ -93,7 +93,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom Flughafen Bremen nach Oldenburg kostet",
     paragraphs: [
       "Einen amtlichen Festpreis für die Strecke haben wir nicht gefunden. Taxi-Ruf Bremen nennt in seiner Festpreisliste {fact:festpreis-taxiruf}.",
-      "TaxiTeilen nennt als Richtpreis {richtpreis_both}, berechnet nach dem Bremer Taxitarif. Laut unserer Recherche kostet das Taxi vom Flughafen nach Oldenburg etwa {fare_range_from_hub}. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}, jeweils inklusive Servicegebühr.",
+      "TaxiTeilen nennt als Richtpreis {richtpreis_both}, berechnet nach dem Bremer Taxitarif. Laut unserer Recherche kostet das Taxi vom Flughafen nach Oldenburg etwa {fare_range_from_hub}. Zu dritt zahlst du heute {p3_today}, voraussichtlich {p3_expected}, zu zweit {p2_expected}, jeweils inklusive Servicegebühr.",
     ],
     facts: [
       {
@@ -138,7 +138,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich zu zweit oder zu dritt?",
-      a: "Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}, jeweils inklusive {fee_percent} Servicegebühr. Der Preis hängt an den Plätzen, die der Initiator anbietet; bleibt ein Platz frei, ändert sich dein Anteil nicht.",
+      a: "Zu dritt zahlst du heute {p3_today}, voraussichtlich {p3_expected}, zu zweit {p2_expected}, jeweils inklusive {fee_percent} Servicegebühr. Der Preis hängt an den Plätzen, die der Initiator anbietet; bleibt ein Platz frei, ändert sich dein Anteil nicht.",
     },
   ],
   doNotClaim: ["bis zu 75", "4,80 €", "2,70 €", "2,30 €", "Nachts fährt nichts", "keine Taxis"],

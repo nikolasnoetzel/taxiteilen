@@ -134,11 +134,15 @@ Anwalt und Steuerberater.
      Frontend-Stufe), dann `stripe-webhook`, dann alle geänderten und neuen
      Functions am selben SHA, `ADMIN_ALERT_EMAIL` und `SUPPORT_EMAIL` in den
      Vault, Frontend.
-  4. AGB-Mitteilung an alle Nutzer mindestens 30 Tage vor dem Einschalten.
-  5. Probelauf in der Sandbox, dann Schalter an.
+  4. Migration `20261217100000_democratic_settlement.sql` (Beleg-Modell als
+     einziges Modell für neue Fahrten, Puffer 20 %, Nachbelastung) und die
+     Functions `topup-checkout`, `admin-topup-action` deployen. Eine
+     AGB-Mitteilung mit Frist entfällt: es gibt noch keine echten Nutzer
+     (Entscheidung 17.12.2026); die neuen AGB gelten ab dem Einschalten.
+  5. Probelauf in der Sandbox (auch Nachbelastung off-session und per Link,
+     Apple Pay und Google Pay), dann Schalter an.
 - **Vor dem Einschalten offen** (Details `docs/settlement.md`, Abschnitt 5
-  und 10): Mail-Vorlage und Versandweg für die
-  AGB-Mitteilung; PDF-Abrechnungsbeleg (nach Steuerberater); Entscheidung zur
+  und 10): PDF-Abrechnungsbeleg (nach Steuerberater); Entscheidung zur
   Neubuchungs-Regel für Festpreis-Fahrten (`fixed_resale_cap_enabled`, aus);
   KI-Anbieter (erst für spätere Stufen).
 

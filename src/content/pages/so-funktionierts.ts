@@ -37,7 +37,7 @@ const howItWorks: HowItWorksContent = {
       id: "preis",
       heading: "Was du zahlst",
       paragraphs: [
-        "Beispiel {HAM:kiel.hub_name} nach Kiel: Der Richtpreis liegt bei {HAM:kiel.richtpreis_to_hub}. Zu viert zahlst du heute {HAM:kiel.p4_today} und am Ende voraussichtlich {HAM:kiel.p4_expected}. Die Tabelle zeigt, was du bei einem anderen Taxipreis am Ende zahlst.",
+        "Beispiel Kiel nach {HAM:kiel.hub_name}: Der Richtpreis liegt bei {HAM:kiel.richtpreis_to_hub}. Zu viert zahlst du heute {HAM:kiel.p4_today} und am Ende voraussichtlich {HAM:kiel.p4_expected}. Die Tabelle zeigt, was du bei einem anderen Taxipreis am Ende zahlst.",
         "Kostet das Taxi mehr als {HAM:kiel.cap_to_hub}, zahlen alle den Mehrbetrag zu gleichen Teilen, bis {HAM:kiel.max_fare_to_hub}. Solche Belege prüfen wir immer von Hand. Höchstens zahlst du {HAM:kiel.p4_max}.",
         "Eine Fahrt hat zwei bis acht Plätze. Reist du als Initiator zu zweit, belegst du gleich zwei davon selbst; ihr teilt euch dann den Anteil des Initiators.",
       ],

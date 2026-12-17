@@ -290,15 +290,37 @@ async function deletionInput(admin: SupabaseClient, userId: string): Promise<Del
   const { data: ownOpen, error: tError } = await admin.rpc("user_open_topups", { p_user: userId, p_all_open: true });
   if (tError && !isMissingRelation(tError)) fail("user_open_topups", tError.message);
   openTopups = Number(ownOpen ?? 0) || 0;
+  // A defaulted top-up stops blocking once its outcome for the initiator is
+  // final: the advance was paid, or no budget was left (shortfall recorded,
+  // design D.1/D.5). The rider's own claim stays open on the rider's side.
   let owedTopups = 0;
   if (ownIds.length) {
     const { data: owed, error } = await admin
       .from("settlement_topups")
-      .select("id")
+      .select("id, status, advance_shortfall_cents")
       .in("ride_group_id", ownIds)
       .in("status", ["scheduled", "processing", "action_required", "defaulted"]);
     if (error && !isMissingRelation(error)) fail("settlement_topups", error.message);
-    owedTopups = ((owed ?? []) as unknown[]).length;
+    const rows = (owed ?? []) as Array<{ id: string; status: string; advance_shortfall_cents: number | null }>;
+    const defaulted = rows.filter((t) => t.status === "defaulted").map((t) => t.id);
+    const advanced = new Set<string>();
+    if (defaulted.length) {
+      const { data: transfers, error: trError } = await admin
+        .from("settlement_topup_transfers")
+        .select("topup_id, kind, status")
+        .in("topup_id", defaulted)
+        .eq("kind", "advance");
+      if (trError && !isMissingRelation(trError)) fail("settlement_topup_transfers", trError.message);
+      const pending = new Set<string>();
+      for (const t of (transfers ?? []) as Array<{ topup_id: string; status: string }>) {
+        if (t.status === "paid") advanced.add(t.topup_id);
+        if (t.status === "pending") pending.add(t.topup_id);
+      }
+      for (const t of rows) {
+        if (t.status === "defaulted" && t.advance_shortfall_cents !== null && !pending.has(t.id)) advanced.add(t.id);
+      }
+    }
+    owedTopups = rows.filter((t) => !advanced.has(t.id)).length;
   }
 
   return {

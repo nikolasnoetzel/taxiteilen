@@ -20,9 +20,9 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf 50 € gesenkt (Kölner Tarif); die Copy setzt den neuen Snapshot voraus. Noindex bis zur Prüfung des S19-Fahrplans ab 13.12.2026.",
   seo: {
-    title: "Taxi Köln Flughafen ↔ Innenstadt: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Köln Flughafen ↔ Innenstadt: zu viert {p4_today_span} p. P.",
     description:
-      "Taxi Flughafen Köln/Bonn ↔ Köln: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Kölner Tarif ohne Nachtzuschlag. Stand {stand}.",
+      "Taxi Flughafen Köln/Bonn ↔ Köln: Richtpreis {richtpreis_to_hub}, zu viert heute {p4_today}, voraussichtlich {p4_expected} pro Mitfahrer. Kölner Tarif ohne Nachtzuschlag. Stand {stand}.",
     h1: "Taxi teilen: Flughafen Köln/Bonn ↔ Köln Innenstadt",
     primaryQueries: ["taxi köln flughafen innenstadt preis"],
   },
@@ -77,7 +77,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom Flughafen nach Köln kostet",
     paragraphs: [
       "Für die Fahrt gilt der Kölner Taxitarif: {fact:tarif}. Einen Nachtzuschlag gibt es nicht; Wartezeit im Stau kostet {fact:wartezeit}. Ab dem 01.03.2027 steigen Grund- und Kilometerpreis leicht.",
-      "TaxiTeilen nennt als Richtpreis {richtpreis_both}, berechnet nach dem Kölner Taxitarif für die {distance_km} Kilometer. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
+      "TaxiTeilen nennt als Richtpreis {richtpreis_both}, berechnet nach dem Kölner Taxitarif für die {distance_km} Kilometer. Zu dritt zahlst du heute {p3_today}, voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
     ],
     facts: [
       {
@@ -142,7 +142,7 @@ const route: RouteContent = {
     },
     {
       q: "Warum ein geteiltes Taxi, wenn die S-Bahn fährt?",
-      a: "Mit dem Taxi fährst du mit Gepäck ohne Umstieg bis zur Haustür. Zu viert zahlst du voraussichtlich {p4_expected_from_hub}; der Kölner Tarif hat keinen Nachtzuschlag.",
+      a: "Mit dem Taxi fährst du mit Gepäck ohne Umstieg bis zur Haustür. Zu viert zahlst du heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub}; der Kölner Tarif hat keinen Nachtzuschlag.",
     },
     {
       q: "Was zahle ich als Initiator auf der Strecke nach {city_name}?",

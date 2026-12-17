@@ -18,9 +18,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Stuttgart ↔ Tübingen: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Stuttgart ↔ Tübingen: zu viert {p4_today_span} p. P.",
     description:
-      "Flughafen Stuttgart nach Tübingen im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Nachts unter der Woche fährt kein Airport-Sprinter.",
+      "Flughafen Stuttgart nach Tübingen im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Nachts unter der Woche fährt kein Airport-Sprinter.",
     h1: "Taxi teilen: Flughafen Stuttgart ↔ Tübingen",
     primaryQueries: [
       "taxi flughafen stuttgart tübingen",
@@ -139,7 +139,7 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Stuttgart nach Tübingen?",
-      a: "Ab Flughafen ist der Preis nach Tübingen frei zu vereinbaren. Der Richtpreis von TaxiTeilen liegt bei {richtpreis_from_hub}, berechnet nach dem Stuttgarter Tarif. Voraussichtlich zahlst du zu zweit {p2_expected_from_hub} und zu viert {p4_expected_from_hub}, jeweils inklusive {fee_percent} Servicegebühr.",
+      a: "Ab Flughafen ist der Preis nach Tübingen frei zu vereinbaren. Der Richtpreis von TaxiTeilen liegt bei {richtpreis_from_hub}, berechnet nach dem Stuttgarter Tarif. Zu viert zahlst du heute {p4_today_from_hub}. Voraussichtlich zahlst du zu zweit {p2_expected_from_hub} und zu viert {p4_expected_from_hub}, jeweils inklusive {fee_percent} Servicegebühr.",
       sourceIds: ["S5"],
     },
     {

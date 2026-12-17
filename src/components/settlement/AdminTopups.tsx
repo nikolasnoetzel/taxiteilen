@@ -88,7 +88,7 @@ function TopupRow({ row, onDone }: { row: AdminTopupRow; onDone: () => void }) {
           {row.failure_code ? ` (${row.decline_code ?? row.failure_code})` : ""}
         </dd>
         <dt className="text-muted-foreground">Frist</dt>
-        <dd>{row.due_at ? formatDeadline(row.due_at) : "–"}</dd>
+        <dd>{row.due_at ? formatDeadline(row.due_at) : "keine Frist"}</dd>
         <dt className="text-muted-foreground">Versuche / Erinnerungen</dt>
         <dd>
           {row.offsession_attempts} / {row.reminders_sent}

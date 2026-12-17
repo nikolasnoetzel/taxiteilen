@@ -16,7 +16,7 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Hamburg ↔ Kiel: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Hamburg ↔ Kiel: zu viert {p4_today_span} p. P.",
     description:
       "Hamburg Airport nach Kiel im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert heute {p4_today_from_hub}, am Ende voraussichtlich {p4_expected_from_hub}. Letzter Kielius {fact:kielius-letzter}, letzte S1 {fact:letzte-s1} (Fr/Sa {fact:letzte-s1-fr}).",
     h1: "Taxi teilen: Hamburg Airport ↔ Kiel",
@@ -203,7 +203,7 @@ const route: RouteContent = {
     },
     {
       q: "Wie komme ich früh morgens von Kiel zum Flughafen?",
-      a: "Mit dem Kielius um 2:45 Uhr ab Kiel ZOB, an Hamburg Airport um 4:20 Uhr. Mit der Bahn fährt an einem Mittwoch der RE70 um 3:05 Uhr ab Kiel Hbf; mit Umstieg in die S1 bist du um 5:09 Uhr am Flughafen. Oder ihr teilt euch ein Taxi: Richtpreis {richtpreis_to_hub}, zu viert zahlst du voraussichtlich {p4_expected}.",
+      a: "Mit dem Kielius um 2:45 Uhr ab Kiel ZOB, an Hamburg Airport um 4:20 Uhr. Mit der Bahn fährt an einem Mittwoch der RE70 um 3:05 Uhr ab Kiel Hbf; mit Umstieg in die S1 bist du um 5:09 Uhr am Flughafen. Oder ihr teilt euch ein Taxi: Richtpreis {richtpreis_to_hub}, zu viert zahlst du heute {p4_today}, voraussichtlich {p4_expected}.",
       sourceIds: ["S1", "S9"],
     },
   ],

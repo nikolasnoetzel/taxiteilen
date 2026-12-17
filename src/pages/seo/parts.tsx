@@ -495,28 +495,31 @@ export function FaqList({ items, name }: { items: { q: string; a: string }[]; na
  */
 export function SeatPriceTable({ pricing, dir, caption }: { pricing: RoutePricingSnap; dir: Direction; caption?: ReactNode }) {
   const rows = SEAT_COUNTS.map((n) => receiptSeatPrice(pricing, dir, n));
-  const num = "text-right";
+  // Short headers, tabular figures and tight padding keep four columns within
+  // 288 px; the wrapper scrolls sideways instead of clipping "Höchstens".
+  const num = "text-right tabular-nums";
+  const cell = `${num} whitespace-nowrap`;
   return (
-    <div className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-lift">
-      <table className="w-full border-collapse text-left text-[15px]">
+    <div className="overflow-x-auto rounded-2xl border border-border/70 bg-card shadow-lift">
+      <table className="w-full border-collapse text-left text-[13px] min-[360px]:text-[14px] sm:text-[15px]">
         {caption && (
-          <caption className="border-b border-border/70 px-4 py-3 text-left text-sm leading-snug text-muted-foreground sm:px-5">
+          <caption className="border-b border-border/70 px-3 py-3 text-left text-sm leading-snug text-muted-foreground sm:px-5">
             {caption}
           </caption>
         )}
         <thead>
-          <tr className="border-b border-border/70 bg-secondary/40 text-[13px] text-muted-foreground">
-            <th scope="col" className="px-4 py-3 font-semibold sm:px-5">
-              Plätze im Taxi
+          <tr className="border-b border-border/70 bg-secondary/40 text-[12px] text-muted-foreground sm:text-[13px]">
+            <th scope="col" className="px-2.5 py-3 font-semibold sm:px-5">
+              Plätze
             </th>
-            <th scope="col" className={cn("px-2 py-3 font-semibold", num)}>
-              Heute zahlst du
+            <th scope="col" className={cn("px-1 py-3 font-semibold sm:px-2", num)}>
+              Heute
               <span className="block font-normal">mit Puffer</span>
             </th>
-            <th scope="col" className={cn("px-2 py-3 font-semibold", num)}>
-              Voraussichtlich
+            <th scope="col" className={cn("px-1 py-3 font-semibold sm:px-2", num)}>
+              Voraus&shy;sichtlich
             </th>
-            <th scope="col" className={cn("px-4 py-3 font-semibold sm:px-5", num)}>
+            <th scope="col" className={cn("px-2.5 py-3 font-semibold sm:px-5", num)}>
               Höchstens
             </th>
           </tr>
@@ -524,12 +527,12 @@ export function SeatPriceTable({ pricing, dir, caption }: { pricing: RoutePricin
         <tbody>
           {rows.map((p) => (
             <tr key={p.seats} className={cn("border-b border-border/60 align-top last:border-b-0", p.seats === 4 && "bg-accent/15")}>
-              <th scope="row" className="px-4 py-3.5 font-semibold sm:px-5">
+              <th scope="row" className="px-2.5 py-3.5 font-semibold sm:px-5">
                 {p.seats}
               </th>
-              <td className={cn("px-2 py-3.5 font-semibold", num)}>{formatEur(p.todayCents, "always")}</td>
-              <td className={cn("px-2 py-3.5", num)}>{formatEur(p.expectedCents, "always")}</td>
-              <td className={cn("px-4 py-3.5 sm:px-5", num)}>{formatEur(p.maxCents, "always")}</td>
+              <td className={cn("px-1 py-3.5 font-semibold sm:px-2", cell)}>{formatEur(p.todayCents, "always")}</td>
+              <td className={cn("px-1 py-3.5 sm:px-2", cell)}>{formatEur(p.expectedCents, "always")}</td>
+              <td className={cn("px-2.5 py-3.5 sm:px-5", cell)}>{formatEur(p.maxCents, "always")}</td>
             </tr>
           ))}
         </tbody>

@@ -21,9 +21,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Frankfurt ↔ Innenstadt: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Frankfurt ↔ Zentrum: zu viert {p4_today_span} p. P.",
     description:
-      "Taxi Flughafen Frankfurt ↔ Innenstadt: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Die S8 fährt auch nachts zum Hauptbahnhof. Stand {stand}.",
+      "Taxi Flughafen Frankfurt ↔ Innenstadt: Richtpreis {richtpreis_to_hub}, zu viert heute {p4_today}, voraussichtlich {p4_expected} pro Mitfahrer. Die S8 fährt auch nachts zum Hauptbahnhof. Stand {stand}.",
     h1: "Taxi teilen: Flughafen Frankfurt ↔ Frankfurt Innenstadt",
     primaryQueries: ["taxi flughafen frankfurt innenstadt", "taxi frankfurt flughafen innenstadt preis"],
   },
@@ -48,7 +48,7 @@ const route: RouteContent = {
     paragraphs: [
       "Die S8 fährt vom Flughafen auch nachts zum Hauptbahnhof. Laut RMV fährt sie von Montag bis Freitag jede Nacht, stündlich oder halbstündlich. In den Nächten auf Samstag und Sonntag und vor Feiertagen fahren die S-Bahnen durchgehend.",
       "In der Nacht auf Mittwoch fährt die S8 zum Hauptbahnhof unter anderem um {fact:s8-hbf-mi}. Einige dieser Fahrten starten am Fernbahnhof, etwa 5 Minuten zu Fuß. In der Nacht auf Samstag fährt sie {fact:s8-hbf-sa}.",
-      "Länger als etwa eine Stunde wartest du in den geprüften Nächten nicht. Mit Gepäck, nach einem langen Flug oder mit einem Ziel abseits der S-Bahn ist das Taxi trotzdem bequemer, und zu viert kostet es pro Kopf voraussichtlich {p4_expected_from_hub}.",
+      "Länger als etwa eine Stunde wartest du in den geprüften Nächten nicht. Mit Gepäck, nach einem langen Flug oder mit einem Ziel abseits der S-Bahn ist das Taxi trotzdem bequemer, und zu viert kostet es pro Kopf heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub}.",
     ],
     facts: [
       {
@@ -109,7 +109,7 @@ const route: RouteContent = {
     paragraphs: [
       "Ab Flughafen läuft der Taxameter nach dem Frankfurter Tarif: {fact:tarif}, Wartezeit im Verkehr {fact:wartezeit}. Einen festen Preis in die Stadt nennt der Flughafen nicht; die Fahrt dauert laut Flughafen {fact:fahrzeit}.",
       "TaxiTeilen nennt als Richtpreis {richtpreis_both}, berechnet nach dem Frankfurter Tarif. Zu Zielen weiter draußen kann der Taxameter mehr zeigen; dann teilen sich alle den Mehrbetrag zu gleichen Teilen.",
-      "Als Initiator kannst du das Taxi vorbestellen und nach einem Festpreis fragen, dann wissen alle vorher, was es kostet. Das ist in Frankfurt erlaubt: {fact:festpreis-vorbestellt}. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
+      "Als Initiator kannst du das Taxi vorbestellen und nach einem Festpreis fragen, dann wissen alle vorher, was es kostet. Das ist in Frankfurt erlaubt: {fact:festpreis-vorbestellt}. Zu dritt zahlst du heute {p3_today}, voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
     ],
     facts: [
       {

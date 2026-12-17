@@ -204,7 +204,10 @@ Belegfotos veröffentlicht.
 >   Höchstbetrag) bewahren wir zusammen mit den Zahlungsdaten der Fahrt auf.
 > - **Nachzahlungen:** Beträge und Zahlungsdaten wie alle Buchungsdaten
 >   [STEUERLICHE FRIST]. Eine Verwarnung wegen einer nicht bezahlten
->   Nachzahlung zählt 180 Tage.
+>   Nachzahlung speichern wir wie jede andere Verwarnung, solange dein Konto
+>   besteht. Verwarnungen zählen ohne Zeitgrenze zusammen: Ab der dritten
+>   sperren wir das Konto. Eine Verwarnung gibt es nur, wenn wir dir den
+>   Betrag der Nachzahlung vorher mitgeteilt hatten.
 > - **Taxinummer, die der Initiator eingibt:** löschen wir zusammen mit dem
 >   Foto.
 > - **Kontolöschung:** Fotos, deren Frist noch läuft, bewahren wir bis zum Ende

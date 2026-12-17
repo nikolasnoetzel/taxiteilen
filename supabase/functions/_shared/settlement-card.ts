@@ -23,6 +23,61 @@ import {
 } from "./settlement-io.ts";
 import { initiatorSignals, rideCheckContext, tariffPeriod } from "./settlement-flow.ts";
 
+/** Amendment 20: window of the initiator's above-cap history on the card. */
+export const ABOVE_CAP_HISTORY_DAYS = 180;
+
+/**
+ * Earlier above-cap decisions of this initiator (other rides, decided within
+ * ABOVE_CAP_HISTORY_DAYS): settlements whose counted fare exceeded the cap.
+ * Null when the lookup fails (the card still renders).
+ */
+export async function initiatorAboveCapCount(
+  admin: SupabaseClient,
+  initiatorId: string,
+  excludeRideId: string,
+  now: Date = new Date(),
+): Promise<number | null> {
+  const { data: rides, error } = await admin.from("ride_groups").select("id").eq("initiator_id", initiatorId)
+    .neq("id", excludeRideId);
+  if (error) return null;
+  const ids = ((rides ?? []) as Array<{ id: string }>).map((r) => r.id);
+  if (ids.length === 0) return 0;
+  const since = new Date(now.getTime() - ABOVE_CAP_HISTORY_DAYS * 86_400_000).toISOString();
+  const { data, error: sError } = await admin.from("ride_settlements").select("counted_amount_cents, r_cap_cents")
+    .in("ride_group_id", ids).gte("decided_at", since);
+  if (sError) return null;
+  return ((data ?? []) as Array<{ counted_amount_cents: number | null; r_cap_cents: number }>)
+    .filter((r) => (r.counted_amount_cents ?? 0) > r.r_cap_cents).length;
+}
+
+/** D2 fields of the card both variants carry (rules version, R_max, range). */
+export function rulesFields(
+  terms: { rulesVersion: number; rMaxCents: number | null },
+  group: { fare_range_low_cents?: number | null; fare_range_high_cents?: number | null },
+): Record<string, unknown> {
+  const v2 = terms.rulesVersion === 2;
+  return {
+    rules_version: terms.rulesVersion,
+    r_max_cents: v2 ? terms.rMaxCents : null,
+    fare_range_low_cents: v2 ? group.fare_range_low_cents ?? null : null,
+    fare_range_high_cents: v2 ? group.fare_range_high_cents ?? null : null,
+  };
+}
+
+/** Per-booking top-up preview of a plan (v2, only bookings with a top-up). */
+export function topupsPreviewOf(
+  plan: { bookings: Array<{ id: string; topup_cents?: number; topup_share_cents?: number; topup_fee_cents?: number }> },
+  bookings: Array<{ payment_id: string; num_persons: number }>,
+): Array<{ payment_id: string; persons: number; amount_cents: number; share_cents: number; fee_cents: number }> {
+  return plan.bookings.filter((b) => (b.topup_cents ?? 0) > 0).map((b) => ({
+    payment_id: b.id,
+    persons: bookings.find((x) => x.payment_id === b.id)?.num_persons ?? 0,
+    amount_cents: b.topup_cents ?? 0,
+    share_cents: b.topup_share_cents ?? 0,
+    fee_cents: b.topup_fee_cents ?? 0,
+  }));
+}
+
 export interface ReceiptRow {
   id: string;
   cab_index: number;
@@ -196,18 +251,22 @@ export async function settlementCard(
     })),
     blind_read_required: blindRequired,
     review_mode: mode,
+    ...rulesFields(terms, group),
   };
   if (blindRequired) return base;
 
   // ----- full card -----
   const F = declaredShared(settlement);
-  const [attestations, objections, disputes, signals, bookings, persons] = await Promise.all([
+  const [attestations, objections, disputes, signals, bookings, persons, aboveCap] = await Promise.all([
     admin.from("rider_attestations").select("*").eq("ride_group_id", group.id),
     admin.from("receipt_objections").select("*").eq("ride_group_id", group.id).order("created_at"),
     admin.from("disputes").select("id, raised_by, reason, status, created_at").eq("ride_group_id", group.id),
     initiatorSignals(admin, group.initiator_id, group.id).catch(() => null),
     heldBookings(admin, group.id),
     initiatorPersons(admin, group.id, group.initiator_id),
+    terms.rulesVersion === 2
+      ? initiatorAboveCapCount(admin, group.initiator_id, group.id).catch(() => null)
+      : Promise.resolve(null),
   ]);
   const similar: unknown[] = [];
   const tseReputation: unknown[] = [];
@@ -269,6 +328,10 @@ export async function settlementCard(
       user_id: b.user_id, membership_id: b.membership_id, payment_id: b.payment_id, kind: b.kind,
       persons: b.num_persons, payment_status: b.payment_status, amount_cents: b.amount_cents, resold_persons: b.resold_persons,
     })),
+    initiator_above_cap_180d: aboveCap,
+    topups_preview: terms.rulesVersion === 2 && preview && preview.countedFareCents > terms.rCapCents
+      ? topupsPreviewOf(preview, bookings)
+      : null,
     preview: preview
       ? {
         label: "voraussichtlich",

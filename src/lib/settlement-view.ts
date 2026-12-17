@@ -740,20 +740,36 @@ export type ReceiptPaymentFields = Pick<
   "status" | "amount_cents" | "final_share_cents" | "final_fee_cents" | "settlement_refund_cents" | "settlement_refund_status"
 >;
 
-/** Settled when the payment carries final amounts and the refund is through (or nothing to refund). */
-export function isSettledPayment(p: ReceiptPaymentFields | null | undefined): boolean {
+/** Top-up states in which money is still owed (the booking is not done). */
+export const OPEN_TOPUP_STATUSES = ["scheduled", "processing", "action_required", "defaulted"] as const;
+
+type TopupBrief = { status: string; amount_cents?: number | null } | null | undefined;
+
+function topupOpen(topup: TopupBrief): boolean {
+  return !!topup && (OPEN_TOPUP_STATUSES as readonly string[]).includes(topup.status);
+}
+
+/**
+ * Settled when the payment carries final amounts, the refund is through (or
+ * nothing to refund) and no top-up of it is still open.
+ */
+export function isSettledPayment(p: ReceiptPaymentFields | null | undefined, topup?: TopupBrief): boolean {
   if (!p || p.final_share_cents == null) return false;
+  if (topupOpen(topup)) return false;
   const st = p.settlement_refund_status;
   return st === "succeeded" || st === "manual_paid" || st === "not_needed_chargeback" || st === "not_needed_refunded" ||
     (p.settlement_refund_cents ?? 0) === 0;
 }
 
-/** "47,44 € gezahlt, 12,94 € zurück" */
-export function settledMoneyText(p: ReceiptPaymentFields): string {
+/** "47,44 € gezahlt, 12,94 € zurück" (plus ", 5,18 € nachgezahlt" after a paid top-up) */
+export function settledMoneyText(p: ReceiptPaymentFields, topup?: TopupBrief): string {
   const back = p.settlement_refund_cents ?? 0;
-  return back > 0
+  const base = back > 0
     ? `${formatEuro(p.amount_cents)} gezahlt, ${formatEuro(back)} zurück`
     : `${formatEuro(p.amount_cents)} gezahlt`;
+  return topup?.status === "succeeded" && (topup.amount_cents ?? 0) > 0
+    ? `${base}, ${formatEuro(topup.amount_cents!)} nachgezahlt`
+    : base;
 }
 
 /** "Deine letzte Buchung" for a late cancel or no-show on a receipt ride (F.9). */
@@ -820,6 +836,18 @@ export function chipOf(row: Pick<SettlementActionRow, "chip" | "due_at" | "amoun
       return { label: amount != null ? `Erstattung verzögert (${formatEuro(amount)})` : "Erstattung verzögert", tone: "amber" };
     case "refunded":
       return { label: amount != null ? `Erstattet ${formatEuro(amount)}` : "Erstattet", tone: "success" };
+    // Top-up chips (amount_cents is the top-up amount here, never a refund)
+    case "topup_scheduled":
+      return {
+        label: amount != null ? `Nachbelastung angekündigt: ${formatEuro(amount)}` : "Nachbelastung angekündigt",
+        tone: "neutral",
+      };
+    case "topup_open":
+      return { label: amount != null ? `Nachzahlung offen: ${formatEuro(amount)}` : "Nachzahlung offen", tone: "amber" };
+    case "topup_paid":
+      return { label: amount != null ? `Nachgezahlt ${formatEuro(amount)}` : "Nachgezahlt", tone: "success" };
+    case "topup_waived":
+      return { label: "Keine Nachzahlung", tone: "success" };
     default:
       return null;
   }
@@ -899,10 +927,25 @@ export function riderTopupState(input: {
         topupId: t.id,
       };
     case "action_required":
+      if (t.failure_code === "not_notified") {
+        // The amount notice never went out: nothing was charged, no failed
+        // charge to talk about. The receipt and the objection come first.
+        return {
+          title: "Bitte nachzahlen",
+          text:
+            "Das Taxi war teurer als die Obergrenze, den Mehrbetrag teilen sich alle Plätze gleich. " +
+            `Von deiner Zahlungsart haben wir dafür nichts abgebucht. Bitte zahl ${amount}` +
+            (t.due_at ? ` bis ${formatDeadline(t.due_at)}.` : ".") +
+            " Schau dir vorher den Beleg an. Stimmt etwas nicht, melde dich bei uns.",
+          tone: "amber",
+          payable: t.payable,
+          topupId: t.id,
+        };
+      }
       return {
         title: "Bitte nachzahlen",
         text:
-          `Die Nachbuchung von deiner Karte hat nicht geklappt. Bitte zahl ${amount}` +
+          `Die Nachbuchung von deiner Zahlungsart hat nicht geklappt. Bitte zahl ${amount}` +
           (t.due_at ? ` bis ${formatDeadline(t.due_at)}.` : "."),
         tone: "amber",
         payable: t.payable,
@@ -936,20 +979,31 @@ export function riderTopupState(input: {
  */
 export function initiatorTopupText(
   topups: InitiatorTopupSummary | null | undefined,
-  opts: { advanceEnabled?: boolean } = {},
+  opts: { advanceEnabled?: boolean; now?: Date } = {},
 ): string | null {
   if (!topups || topups.count <= 0) return null;
-  const paid = Math.max(0, topups.count - topups.open_count);
+  // Only succeeded top-ups count as paid; waived/canceled and defaulted are
+  // listed on their own (older rows without the counts: open vs. not open).
+  const paid = topups.paid_count ?? Math.max(0, topups.count - topups.open_count);
+  const waived = topups.waived_count ?? 0;
+  const defaulted = topups.defaulted_count ?? 0;
   const riders = topups.count === 1 ? "Mitfahrer" : "Mitfahrern";
-  const parts = [`Für die Mehrkosten laut Beleg: ${paid} von ${topups.count} ${riders} haben nachgezahlt.`];
+  const verb = paid === 1 ? "hat" : "haben";
+  const parts = [`Für die Mehrkosten laut Beleg: ${paid} von ${topups.count} ${riders} ${verb} nachgezahlt.`];
+  if (waived > 0) parts.push(waived === 1 ? "Eine Nachzahlung haben wir erlassen." : `${waived} Nachzahlungen haben wir erlassen.`);
+  if (defaulted > 0) {
+    parts.push(defaulted === 1 ? "Eine Nachzahlung ist nach der Frist noch offen." : `${defaulted} Nachzahlungen sind nach der Frist noch offen.`);
+  }
+  const now = (opts.now ?? new Date()).getTime();
+  const deadlineAhead = !!topups.open_until && Date.parse(topups.open_until) > now;
   if (topups.open_count > 0) {
     if (topups.owed_cents > 0) {
       parts.push(
         `${formatEuro(topups.owed_cents)} bekommst du, sobald die Nachzahlungen da sind` +
-          (topups.open_until ? ` (Frist bis ${formatDeadline(topups.open_until)}).` : "."),
+          (deadlineAhead ? ` (Frist bis ${formatDeadline(topups.open_until!)}).` : "."),
       );
     }
-    if (opts.advanceEnabled) {
+    if (opts.advanceEnabled && topups.advanced_cents <= 0 && (deadlineAhead || !topups.open_until)) {
       parts.push("Zahlt jemand bis zur Frist nicht, zahlen wir dir den fehlenden Betrag bis zu unserer Servicegebühr für diese Fahrt vor.");
     }
   } else if (topups.owed_cents > 0) {

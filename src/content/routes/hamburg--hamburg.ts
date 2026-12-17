@@ -13,9 +13,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Hamburg ↔ Hauptbahnhof: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Hamburg ↔ Hauptbahnhof: zu viert {p4_today_span} p. P.",
     description:
-      "Hamburg Airport in die Stadt im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Letzte S1 {fact:letzte-s1} (Fr/Sa {fact:letzte-s1-fr}), erste {fact:erste-s1}.",
+      "Hamburg Airport in die Stadt im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Letzte S1 {fact:letzte-s1} (Fr/Sa {fact:letzte-s1-fr}), erste {fact:erste-s1}.",
     h1: "Taxi teilen: Hamburg Airport ↔ Hamburg",
     primaryQueries: ["taxi flughafen hamburg zum hauptbahnhof", "kosten taxi hamburg flughafen innenstadt"],
   },
@@ -122,7 +122,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahlt der Initiator?",
-      a: "Er zahlt keine Servicegebühr. Der echte Taxipreis laut Beleg wird auf alle angebotenen Plätze gleich verteilt, auch auf seinen; einen freien Platz trägt er mit. Zeigt der Taxameter mehr als {cap_from_hub}, teilen sich alle den Mehrbetrag, er bleibt nicht darauf sitzen.",
+      a: "Er zahlt keine Servicegebühr. Der echte Taxipreis laut Beleg wird auf alle angebotenen Plätze gleich verteilt, auch auf seinen; einen freien Platz trägt er mit. Zeigt der Taxameter mehr als {cap_from_hub}, teilen sich alle den Mehrbetrag zu gleichen Teilen, bis zur Höchstgrenze von {max_fare_from_hub} automatisch; was darüber liegt, prüfen wir im Einzelfall.",
     },
     {
       q: "Wann fährt die letzte S1 vom Flughafen in die Stadt?",

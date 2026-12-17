@@ -20,9 +20,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Frankfurt ↔ Wiesbaden: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Frankfurt ↔ Wiesbaden: zu viert {p4_today_span} p. P.",
     description:
-      "Taxi Flughafen Frankfurt ↔ Wiesbaden: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Taxi etwa {duration_min} Minuten, S8 nachts 40 bis 43 Minuten.",
+      "Taxi Flughafen Frankfurt ↔ Wiesbaden: Richtpreis {richtpreis_to_hub}, zu viert heute {p4_today}, voraussichtlich {p4_expected} pro Mitfahrer. Taxi etwa {duration_min} Minuten, S8 nachts 40 bis 43 Minuten.",
     h1: "Taxi teilen: Flughafen Frankfurt ↔ Wiesbaden",
     primaryQueries: [
       "taxi flughafen frankfurt wiesbaden",
@@ -99,7 +99,7 @@ const route: RouteContent = {
   taxiContext: {
     heading: "Was ein Taxi vom Flughafen Frankfurt nach Wiesbaden kostet",
     paragraphs: [
-      "Die Wiesbadener Taxi-Zentrale nennt für Fahrten zwischen Wiesbaden-Mitte, -Nord oder -Süd und dem Flughafen einen Festpreis {fact:festpreis-wiesbaden}, in beide Richtungen. TaxiTeilen nennt als Richtpreis {richtpreis_both}; zum Flughafen haben wir ihn aus diesem Festpreis abgeleitet. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
+      "Die Wiesbadener Taxi-Zentrale nennt für Fahrten zwischen Wiesbaden-Mitte, -Nord oder -Süd und dem Flughafen einen Festpreis {fact:festpreis-wiesbaden}, in beide Richtungen. TaxiTeilen nennt als Richtpreis {richtpreis_both}; zum Flughafen haben wir ihn aus diesem Festpreis abgeleitet. Zu dritt zahlst du heute {p3_today}, voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
       "Für die Fahrt ab Flughafen bestellst du als Initiator am besten ein Wiesbadener Taxi zum Festpreis vor. Vom Frankfurter Taxistand läuft der Frankfurter Tarif, {fact:tarif}, und der kann auf {distance_km} Kilometern deutlich mehr ergeben.",
     ],
     facts: [

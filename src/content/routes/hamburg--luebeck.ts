@@ -14,9 +14,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Hamburg ↔ Lübeck: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Hamburg ↔ Lübeck: zu viert {p4_today_span} p. P.",
     description:
-      "Hamburg Airport nach Lübeck im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Keine Direktbahn: S1 zum Hauptbahnhof, dort umsteigen.",
+      "Hamburg Airport nach Lübeck im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Keine Direktbahn: S1 zum Hauptbahnhof, dort umsteigen.",
     h1: "Taxi teilen: Hamburg Airport ↔ Lübeck",
     primaryQueries: ["taxi flughafen hamburg nach lübeck", "taxi lübeck hamburg flughafen preise"],
   },

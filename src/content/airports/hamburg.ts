@@ -22,7 +22,7 @@ const hamburg: AirportContent = {
   seo: {
     title: "Taxi Flughafen Hamburg: Kosten, Festpreis, letzte S-Bahn",
     description:
-      "Taxi vom Flughafen Hamburg in die Stadt: Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Letzte S1 {fact:letzte-s1} (Fr/Sa {fact:letzte-s1-fr}), erste {fact:erste-s1}.",
+      "Taxi vom Flughafen Hamburg in die Stadt: Richtpreis {richtpreis_from_hub}, zu viert heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Letzte S1 {fact:letzte-s1} (Fr/Sa {fact:letzte-s1-fr}), erste {fact:erste-s1}.",
     h1: "Taxi vom Flughafen Hamburg: Kosten, letzte S-Bahn und Taxi teilen",
     primaryQueries: [
       "taxi flughafen hamburg kosten",
@@ -35,7 +35,7 @@ const hamburg: AirportContent = {
   },
   intro: [
     "Für ein Taxi von Hamburg Airport (Flughafen Hamburg) zum Hauptbahnhof nennt TaxiTeilen einen Richtpreis von {richtpreis_from_hub} für das ganze Taxi; teilen sich vier Leute die Fahrt, zahlst du heute {p4_today_from_hub} und am Ende voraussichtlich {p4_expected_from_hub} inklusive Servicegebühr. Abgerechnet wird der echte Preis laut Beleg. Die S1 fährt nachts zuletzt um {fact:letzte-s1}, in der Nacht auf Samstag um {fact:letzte-s1-fr}, und morgens wieder ab {fact:erste-s1}.",
-    "Von Hamburg Airport teilst du dir das Taxi nach Hamburg, Kiel oder Lübeck mit Leuten, die zur selben Zeit landen. Deinen Platz buchst du vorab, der Preis steht vorher fest.",
+    "Von Hamburg Airport teilst du dir das Taxi nach Hamburg, Kiel oder Lübeck mit Leuten, die zur selben Zeit landen. Deinen Platz buchst du vorab und siehst dabei den Richtpreis und was du heute zahlst. Abgerechnet wird nach dem echten Taxibeleg, geteilt zu gleichen Teilen.",
   ],
   facts: [
     {
@@ -223,7 +223,7 @@ const hamburg: AirportContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Hamburger Flughafen in die Stadt?",
-      a: "Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_from_hub} für das ganze Taxi bis zum Hauptbahnhof, berechnet nach der Hamburger Taxenordnung. Zu viert zahlst du voraussichtlich {p4_expected_from_hub}, zu dritt {p3_expected_from_hub}. Ein Taxi, das du allein am Stand nimmst, fährt nach Taxameter.",
+      a: "Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_from_hub} für das ganze Taxi bis zum Hauptbahnhof, berechnet nach der Hamburger Taxenordnung. Zu viert zahlst du heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub}, zu dritt {p3_expected_from_hub}. Ein Taxi, das du allein am Stand nimmst, fährt nach Taxameter.",
       sourceIds: ["S7"],
     },
     {
@@ -238,7 +238,7 @@ const hamburg: AirportContent = {
     },
     {
       q: "Gibt es einen Festpreis für das Taxi nach Kiel oder Lübeck?",
-      a: "Laut Hamburg Airport kannst du für Ziele außerhalb Hamburgs einen Festpreis mit dem Taxi vereinbaren. Bei TaxiTeilen liegt der Richtpreis ab Flughafen nach Kiel bei {kiel.richtpreis_from_hub} und nach Lübeck bei {luebeck.richtpreis_from_hub}; zu viert zahlst du voraussichtlich {kiel.p4_expected_from_hub} beziehungsweise {luebeck.p4_expected_from_hub}. Ein vereinbarter Festpreis steht dann auch auf dem Beleg.",
+      a: "Laut Hamburg Airport kannst du für Ziele außerhalb Hamburgs einen Festpreis mit dem Taxi vereinbaren. Bei TaxiTeilen liegt der Richtpreis ab Flughafen nach Kiel bei {kiel.richtpreis_from_hub} und nach Lübeck bei {luebeck.richtpreis_from_hub}; zu viert zahlst du nach Kiel heute {kiel.p4_today_from_hub} und voraussichtlich {kiel.p4_expected_from_hub}, nach Lübeck heute {luebeck.p4_today_from_hub} und voraussichtlich {luebeck.p4_expected_from_hub}. Ein vereinbarter Festpreis steht dann auch auf dem Beleg.",
       sourceIds: ["S5"],
     },
     {
@@ -248,7 +248,7 @@ const hamburg: AirportContent = {
     },
     {
       q: "Kann ich mir am Hamburger Flughafen ein Taxi mit anderen teilen?",
-      a: "Ja. Bei TaxiTeilen legt der Initiator eine Fahrt an und bestellt das Taxi, die Mitfahrer buchen einen Platz und zahlen ihren Anteil vorab. Zu viert zahlst du ab Flughafen in die Stadt voraussichtlich {p4_expected_from_hub}, nach Kiel {kiel.p4_expected_from_hub}; abgerechnet wird der echte Preis laut Beleg.",
+      a: "Ja. Bei TaxiTeilen legt der Initiator eine Fahrt an und bestellt das Taxi, die Mitfahrer buchen einen Platz und zahlen ihren Anteil vorab. Zu viert zahlst du ab Flughafen in die Stadt heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub}, nach Kiel {kiel.p4_expected_from_hub}; abgerechnet wird der echte Preis laut Beleg.",
     },
   ],
   doNotClaim: ["Die S1 fährt die ganze Nacht", "SH-Tarif", "bis zu 75"],

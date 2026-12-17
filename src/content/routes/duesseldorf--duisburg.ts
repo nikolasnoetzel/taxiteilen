@@ -22,9 +22,9 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf 60 € gesenkt (Duisburger Tarif, Richtung Duisburg → Flughafen); ab Flughafen nennt der Flughafen ca. 70 €. Die Copy setzt den neuen Snapshot voraus.",
   seo: {
-    title: "Taxi Flughafen Düsseldorf ↔ Duisburg: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Düsseldorf ↔ Duisburg: zu viert {p4_today_span} p. P.",
     description:
-      "Taxi Flughafen Düsseldorf ↔ Duisburg: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Nachts von etwa 1:30 bis 4:15 Uhr keine Bahn. Stand {stand}.",
+      "Taxi Flughafen Düsseldorf ↔ Duisburg: Richtpreis {richtpreis_to_hub}, zu viert heute {p4_today}, voraussichtlich {p4_expected} pro Mitfahrer. Nachts von etwa 1:30 bis 4:15 Uhr keine Bahn. Stand {stand}.",
     primaryQueries: ["taxi flughafen düsseldorf nach duisburg", "taxi duisburg düsseldorf flughafen festpreis"],
   },
   intro: [
@@ -167,7 +167,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich zu zweit oder zu dritt?",
-      a: "Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}, jeweils inklusive {fee_percent} Servicegebühr. Der Preis hängt an den Plätzen, die der Initiator anbietet; bleibt ein Platz frei, ändert sich dein Anteil nicht.",
+      a: "Zu dritt zahlst du heute {p3_today}, voraussichtlich {p3_expected}, zu zweit {p2_expected}, jeweils inklusive {fee_percent} Servicegebühr. Der Preis hängt an den Plätzen, die der Initiator anbietet; bleibt ein Platz frei, ändert sich dein Anteil nicht.",
     },
   ],
   doNotClaim: ["bis zu 75", "Am Flughafen Düsseldorf gibt es nachts keine Taxis.", "keine Taxis"],

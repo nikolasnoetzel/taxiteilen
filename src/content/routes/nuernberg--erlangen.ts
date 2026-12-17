@@ -12,9 +12,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Nürnberg ↔ Erlangen: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Nürnberg ↔ Erlangen: zu viert {p4_today_span} p. P.",
     description:
-      "Flughafen Nürnberg nach Erlangen im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Letzter Bus 30 um {fact:letzter-bus30}.",
+      "Flughafen Nürnberg nach Erlangen im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Letzter Bus 30 um {fact:letzter-bus30}.",
     h1: "Taxi teilen: Flughafen Nürnberg ↔ Erlangen",
     primaryQueries: ["taxi flughafen nürnberg nach erlangen", "taxi erlangen nürnberg flughafen preis"],
   },

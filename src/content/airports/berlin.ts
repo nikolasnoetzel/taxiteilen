@@ -36,7 +36,7 @@ const berlin: AirportContent = {
   },
   intro: [
     "Für ein Taxi zwischen der Berliner City und dem Flughafen BER nennt berlin.de als Richtwert {fact:richtwerte}. Ab BER rechnet jedes Taxi nach Tarifstufe 3 mit {fact:zuschlag-ber} Zuschlag; einen Nachttarif gibt es nicht. Nach Mitternacht fährt der FEX noch etwa stündlich zum Hauptbahnhof und der Nachtbus N60 alle 30 Minuten zum Alexanderplatz (Stand {stand}).",
-    "Mit TaxiTeilen teilst du dir das Taxi nach Berlin oder Potsdam. Ab BER nach Berlin liegt unser Richtpreis bei {richtpreis_from_hub}, zu viert zahlst du voraussichtlich {p4_expected_from_hub}; nach Potsdam bei {potsdam.richtpreis_from_hub}, zu viert voraussichtlich {potsdam.p4_expected_from_hub} pro Mitfahrer. Abgerechnet wird der echte Preis laut Beleg.",
+    "Mit TaxiTeilen teilst du dir das Taxi nach Berlin oder Potsdam. Ab BER nach Berlin liegt unser Richtpreis bei {richtpreis_from_hub}, zu viert zahlst du heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub}; nach Potsdam bei {potsdam.richtpreis_from_hub}, zu viert voraussichtlich {potsdam.p4_expected_from_hub} pro Mitfahrer. Abgerechnet wird der echte Preis laut Beleg.",
   ],
   facts: [
     {
@@ -276,7 +276,7 @@ const berlin: AirportContent = {
     },
     {
       q: "Was kostet ein Taxi vom BER nach Potsdam?",
-      a: "Einen amtlichen Festpreis nach Potsdam haben wir nicht gefunden; ab BER gilt die Tarifstufe 3. Bei TaxiTeilen liegt der Richtpreis ab BER bei {potsdam.richtpreis_from_hub}. Zu viert zahlst du voraussichtlich {potsdam.p4_expected_from_hub}, zu dritt {potsdam.p3_expected_from_hub}.",
+      a: "Einen amtlichen Festpreis nach Potsdam haben wir nicht gefunden; ab BER gilt die Tarifstufe 3. Bei TaxiTeilen liegt der Richtpreis ab BER bei {potsdam.richtpreis_from_hub}. Zu viert zahlst du heute {potsdam.p4_today_from_hub}, voraussichtlich {potsdam.p4_expected_from_hub}, zu dritt {potsdam.p3_expected_from_hub}.",
       sourceIds: ["S8"],
     },
     {

@@ -21,9 +21,9 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf 30 € gesenkt (Richtwert Zentrum ca. 32 €). gate.ts PRICE_DECISION_PENDING muss DUS:duesseldorf noch freigeben.",
   seo: {
-    title: "Taxi Düsseldorf Flughafen ↔ Innenstadt: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Düsseldorf Flughafen ↔ Innenstadt: zu viert {p4_today_span} p. P.",
     description:
-      "Taxi Flughafen Düsseldorf ↔ Innenstadt: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Allein laut Flughafen {fact:richtwert-zentrum}. Letzte S11 {fact:s11}.",
+      "Taxi Flughafen Düsseldorf ↔ Innenstadt: Richtpreis {richtpreis_to_hub}, zu viert heute {p4_today}, voraussichtlich {p4_expected} pro Mitfahrer. Allein laut Flughafen {fact:richtwert-zentrum}. Letzte S11 {fact:s11}.",
     h1: "Taxi teilen: Flughafen Düsseldorf ↔ Düsseldorf Innenstadt",
     primaryQueries: ["taxi düsseldorf flughafen innenstadt"],
   },
@@ -126,7 +126,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom Flughafen in die Düsseldorfer Innenstadt kostet",
     paragraphs: [
       "In Düsseldorf gilt tags und nachts derselbe Tarif: {fact:tarif}, dazu {fact:zuschlag-flughafen} für Fahrten vom und zum Flughafen. Der Flughafen nennt ins Zentrum {fact:richtwert-zentrum}, zum Hauptbahnhof {fact:richtwert-hbf}.",
-      "TaxiTeilen nennt als Richtpreis {richtpreis_both}, abgeleitet aus dem Richtwert für das Zentrum. Abgerechnet wird der echte Preis laut Beleg, zu gleichen Teilen für alle. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
+      "TaxiTeilen nennt als Richtpreis {richtpreis_both}, abgeleitet aus dem Richtwert für das Zentrum. Abgerechnet wird der echte Preis laut Beleg, zu gleichen Teilen für alle. Zu dritt zahlst du heute {p3_today}, voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
     ],
     facts: [
       {

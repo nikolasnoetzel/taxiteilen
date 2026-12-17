@@ -44,6 +44,7 @@ export const ROUTE_VARS = [
   "richtpreis_to_hub",
   "richtpreis_from_hub",
   "richtpreis_both",
+  ...SEAT_COUNTS.flatMap((n) => [`p${n}_today_both`, `p${n}_expected_both`, `p${n}_today_span`]),
   "fare_range_to_hub",
   "fare_range_from_hub",
   "cap_to_hub",
@@ -110,6 +111,23 @@ export function routeVars(r: SnapRoute): Record<string, string> {
       vars[`p${n}_range${sfx}`] = euroRange(p.rangeLowCents, p.rangeHighCents, "always");
       vars[`p${n}_topup_max${sfx}`] = formatEur(p.maxTopupCents, "always");
     }
+  }
+  // Both directions of a "↔" route: the range from the cheaper to the dearer
+  // direction (titles, descriptions), so no headline shows only the cheap side.
+  for (const n of SEAT_COUNTS) {
+    const [a, b] = (["to_hub", "from_hub"] as const).map((dir) => receiptSeatPrice(r.pricing, dir, n));
+    vars[`p${n}_today_both`] = euroRange(Math.min(a.todayCents, b.todayCents), Math.max(a.todayCents, b.todayCents), "always");
+    // Compact form for titles: "55,20 bis 72,45 €"
+    const lo = Math.min(a.todayCents, b.todayCents);
+    const hi = Math.max(a.todayCents, b.todayCents);
+    vars[`p${n}_today_span`] = lo === hi
+      ? formatEur(lo, "always")
+      : `${formatEur(lo, "always").replace(/\u00a0€$/, "")} bis ${formatEur(hi, "always")}`;
+    vars[`p${n}_expected_both`] = euroRange(
+      Math.min(a.expectedCents, b.expectedCents),
+      Math.max(a.expectedCents, b.expectedCents),
+      "always",
+    );
   }
   vars.richtpreis_both =
     vars.richtpreis_to_hub === vars.richtpreis_from_hub

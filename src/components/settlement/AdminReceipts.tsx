@@ -310,7 +310,8 @@ function checkText(result: string): { text: string; cls: string } {
 
 type Shortcut = { key: string; at: number } | null;
 
-function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: AdminSettlementCard; onDecided: () => void; startedAt: number; shortcut: Shortcut }) {
+/** Exported for the component test that feeds the real settlementCard() output. */
+export function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: AdminSettlementCard; onDecided: () => void; startedAt: number; shortcut: Shortcut }) {
   const firstReceipt = card.receipts[0];
   const { data: img } = useAdminImage(firstReceipt?.has_image ? firstReceipt.id : null);
   const blind = card.receipts.map((r) => r.blind_read).filter(Boolean);
@@ -441,7 +442,7 @@ function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: AdminSet
           {formatEuro(card.declared_tip_cents ?? 0)} / {formatEuro(card.declared_private_extra_cents ?? 0)}
         </dd>
         <dt className="text-muted-foreground">Verteilt (angegeben)</dt>
-        <dd>{shared != null ? formatEuro(shared) : "–"}</dd>
+        <dd>{shared != null ? formatEuro(shared) : "keine Angabe"}</dd>
         <dt className="text-muted-foreground">Richtpreis / Obergrenze</dt>
         <dd>
           {formatEuro(card.richtpreis_cents)} / {formatEuro(card.r_cap_cents)}
@@ -510,7 +511,7 @@ function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: AdminSet
           <ul>
             {card.attestations!.map((a, i) => (
               <li key={i}>
-                Fahrt: {a.ride_happened ?? "–"}, Beleg: {a.receipt_answer ?? "–"}
+                Fahrt: {a.ride_happened ?? "keine Angabe"}, Beleg: {a.receipt_answer ?? "keine Angabe"}
                 {a.confirmed_amount_cents != null ? `, Betrag ${formatEuro(a.confirmed_amount_cents)}` : ""}
               </li>
             ))}

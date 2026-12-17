@@ -17,9 +17,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Leipzig ↔ Hauptbahnhof: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Leipzig ↔ Hauptbahnhof: zu viert {p4_today_span} p. P.",
     description:
-      "Flughafen Leipzig/Halle nach Leipzig im geteilten Taxi: Richtpreis {richtpreis_from_hub} nach Flughafentarif, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Nachts S5-Lücke und Nachtbus NXL.",
+      "Flughafen Leipzig/Halle nach Leipzig im geteilten Taxi: Richtpreis {richtpreis_from_hub} nach Flughafentarif, zu viert heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Nachts S5-Lücke und Nachtbus NXL.",
     h1: "Taxi teilen: Flughafen Leipzig/Halle ↔ Leipzig",
     primaryQueries: ["taxi leipzig flughafen hauptbahnhof kosten", "kosten taxi leipzig flughafen innenstadt"],
   },
@@ -117,7 +117,7 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Leipzig zum Hauptbahnhof?",
-      a: "Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_from_hub}, berechnet nach dem Leipziger Flughafentarif. Voraussichtlich zahlst du zu zweit {p2_expected}, zu dritt {p3_expected} und zu viert {p4_expected}, jeweils inklusive {fee_percent} Servicegebühr.",
+      a: "Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_from_hub}, berechnet nach dem Leipziger Flughafentarif. Zu viert zahlst du heute {p4_today}. Voraussichtlich zahlst du zu zweit {p2_expected}, zu dritt {p3_expected} und zu viert {p4_expected}, jeweils inklusive {fee_percent} Servicegebühr.",
       sourceIds: ["S3"],
     },
     {

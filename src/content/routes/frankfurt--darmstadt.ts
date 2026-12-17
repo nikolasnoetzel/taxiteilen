@@ -20,9 +20,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Frankfurt ↔ Darmstadt: zu viert ca. {p4_expected} p. P.",
+    title: "Taxi Flughafen Frankfurt ↔ Darmstadt: zu viert {p4_today_span} p. P.",
     description:
-      "Taxi Flughafen Frankfurt ↔ Darmstadt: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Nachts unter der Woche fährt eine Zeit lang keine Bahn.",
+      "Taxi Flughafen Frankfurt ↔ Darmstadt: Richtpreis {richtpreis_to_hub}, zu viert heute {p4_today}, voraussichtlich {p4_expected} pro Mitfahrer. Nachts unter der Woche fährt eine Zeit lang keine Bahn.",
     h1: "Taxi teilen: Flughafen Frankfurt ↔ Darmstadt",
     primaryQueries: ["taxi flughafen frankfurt darmstadt", "taxi darmstadt frankfurt flughafen preis"],
   },
@@ -95,7 +95,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom Flughafen Frankfurt nach Darmstadt kostet",
     paragraphs: [
       "Ab Flughafen fährt ein Frankfurter Taxi nach dem Frankfurter Tarif, {fact:tarif}. Für die Fahrt aus Darmstadt gilt der Darmstädter Taxitarif. Einen veröffentlichten Festpreis für die Strecke haben wir nicht gefunden.",
-      "TaxiTeilen nennt als Richtpreis {richtpreis_both}. Wir haben beide Tarife durchgerechnet, sie ergeben fast denselben Betrag; laut unserer Recherche kostet das Taxi etwa {fare_range_to_hub}. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
+      "TaxiTeilen nennt als Richtpreis {richtpreis_both}. Wir haben beide Tarife durchgerechnet, sie ergeben fast denselben Betrag; laut unserer Recherche kostet das Taxi etwa {fare_range_to_hub}. Zu dritt zahlst du heute {p3_today}, voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
     ],
     facts: [
       {
@@ -137,7 +137,7 @@ const route: RouteContent = {
     sourceIds: ["S1"],
   },
   localTips: [
-    "In den Nächten Montag bis Donnerstag fährt eine Zeit lang keine Bahn nach Darmstadt. Dann bringt dich das geteilte Taxi bis vor die Tür, zu viert voraussichtlich für {p4_expected_from_hub} pro Person.",
+    "In den Nächten Montag bis Donnerstag fährt eine Zeit lang keine Bahn nach Darmstadt. Dann bringt dich das geteilte Taxi bis vor die Tür, zu viert heute für {p4_today_from_hub}, voraussichtlich für {p4_expected_from_hub} pro Person.",
     "Trag deine Flugnummer ein, damit die anderen wissen, wann du landest. Anlegen und Buchen geht bis 60 Minuten vor der Abfahrt.",
   ],
   faq: [

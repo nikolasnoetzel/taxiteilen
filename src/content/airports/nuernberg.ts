@@ -19,7 +19,7 @@ const nuernberg: AirportContent = {
   seo: {
     title: "Taxi Flughafen Nürnberg: Preise, Nachtbus, letzte U-Bahn",
     description:
-      "Taxi vom Flughafen Nürnberg in die Stadt: Richtpreis {richtpreis_from_hub} bei TaxiTeilen, zu viert ca. {p4_expected_from_hub} pro Person. Letzte U2 um {fact:letzte-u2}, am Wochenende Nachtbus N12.",
+      "Taxi vom Flughafen Nürnberg in die Stadt: Richtpreis {richtpreis_from_hub} bei TaxiTeilen, zu viert heute {p4_today_from_hub}, ca. {p4_expected_from_hub} pro Person. Letzte U2 um {fact:letzte-u2}, am Wochenende Nachtbus N12.",
     h1: "Taxi vom Flughafen Nürnberg: Preise, letzte U-Bahn und Taxi teilen",
     primaryQueries: [
       "taxi nürnberg flughafen preise",
@@ -29,7 +29,7 @@ const nuernberg: AirportContent = {
     ],
   },
   intro: [
-    "Ein Taxi vom Flughafen Nürnberg in die Stadt hat bei TaxiTeilen einen Richtpreis von {richtpreis_from_hub} für das ganze Taxi; zu viert zahlst du voraussichtlich {p4_expected_from_hub} inklusive Servicegebühr, abgerechnet nach dem Beleg. Die U2 fährt jede Nacht zuletzt um {fact:letzte-u2} zum Hauptbahnhof, danach fährt nur in den Nächten auf Samstag, Sonntag und vor Feiertagen der Nachtbus N12. Taxis stehen laut Flughafen rund um die Uhr bereit.",
+    "Ein Taxi vom Flughafen Nürnberg in die Stadt hat bei TaxiTeilen einen Richtpreis von {richtpreis_from_hub} für das ganze Taxi; zu viert zahlst du heute {p4_today_from_hub}, voraussichtlich {p4_expected_from_hub} inklusive Servicegebühr, abgerechnet nach dem Beleg. Die U2 fährt jede Nacht zuletzt um {fact:letzte-u2} zum Hauptbahnhof, danach fährt nur in den Nächten auf Samstag, Sonntag und vor Feiertagen der Nachtbus N12. Taxis stehen laut Flughafen rund um die Uhr bereit.",
   ],
   facts: [
     {
@@ -229,7 +229,7 @@ const nuernberg: AirportContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Nürnberg in die Stadt?",
-      a: "Die Congress- und Tourismus-Zentrale Nürnberg nennt {fact:richtwert}. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_from_hub} für das ganze Taxi, zu viert ca. {p4_expected_from_hub} pro Person.",
+      a: "Die Congress- und Tourismus-Zentrale Nürnberg nennt {fact:richtwert}. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_from_hub} für das ganze Taxi, zu viert heute {p4_today_from_hub}, ca. {p4_expected_from_hub} pro Person.",
       sourceIds: ["S6"],
     },
     {
@@ -249,7 +249,7 @@ const nuernberg: AirportContent = {
     },
     {
       q: "Was kostet ein Taxi vom Flughafen Nürnberg nach Erlangen?",
-      a: "Bei TaxiTeilen liegt der Richtpreis bei {erlangen.richtpreis_from_hub} für das ganze Taxi, berechnet nach dem Nürnberger Tarif; zu viert zahlst du voraussichtlich {erlangen.p4_expected_from_hub}.",
+      a: "Bei TaxiTeilen liegt der Richtpreis bei {erlangen.richtpreis_from_hub} für das ganze Taxi, berechnet nach dem Nürnberger Tarif; zu viert zahlst du heute {erlangen.p4_today_from_hub}, voraussichtlich {erlangen.p4_expected_from_hub}.",
       sourceIds: ["S5"],
     },
   ],
