@@ -21,7 +21,10 @@ import { formatPhoneDisplay, formatPhoneHref } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Crumb } from "@/seo/jsonld";
 import type { Fact, NightRow, Source, TimetableSection } from "@/content/types";
-import { FEE_PERCENT, formatEur, seatPrice, seatPrices } from "@/content/prices";
+import { exampleOutcomeText, FEE_PERCENT, formatEur, receiptExampleRows, receiptSeatPrice, SEAT_COUNTS } from "@/content/prices";
+import { euroRange } from "@/content/template";
+import type { RoutePricingSnap } from "@/content/snapshot";
+import { DEMOCRATIC_BUFFER_PCT } from "@/lib/settlement-v2";
 import { factText, formatDate, RECHECK_TEXT } from "@/content/template";
 import type { RouteCompany, SnapRoute } from "@/content/snapshot";
 import { TIMETABLE_DISCLAIMER } from "@/seo/markdown";
@@ -486,11 +489,12 @@ export function FaqList({ items, name }: { items: { q: string; a: string }[]; na
 // ------------------------------------------------------------------ prices
 
 /**
- * "Allein oder geteilt": the fixed price split for 2/3/4 seats with
- * src/lib/pricing.ts (via src/content/prices.ts), plus the taxi alone.
+ * Receipt model (D2.E.2): per seat count what a rider pays today, what they
+ * pay in the end if the taxi costs the Richtpreis, and the most they can ever
+ * pay. Numbers from src/content/prices.ts (shared settlement math).
  */
-export function SeatPriceTable({ fixedPriceCents, caption }: { fixedPriceCents: number; caption?: ReactNode }) {
-  const rows = seatPrices(fixedPriceCents);
+export function SeatPriceTable({ pricing, dir, caption }: { pricing: RoutePricingSnap; dir: Direction; caption?: ReactNode }) {
+  const rows = SEAT_COUNTS.map((n) => receiptSeatPrice(pricing, dir, n));
   const num = "text-right";
   return (
     <div className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-lift">
@@ -506,34 +510,26 @@ export function SeatPriceTable({ fixedPriceCents, caption }: { fixedPriceCents: 
               Plätze im Taxi
             </th>
             <th scope="col" className={cn("px-2 py-3 font-semibold", num)}>
-              Mitfahrer zahlt
-              <span className="block font-normal">Platz + Gebühr</span>
+              Heute zahlst du
+              <span className="block font-normal">mit Puffer</span>
+            </th>
+            <th scope="col" className={cn("px-2 py-3 font-semibold", num)}>
+              Voraussichtlich
             </th>
             <th scope="col" className={cn("px-4 py-3 font-semibold sm:px-5", num)}>
-              Initiator trägt
+              Höchstens
             </th>
           </tr>
         </thead>
         <tbody>
-          <tr className="border-b border-border/60 align-top">
-            <th scope="row" className="px-4 py-3.5 font-semibold sm:px-5">
-              Allein
-            </th>
-            <td className={cn("px-2 py-3.5 text-muted-foreground", num)}>–</td>
-            <td className={cn("px-4 py-3.5 sm:px-5", num)}>{formatEur(fixedPriceCents, "always")}</td>
-          </tr>
           {rows.map((p) => (
             <tr key={p.seats} className={cn("border-b border-border/60 align-top last:border-b-0", p.seats === 4 && "bg-accent/15")}>
               <th scope="row" className="px-4 py-3.5 font-semibold sm:px-5">
                 {p.seats}
               </th>
-              <td className={cn("px-2 py-3.5", num)}>
-                <span className="block font-semibold">{formatEur(p.riderCents, "always")}</span>
-                <span className="block text-xs leading-snug text-muted-foreground">
-                  {formatEur(p.seatCents, "always")} + {formatEur(p.feeCents, "always")}
-                </span>
-              </td>
-              <td className={cn("px-4 py-3.5 sm:px-5", num)}>{formatEur(p.initiatorNetCents, "always")}</td>
+              <td className={cn("px-2 py-3.5 font-semibold", num)}>{formatEur(p.todayCents, "always")}</td>
+              <td className={cn("px-2 py-3.5", num)}>{formatEur(p.expectedCents, "always")}</td>
+              <td className={cn("px-4 py-3.5 sm:px-5", num)}>{formatEur(p.maxCents, "always")}</td>
             </tr>
           ))}
         </tbody>
@@ -542,27 +538,59 @@ export function SeatPriceTable({ fixedPriceCents, caption }: { fixedPriceCents: 
   );
 }
 
-/** The arithmetic of one example as a receipt: fixed price ÷ seats + fee = what a rider pays. */
-export function PriceFormula({ fixedPriceCents, seats, label }: { fixedPriceCents: number; seats: number; label: string }) {
-  const p = seatPrice(fixedPriceCents, seats);
-  const rows: [string, string][] = [
-    [`Festpreis ${label}`, formatEur(fixedPriceCents, "always")],
-    [`geteilt durch ${seats} Plätze`, formatEur(p.seatCents, "always")],
-    [`plus ${FEE_PERCENT} % Servicegebühr`, formatEur(p.feeCents, "always")],
-  ];
+/**
+ * One worked example in the PAngV order (D2.D7): "Heute zahlst du" is the
+ * largest figure, "Voraussichtlich" right below, then the range, the
+ * breakdown, the example table incl. the above-cap case and "Höchstens".
+ */
+export function PriceFormula({ pricing, dir, seats, label }: { pricing: RoutePricingSnap; dir: Direction; seats: number; label: string }) {
+  const p = receiptSeatPrice(pricing, dir, seats);
+  const rows = receiptExampleRows(pricing, dir, seats);
   return (
-    <dl className="rounded-2xl border border-border/70 bg-card p-4 shadow-lift sm:p-5">
-      {rows.map(([k, v]) => (
-        <div key={k} className="flex items-baseline justify-between gap-4 py-1.5 text-[15px]">
-          <dt className="min-w-0 text-muted-foreground">{k}</dt>
-          <dd className="shrink-0">{v}</dd>
-        </div>
-      ))}
-      <div className="mt-2 flex items-baseline justify-between gap-4 border-t border-border/70 pt-3">
-        <dt className="font-semibold">Du zahlst als Mitfahrer</dt>
-        <dd className="shrink-0 text-xl font-bold">{formatEur(p.riderCents, "always")}</dd>
+    <div className="rounded-2xl border border-border/70 bg-card p-4 shadow-lift sm:p-5">
+      <p className="text-sm text-muted-foreground">
+        {label}, {seats} Plätze, Richtpreis {formatEur(p.richtpreisCents)}
+      </p>
+      <div className="mt-2 flex items-baseline justify-between gap-4">
+        <span className="font-semibold">Heute zahlst du</span>
+        <span className="shrink-0 font-display text-2xl font-bold">{formatEur(p.todayCents, "always")}</span>
       </div>
-    </dl>
+      <div className="mt-1 flex items-baseline justify-between gap-4 text-[15px]">
+        <span>Voraussichtlich zahlst du am Ende</span>
+        <span className="shrink-0">{formatEur(p.expectedCents, "always")}</span>
+      </div>
+      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+        Laut unserer Recherche kostet das Taxi auf dieser Strecke etwa {euroRange(p.fareLowCents, p.fareHighCents)}, für dich
+        also etwa {euroRange(p.rangeLowCents, p.rangeHighCents, "always")}.
+      </p>
+      <dl className="mt-3 border-t border-border/70 pt-2">
+        {(
+          [
+            [`Anteil am Richtpreis (÷ ${seats} Plätze)`, formatEur(p.seatCents, "always")],
+            [`plus ${FEE_PERCENT} % Servicegebühr`, formatEur(p.feeCents, "always")],
+            [`plus ${DEMOCRATIC_BUFFER_PCT} % Puffer, kommt zurück, wenn er nicht gebraucht wird`, formatEur(p.bufferCents, "always")],
+          ] as [string, string][]
+        ).map(([k, v]) => (
+          <div key={k} className="flex items-baseline justify-between gap-4 py-1 text-[15px]">
+            <dt className="min-w-0 text-muted-foreground">{k}</dt>
+            <dd className="shrink-0">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 border-t border-border/70 pt-3 font-semibold">So rechnen wir ab</p>
+      <dl className="mt-1">
+        {rows.map((r) => (
+          <div key={r.fareCents} className="grid gap-x-3 py-1 text-[15px] min-[375px]:grid-cols-[minmax(0,8.5rem)_1fr]">
+            <dt className="text-muted-foreground">Taxi kostet {formatEur(r.fareCents)}</dt>
+            <dd>{exampleOutcomeText(r)}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 border-t border-border/70 pt-3 text-sm leading-relaxed">
+        Höchstens zahlst du {formatEur(p.maxCents, "always")}. Kostet das Taxi mehr als {formatEur(p.capCents)}, prüfen wir den
+        Beleg immer von Hand.
+      </p>
+    </div>
   );
 }
 
@@ -602,13 +630,14 @@ export function CompanyList({ companies, route }: { companies: RouteCompany[]; r
 /** One direction of a route: label, per-person price, "Fahrt finden" and "Fahrt anbieten". */
 export function RouteCtas({ route, direction }: { route: SnapRoute; direction: Direction }) {
   const label = directionLabel(route, direction);
-  const p4 = seatPrice(route.fixedPriceCents, 4);
+  const p4 = receiptSeatPrice(route.pricing, direction, 4);
   return (
     <div className="flex flex-col gap-4 rounded-2xl border border-border/70 bg-card p-4 shadow-lift sm:flex-row sm:items-center sm:justify-between sm:p-5">
       <p className="min-w-0 font-semibold leading-snug">
         {label}
         <span className="block text-sm font-normal text-muted-foreground">
-          {formatEur(route.fixedPriceCents)} fürs Taxi, zu viert {formatEur(p4.riderCents, "always")} pro Mitfahrer
+          Richtpreis {formatEur(p4.richtpreisCents)}, zu viert heute {formatEur(p4.todayCents, "always")}, voraussichtlich{" "}
+          {formatEur(p4.expectedCents, "always")} pro Person
         </span>
       </p>
       <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex">

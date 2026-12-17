@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { formatEur, seatPrice } from "@/content/prices";
+import { formatEur, receiptSeatPrice } from "@/content/prices";
 import type { SnapRoute } from "@/content/snapshot";
 import { createHref, directionLabel, searchHref } from "./route-links";
 
@@ -13,7 +13,7 @@ import { createHref, directionLabel, searchHref } from "./route-links";
  * main case; the card and the "Von … zum Flughafen" section carry the other.
  */
 export function StickyRouteBar({ route }: { route: SnapRoute }) {
-  const p4 = seatPrice(route.fixedPriceCents, 4);
+  const p4 = receiptSeatPrice(route.pricing, "from_hub", 4);
   const label = directionLabel(route, "from_hub");
   return (
     <div className="glass sticky bottom-0 z-30 border-t border-border/60 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-8px_24px_-16px_hsl(24_10%_9%/0.18)] lg:hidden">
@@ -29,7 +29,7 @@ export function StickyRouteBar({ route }: { route: SnapRoute }) {
             <span className="max-sm:sr-only">{label}</span>
           </span>
           <span className="shrink-0 whitespace-nowrap">
-            &nbsp;·&nbsp;{formatEur(p4.riderCents, "always")} p.&nbsp;P. zu viert
+            &nbsp;·&nbsp;ca. {formatEur(p4.expectedCents, "always")} p.&nbsp;P. zu viert
           </span>
         </p>
         <div className="mt-2 grid grid-cols-2 gap-2">

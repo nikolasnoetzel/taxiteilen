@@ -15,20 +15,20 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Leipzig ↔ Halle (Saale): {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen Leipzig ↔ Halle (Saale): zu viert ca. {p4_expected} p. P.",
     description:
-      "Flughafen Leipzig/Halle nach Halle im geteilten Taxi: {fixed_price} Festpreis nach Flughafentarif, zu viert {p4_rider} pro Mitfahrer. Nachts lange S-Bahn-Pause.",
+      "Flughafen Leipzig/Halle nach Halle im geteilten Taxi: Richtpreis {richtpreis_from_hub} nach Flughafentarif, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Nachts lange S-Bahn-Pause.",
     h1: "Taxi teilen: Flughafen Leipzig/Halle ↔ Halle (Saale)",
     primaryQueries: ["taxi flughafen leipzig nach halle", "taxi von halle zum flughafen leipzig kosten"],
   },
   intro: [
-    "TaxiTeilen rechnet die Taxifahrt vom Flughafen Leipzig/Halle nach Halle (Saale) mit {fixed_price} Festpreis, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr.",
+    "Für die Taxifahrt vom Flughafen Leipzig/Halle nach Halle (Saale) nennt TaxiTeilen einen Richtpreis von {richtpreis_from_hub}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlst du heute {p4_today_from_hub} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected_from_hub}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle.",
     "Mit der S-Bahn bist du tagsüber in {fact:fahrzeit} am Hallenser Hauptbahnhof. Nachts fährt nach Halle mehrere Stunden lang keine S-Bahn und auch kein Nachtbus.",
   ],
   facts: [
     {
       id: "preisbasis",
-      label: "Grundlage des Festpreises",
+      label: "Grundlage des Richtpreises",
       value: "Flughafentarif der Taxitarifverordnung Halle (§ 4, Anlage 2), abgerundet",
       stand: "2026-12-12",
       sourceIds: ["S3"],
@@ -49,7 +49,7 @@ const route: RouteContent = {
     hasHardNightGap: true,
     paragraphs: [
       "Nach Halle fährt die S5 nachts deutlich früher zum letzten Mal als nach Leipzig. Danach gibt es jede Nacht mehrere Stunden lang keine Verbindung: Der Nachtbus NXL fährt nur nach Leipzig.",
-      "Landest du in dieser Lücke, kommst du nur mit dem Taxi nach Halle. Ein Platz im geteilten Taxi kostet zu viert {p4_rider}.",
+      "Landest du in dieser Lücke, kommst du nur mit dem Taxi nach Halle. Ein Platz im geteilten Taxi kostet zu viert voraussichtlich {p4_expected_from_hub}.",
       "Die genauen Zeiten der S5 prüfen wir für den Fahrplan ab 13.12.2026 gerade. Bis dahin zeigen wir sie nicht.",
     ],
     facts: [
@@ -88,7 +88,7 @@ const route: RouteContent = {
   taxiContext: {
     heading: "Was ein Taxi nach Halle kostet",
     paragraphs: [
-      "Die Taxitarifverordnung der Stadt Halle hat in Anlage 2 einen eigenen Flughafentarif für Fahrten zwischen Halle und dem Flughafen Leipzig/Halle. Danach haben wir unseren Festpreis von {fixed_price} berechnet und abgerundet. Er gilt in beide Richtungen.",
+      "Die Taxitarifverordnung der Stadt Halle hat in Anlage 2 einen eigenen Flughafentarif für Fahrten zwischen Halle und dem Flughafen Leipzig/Halle. Danach haben wir unseren Richtpreis von {richtpreis_both} berechnet. Abgerechnet wird der Betrag laut Beleg.",
       "Nachts auf leeren Straßen kann der Taxameter etwas darunter bleiben. Für eine Adresse weit außerhalb der Innenstadt sprecht ihr den Weg vorher im Gruppenchat ab.",
     ],
     sourceIds: ["S3"],
@@ -107,12 +107,12 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Leipzig nach Halle?",
-      a: "Bei TaxiTeilen {fixed_price} für das ganze Taxi, berechnet nach dem Flughafentarif der Stadt Halle. Zu zweit zahlt jeder Mitfahrer {p2_rider}, zu viert {p4_rider}, jeweils inklusive {fee_percent} Servicegebühr.",
+      a: "Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_from_hub}, berechnet nach dem Flughafentarif der Stadt Halle. Voraussichtlich zahlst du zu zweit {p2_expected} und zu viert {p4_expected}, jeweils inklusive {fee_percent} Servicegebühr.",
       sourceIds: ["S3"],
     },
     {
       q: "Was kostet ein Taxi von Halle zum Flughafen Leipzig?",
-      a: "Derselbe Festpreis von {fixed_price}; der Hallenser Flughafentarif gilt in beide Richtungen. Der Initiator bestellt das Taxi bei einer Zentrale in Halle.",
+      a: "Derselbe Richtpreis von {richtpreis_to_hub}; der Hallenser Flughafentarif gilt in beide Richtungen. Der Initiator bestellt das Taxi bei einer Zentrale in Halle.",
       sourceIds: ["S3"],
     },
     {

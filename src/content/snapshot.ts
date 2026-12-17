@@ -29,6 +29,14 @@ export interface SnapshotRoute {
   duration_min: number;
   distance_km: number | null;
   active: boolean;
+  // Receipt model (D2.E.2): Richtpreis and research range per direction
+  richtpreis_to_hub_cents?: number | null;
+  richtpreis_from_hub_cents?: number | null;
+  large_vehicle_surcharge_cents?: number | null;
+  fare_low_to_hub_cents?: number | null;
+  fare_low_from_hub_cents?: number | null;
+  fare_high_to_hub_cents?: number | null;
+  fare_high_from_hub_cents?: number | null;
 }
 export interface SnapshotTaxiCompany {
   id: string;
@@ -57,6 +65,18 @@ export interface RouteCompany extends SnapshotTaxiCompany {
   side: "city" | "hub";
 }
 
+/** Price inputs of one route (same shape as RoutePricing in _shared/settlement.ts). */
+export interface RoutePricingSnap {
+  fixed_price_cents: number;
+  richtpreis_to_hub_cents: number | null;
+  richtpreis_from_hub_cents: number | null;
+  large_vehicle_surcharge_cents: number;
+  fare_low_to_hub_cents: number | null;
+  fare_low_from_hub_cents: number | null;
+  fare_high_to_hub_cents: number | null;
+  fare_high_from_hub_cents: number | null;
+}
+
 /** One active route with everything a template needs. */
 export interface SnapRoute {
   /** "MUC:augsburg" */
@@ -65,7 +85,10 @@ export interface SnapRoute {
   hub: SnapshotHub;
   city: SnapshotCity;
   airport: AirportMeta;
+  /** routes.fixed_price_cents: legacy fixed-price rides only; copy shows the Richtpreis. */
   fixedPriceCents: number;
+  /** Route price columns (Richtpreis per direction, fare range, large-vehicle surcharge). */
+  pricing: RoutePricingSnap;
   durationMin: number;
   distanceKm: number | null;
   /** "/flughafen/muenchen/augsburg" */
@@ -119,6 +142,16 @@ function build(s: RouteSnapshot) {
       city,
       airport,
       fixedPriceCents: r.fixed_price_cents,
+      pricing: {
+        fixed_price_cents: r.fixed_price_cents,
+        richtpreis_to_hub_cents: r.richtpreis_to_hub_cents ?? null,
+        richtpreis_from_hub_cents: r.richtpreis_from_hub_cents ?? null,
+        large_vehicle_surcharge_cents: r.large_vehicle_surcharge_cents ?? 0,
+        fare_low_to_hub_cents: r.fare_low_to_hub_cents ?? null,
+        fare_low_from_hub_cents: r.fare_low_from_hub_cents ?? null,
+        fare_high_to_hub_cents: r.fare_high_to_hub_cents ?? null,
+        fare_high_from_hub_cents: r.fare_high_from_hub_cents ?? null,
+      },
       durationMin: r.duration_min,
       distanceKm: r.distance_km,
       path: `/flughafen/${airport.slug}/${city.slug}`,

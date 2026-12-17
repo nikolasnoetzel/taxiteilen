@@ -27,19 +27,19 @@ const ROLES = [
   {
     icon: CarTaxiFront,
     title: "Initiator",
-    text: "Legt die Fahrt an, bestellt das Taxi bei einer der Taxizentralen, die wir für die Strecke empfehlen, und zahlt den Fahrer direkt. Er zahlt keine Servicegebühr und bekommt die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt. Einen Platz, der frei bleibt, trägt er selbst. Für die Auszahlung richtet er einmal ein Konto bei unserem Zahlungsdienstleister Stripe ein.",
+    text: "Legt die Fahrt an, bestellt das Taxi bei einer der Taxizentralen, die wir für die Strecke empfehlen, und zahlt den Fahrer direkt. Er lädt danach ein Foto vom Taxibeleg hoch, zahlt keine Servicegebühr und bekommt die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt. Seinen eigenen Platz und einen Platz, der frei bleibt, trägt er selbst. Für die Auszahlung richtet er einmal ein Konto bei unserem Zahlungsdienstleister Stripe ein.",
   },
   {
     icon: UserRound,
     title: "Mitfahrer",
-    text: "Bucht einen Platz und zahlt den Anteil plus {fee_percent} Servicegebühr vorab, per Karte, Apple Pay oder Google Pay. Bis 24 Stunden vor der Abfahrt storniert er kostenlos. Sein Preis steht fest, sobald die Fahrt angelegt ist, auch wenn am Ende ein Platz frei bleibt.",
+    text: "Bucht einen Platz und zahlt den Anteil am Richtpreis plus {fee_percent} Servicegebühr und {buffer_percent} Puffer vorab, per Karte, Apple Pay oder Google Pay. Nach der Fahrt zahlt er seinen gleichen Teil vom echten Preis laut Beleg; was vom Puffer übrig bleibt, kommt zurück. Bis 24 Stunden vor der Abfahrt storniert er kostenlos.",
   },
 ];
 
 /** Deadlines of one ride in order (docs/policies.md, "Feste Parameter"). */
 const TIMELINE = [
   { when: "Beim Buchen", what: "Der Mitfahrer zahlt Anteil und Gebühr. Bis zur Auszahlung liegt das Geld bei uns." },
-  { when: "Bis 24 Stunden vor der Abfahrt", what: "Mitfahrer stornieren kostenlos und bekommen Anteil und Gebühr zurück." },
+  { when: "Bis 24 Stunden vor der Abfahrt", what: "Mitfahrer stornieren kostenlos und bekommen alles zurück, was sie bezahlt haben." },
   { when: "Bis 60 Minuten vor der Abfahrt", what: "Fahrten anlegen und Plätze buchen geht bis hierhin." },
   { when: "Abfahrt", what: "Der Initiator zahlt das Taxi direkt beim Fahrer." },
   { when: "Bis 48 Stunden danach", what: "Wer meldet, dass die Fahrt nicht stattgefunden hat, hält die Auszahlung an, bis wir entschieden haben." },
@@ -118,10 +118,11 @@ const HowItWorks = () => {
           <Paragraphs items={s.paragraphs} t={t} />
           {s.id === "preis" && example && (
             <>
-              <PriceFormula fixedPriceCents={example.fixedPriceCents} seats={4} label={`${example.hub.name} ↔ ${example.city.name}`} />
+              <PriceFormula pricing={example.pricing} dir="to_hub" seats={4} label={`${example.city.name} → ${example.hub.name}`} />
               <SeatPriceTable
-                fixedPriceCents={example.fixedPriceCents}
-                caption={`Beispiel ${example.hub.name} ↔ ${example.city.name}: was jeder Mitfahrer zahlt und was der Initiator trägt, wenn alle Plätze gebucht sind`}
+                pricing={example.pricing}
+                dir="to_hub"
+                caption={`Beispiel ${example.city.name} → ${example.hub.name}: was du je nach Zahl der Plätze heute zahlst, voraussichtlich und höchstens`}
               />
               <p className="text-sm text-muted-foreground">
                 <Link

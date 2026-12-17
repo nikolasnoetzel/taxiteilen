@@ -12,19 +12,19 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Nürnberg ↔ Erlangen: {p4_rider} pro Person",
+    title: "Taxi Flughafen Nürnberg ↔ Erlangen: zu viert ca. {p4_expected} p. P.",
     description:
-      "Flughafen Nürnberg nach Erlangen im geteilten Taxi: {fixed_price} fürs ganze Taxi, zu viert {p4_rider} pro Mitfahrer. Letzter Bus 30 um {fact:letzter-bus30}.",
+      "Flughafen Nürnberg nach Erlangen im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Letzter Bus 30 um {fact:letzter-bus30}.",
     h1: "Taxi teilen: Flughafen Nürnberg ↔ Erlangen",
     primaryQueries: ["taxi flughafen nürnberg nach erlangen", "taxi erlangen nürnberg flughafen preis"],
   },
   intro: [
-    "TaxiTeilen rechnet die Taxifahrt vom Flughafen Nürnberg nach Erlangen mit {fixed_price} Festpreis, für {distance_km} Kilometer und etwa {duration_min} Minuten. Zu viert zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Mit dem Bus 30 kommst du nur bis kurz nach Mitternacht nach Erlangen: Der letzte fährt jeden Tag um {fact:letzter-bus30}.",
+    "Für die Taxifahrt vom Flughafen Nürnberg nach Erlangen nennt TaxiTeilen einen Richtpreis von {richtpreis_from_hub}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Zu viert zahlst du heute {p4_today_from_hub} inklusive Servicegebühr und Puffer, am Ende voraussichtlich {p4_expected_from_hub}. Mit dem Bus 30 kommst du nur bis kurz nach Mitternacht nach Erlangen: Der letzte fährt jeden Tag um {fact:letzter-bus30}.",
   ],
   facts: [
     {
       id: "preisbasis",
-      label: "Grundlage des Festpreises",
+      label: "Grundlage des Richtpreises",
       value: "Taxitarif Nürnberg, gleiche Sätze wie der neue Erlanger Tarif, abgerundet",
       stand: "2026-12-12",
       sourceIds: ["S2", "S3"],
@@ -96,7 +96,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi nach Erlangen kostet",
     paragraphs: [
       "Erlangen liegt im Pflichtfahrgebiet des Nürnberger Taxitarifs. Vom Flughafen fährt das Taxi also nach Taxameter: {fact:tarif}. Einen Nachtzuschlag gibt es nicht. Die neue Erlanger Taxitarifordnung, die ab 21.12.2026 gilt, hat dieselben Sätze.",
-      "Den Festpreis von TaxiTeilen haben wir nach diesem Tarif berechnet und abgerundet. Er gilt in beide Richtungen; für die Fahrt zum Flughafen bestellt der Initiator bei der Erlanger Zentrale, die bei den Taxizentralen zuerst steht.",
+      "Den Richtpreis von TaxiTeilen haben wir nach diesem Tarif berechnet. Er gilt in beide Richtungen, abgerechnet wird der Beleg; für die Fahrt zum Flughafen bestellt der Initiator bei der Erlanger Zentrale, die bei den Taxizentralen zuerst steht.",
     ],
     facts: [
       {
@@ -119,12 +119,12 @@ const route: RouteContent = {
     sourceIds: ["S4"],
   },
   localTips: [
-    "Für einen frühen Flug: Die Strecke gilt auch von Erlangen zum Flughafen, zum selben Festpreis. Leg die Fahrt am Vorabend an, dann bleibt Zeit, bis sich jemand dazubucht.",
+    "Für einen frühen Flug: Die Strecke gilt auch von Erlangen zum Flughafen, zum selben Richtpreis. Leg die Fahrt am Vorabend an, dann bleibt Zeit, bis sich jemand dazubucht.",
   ],
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Nürnberg nach Erlangen?",
-      a: "Bei TaxiTeilen {fixed_price} für das ganze Taxi, berechnet nach dem Nürnberger Tarif. Zu viert zahlt jeder Mitfahrer {p4_rider}, zu zweit {p2_rider}.",
+      a: "Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_from_hub}, berechnet nach dem Nürnberger Tarif. Zu viert zahlst du heute {p4_today_from_hub} und am Ende voraussichtlich {p4_expected_from_hub}, zu zweit voraussichtlich {p2_expected_from_hub}.",
       sourceIds: ["S2"],
     },
     {
@@ -134,7 +134,7 @@ const route: RouteContent = {
     },
     {
       q: "Was kostet die Fahrt von Erlangen zum Flughafen?",
-      a: "Derselbe Festpreis von {fixed_price}; die Strecke gilt in beide Richtungen. Der Initiator bestellt das Taxi bei der Erlanger Zentrale.",
+      a: "Derselbe Richtpreis von {richtpreis_to_hub}; die Strecke gilt in beide Richtungen. Der Initiator bestellt das Taxi bei der Erlanger Zentrale.",
     },
     {
       q: "Gilt in Erlangen ein anderer Taxitarif als in Nürnberg?",

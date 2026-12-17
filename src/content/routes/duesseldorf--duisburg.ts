@@ -22,13 +22,13 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf 60 € gesenkt (Duisburger Tarif, Richtung Duisburg → Flughafen); ab Flughafen nennt der Flughafen ca. 70 €. Die Copy setzt den neuen Snapshot voraus.",
   seo: {
-    title: "Taxi Flughafen Düsseldorf ↔ Duisburg: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen Düsseldorf ↔ Duisburg: zu viert ca. {p4_expected} p. P.",
     description:
-      "Taxi Flughafen Düsseldorf ↔ Duisburg: {fixed_price} fürs Taxi, zu viert {p4_rider} pro Mitfahrer. Nachts von etwa 1:30 bis 4:15 Uhr keine Bahn. Stand {stand}.",
+      "Taxi Flughafen Düsseldorf ↔ Duisburg: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Nachts von etwa 1:30 bis 4:15 Uhr keine Bahn. Stand {stand}.",
     primaryQueries: ["taxi flughafen düsseldorf nach duisburg", "taxi duisburg düsseldorf flughafen festpreis"],
   },
   intro: [
-    "Bei TaxiTeilen kostet die Taxifahrt zwischen dem Flughafen Düsseldorf und Duisburg {fixed_price} fürs ganze Taxi, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Allein nennt der Flughafen für ein Taxi ins Duisburger Zentrum {fact:richtwert-duisburg}.",
+    "Für die Taxifahrt zwischen dem Flughafen Düsseldorf und Duisburg nennt TaxiTeilen einen Richtpreis von {richtpreis_both}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi zum Flughafen, zahlst du heute {p4_today} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle. Allein nennt der Flughafen für ein Taxi ins Duisburger Zentrum {fact:richtwert-duisburg}.",
     "Mit der Bahn musst du nachts umsteigen, und von etwa 1:30 bis 4:15 Uhr fährt keine Verbindung nach Duisburg. Die Züge am Fernbahnhof fahren zwar, aber der SkyTrain dorthin steht nachts still.",
   ],
   facts: [
@@ -114,7 +114,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi zwischen Flughafen Düsseldorf und Duisburg kostet",
     paragraphs: [
       "Ab Flughafen fährst du nach dem Düsseldorfer Tarif, {fact:tarif}, dazu {fact:zuschlag-flughafen} Flughafenzuschlag. Der Flughafen nennt ins Duisburger Zentrum {fact:richtwert-duisburg}.",
-      "TaxiTeilen rechnet {fixed_price} fürs ganze Taxi, in beide Richtungen. Den Preis haben wir nach dem Duisburger Tarif für die günstigere Richtung Duisburg → Flughafen berechnet und abgerundet. Ab Flughafen kann der Taxameter mehr zeigen. Als Initiator bestellst du für diese Richtung deshalb am besten ein Taxi aus Duisburg vor oder fragst bei der Bestellung nach einem Festpreis.",
+      "TaxiTeilen nennt als Richtpreis {richtpreis_both}, berechnet nach dem Duisburger Tarif. Ab Flughafen kann der Taxameter mehr zeigen; dann teilen sich alle den Mehrbetrag. Als Initiator bestellst du für diese Richtung am besten ein Taxi aus Duisburg vor oder fragst bei der Bestellung nach einem Festpreis, dann wissen alle vorher, was das Taxi kostet.",
     ],
     facts: [
       {
@@ -152,12 +152,12 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Düsseldorf nach Duisburg?",
-      a: "Laut Flughafen ins Duisburger Zentrum {fact:richtwert-duisburg}. Bei TaxiTeilen kostet die Strecke {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}, zu dritt {p3_rider}.",
+      a: "Laut Flughafen ins Duisburger Zentrum {fact:richtwert-duisburg}. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_both}. Zu viert zahlst du zum Flughafen heute {p4_today}, am Ende voraussichtlich {p4_expected}, zu dritt voraussichtlich {p3_expected}.",
       sourceIds: ["S1"],
     },
     {
       q: "Gibt es einen Taxi-Festpreis von Duisburg zum Flughafen Düsseldorf?",
-      a: "Einen amtlichen Festpreis haben wir nicht gefunden. Bei TaxiTeilen gilt ein Festpreis von {fixed_price} fürs ganze Taxi, in beide Richtungen, berechnet nach dem Duisburger Tarif.",
+      a: "Einen amtlichen Festpreis haben wir nicht gefunden. Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_both}, berechnet nach dem Duisburger Tarif; abgerechnet wird der Beleg.",
       sourceIds: ["S6"],
     },
     {
@@ -167,7 +167,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich zu zweit oder zu dritt?",
-      a: "Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu zweit {p2_rider}, jeweils inklusive {fee_percent} Servicegebühr. Der Preis hängt an den Plätzen, die der Initiator anbietet; bleibt ein Platz frei, ändert sich dein Anteil nicht.",
+      a: "Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}, jeweils inklusive {fee_percent} Servicegebühr. Der Preis hängt an den Plätzen, die der Initiator anbietet; bleibt ein Platz frei, ändert sich dein Anteil nicht.",
     },
   ],
   doNotClaim: ["bis zu 75", "Am Flughafen Düsseldorf gibt es nachts keine Taxis.", "keine Taxis"],

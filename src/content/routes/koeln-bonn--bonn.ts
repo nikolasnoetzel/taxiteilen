@@ -19,13 +19,13 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf 65 € gesenkt (Bonner Tarif, Richtung Bonn → Flughafen); ab Flughafen läuft der Kölner Taxameter höher. Noindex bis zur Fahrplanprüfung ab 13.12.2026.",
   seo: {
-    title: "Taxi Flughafen Köln/Bonn ↔ Bonn: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen Köln/Bonn ↔ Bonn: zu viert ca. {p4_expected} p. P.",
     description:
-      "Was kostet ein Taxi vom Flughafen Köln nach Bonn? Mit TaxiTeilen {fixed_price} fürs Taxi, zu viert {p4_rider} pro Mitfahrer. Kölner Tarif ohne Nachtzuschlag.",
+      "Was kostet ein Taxi vom Flughafen Köln nach Bonn? Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Kölner Tarif ohne Nachtzuschlag.",
     primaryQueries: ["was kostet ein taxi vom flughafen köln nach bonn"],
   },
   intro: [
-    "Bei TaxiTeilen kostet die Taxifahrt zwischen dem Flughafen Köln/Bonn und Bonn {fixed_price} fürs ganze Taxi, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Ohne Taxi fährst du mit dem Schnellbus SB60 ab Terminal 1 oder mit der RB26 zum Bonner Hauptbahnhof.",
+    "Für die Taxifahrt zwischen dem Flughafen Köln/Bonn und Bonn nennt TaxiTeilen einen Richtpreis von {richtpreis_both}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi zum Flughafen, zahlst du heute {p4_today} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle. Ohne Taxi fährst du mit dem Schnellbus SB60 ab Terminal 1 oder mit der RB26 zum Bonner Hauptbahnhof.",
     "Nachts wird es nach Bonn knapp: Im Fahrplan 2026 hatten Schnellbus und Bahn eine Pause von einigen Stunden, und die Bonner Nachtbusse fahren den Flughafen nicht an.",
   ],
   facts: [
@@ -93,7 +93,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom Flughafen nach Bonn kostet",
     paragraphs: [
       "Bonn gehört zum Pflichtfahrgebiet des Kölner Tarifs. Ab Flughafen rechnet das Taxi deshalb nach dem Kölner Taxitarif, {fact:tarif}, ohne Nachtzuschlag.",
-      "TaxiTeilen rechnet {fixed_price} fürs ganze Taxi, in beide Richtungen. Den Preis haben wir nach dem Bonner Taxitarif für die günstigere Richtung Bonn → Flughafen berechnet und abgerundet. Ab Flughafen kann der Taxameter mehr anzeigen. Als Initiator vereinbarst du deshalb bei der Bestellung einen Festpreis, der {fact:festpreis-korridor} vom Taxameterpreis abweichen darf, oder du bestellst ein Taxi aus Bonn.",
+      "TaxiTeilen nennt als Richtpreis {richtpreis_both}, berechnet nach dem Bonner und dem Kölner Taxitarif. Laut unserer Recherche kostet das Taxi ab Flughafen etwa {fare_range_from_hub}. Als Initiator kannst du bei der Bestellung einen Festpreis vereinbaren, dann wissen alle vorher, was das Taxi kostet. Er der {fact:festpreis-korridor} vom Taxameterpreis abweichen darf, oder du bestellst ein Taxi aus Bonn.",
     ],
     facts: [
       {
@@ -131,7 +131,7 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Köln nach Bonn?",
-      a: "Ab Flughafen rechnet das Taxi nach dem Kölner Tarif: {fact:tarif}, ohne Nachtzuschlag. Bei TaxiTeilen kostet die Strecke {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}, zu dritt {p3_rider}.",
+      a: "Ab Flughafen rechnet das Taxi nach dem Kölner Tarif: {fact:tarif}, ohne Nachtzuschlag. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_both}. Zu viert zahlst du zum Flughafen heute {p4_today}, am Ende voraussichtlich {p4_expected}, zu dritt voraussichtlich {p3_expected}.",
       sourceIds: ["S4"],
     },
     {
@@ -146,7 +146,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich zu zweit oder zu dritt?",
-      a: "Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu zweit {p2_rider}, jeweils inklusive {fee_percent} Servicegebühr. Der Preis hängt an den Plätzen, die der Initiator anbietet; bleibt ein Platz frei, ändert sich dein Anteil nicht.",
+      a: "Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}, jeweils inklusive {fee_percent} Servicegebühr. Der Preis hängt an den Plätzen, die der Initiator anbietet; bleibt ein Platz frei, ändert sich dein Anteil nicht.",
     },
   ],
   doNotClaim: ["bis zu 75", "Am Flughafen Köln/Bonn gibt es keine Fahrdienste.", "keine Taxis"],

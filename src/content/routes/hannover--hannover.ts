@@ -14,19 +14,19 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Hannover ↔ Hauptbahnhof: {p4_rider} pro Person",
+    title: "Taxi Flughafen Hannover ↔ Hauptbahnhof: zu viert ca. {p4_expected} p. P.",
     description:
-      "Flughafen Hannover in die Stadt im geteilten Taxi: {fixed_price} fürs ganze Taxi, zu viert {p4_rider} pro Mitfahrer. Nachts fährt die S5 durch, Taxis stehen rund um die Uhr.",
+      "Flughafen Hannover in die Stadt im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Nachts fährt die S5 durch, Taxis stehen rund um die Uhr.",
     h1: "Taxi teilen: Flughafen Hannover ↔ Hannover",
     primaryQueries: ["taxi flughafen hannover zum hauptbahnhof", "taxi hannover hbf flughafen kosten"],
   },
   intro: [
-    "TaxiTeilen rechnet die Taxifahrt vom Flughafen Hannover in die Stadt mit {fixed_price} Festpreis, für {distance_km} Kilometer und etwa {duration_min} Minuten bis zum Hauptbahnhof. Zu viert zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Eine Nachtlücke gibt es auf dieser Strecke nicht: Die S5 fährt die ganze Nacht, und laut Stadt Hannover stehen rund um die Uhr Taxis vor den Terminals.",
+    "Für die Taxifahrt vom Flughafen Hannover in die Stadt nennt TaxiTeilen einen Richtpreis von {richtpreis_from_hub}, für {distance_km} Kilometer und etwa {duration_min} Minuten bis zum Hauptbahnhof. Zu viert zahlst du heute {p4_today_from_hub} inklusive Servicegebühr und Puffer, am Ende voraussichtlich {p4_expected_from_hub}. Eine Nachtlücke gibt es auf dieser Strecke nicht: Die S5 fährt die ganze Nacht, und laut Stadt Hannover stehen rund um die Uhr Taxis vor den Terminals.",
   ],
   facts: [
     {
       id: "preisbasis",
-      label: "Grundlage des Festpreises",
+      label: "Grundlage des Richtpreises",
       value: "Taxitarif Hannover, Fahrt Flughafen → Hauptbahnhof, abgerundet",
       stand: "2026-12-12",
       sourceIds: ["S5", "S6"],
@@ -89,7 +89,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom Flughafen in die Stadt kostet",
     paragraphs: [
       "Am Stand fährt das Taxi nach dem Taxitarif der Stadt Hannover: {fact:tarif}. Einen Nachtzuschlag gibt es nicht. Bestellst du mit Festpreis, liegt er laut Tarif {fact:festpreis-korridor}.",
-      "Den Festpreis von TaxiTeilen haben wir nach diesem Tarif für die Fahrt zum Hauptbahnhof berechnet und abgerundet. Der Tarif der Region Hannover, zu der Langenhagen mit dem Flughafen gehört, hat dieselben Sätze. Gerechnet ist eine Fahrt mit normalem Verkehr; nachts auf leeren Straßen kann der Taxameter etwas darunter bleiben.",
+      "Den Richtpreis von TaxiTeilen haben wir nach diesem Tarif für die Fahrt zum Hauptbahnhof berechnet. Der Tarif der Region Hannover, zu der Langenhagen mit dem Flughafen gehört, hat dieselben Sätze. Gerechnet ist eine Fahrt mit normalem Verkehr; nachts auf leeren Straßen kann der Taxameter etwas darunter bleiben. Abgerechnet wird der Betrag laut Beleg, zu gleichen Teilen für alle.",
     ],
     facts: [
       {
@@ -121,17 +121,17 @@ const route: RouteContent = {
   },
   localTips: [
     "Zum Hauptbahnhof bist du mit der S5 in etwa 18 Minuten. Das geteilte Taxi lohnt sich vor allem, wenn ihr weiter als bis zum Hauptbahnhof wollt, viel Gepäck habt oder nachts nicht auf den nächsten Zug warten wollt.",
-    "Der Festpreis ist für die Fahrt zum Hauptbahnhof berechnet. Andere Adressen in Hannover sprecht ihr vor der Fahrt im Gruppenchat ab.",
+    "Der Richtpreis ist für die Fahrt zum Hauptbahnhof berechnet. Andere Adressen in Hannover sprecht ihr vor der Fahrt im Gruppenchat ab.",
   ],
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Hannover zum Hauptbahnhof?",
-      a: "Am Stand fährt das Taxi nach Taxameter, laut Taxitarif {fact:tarif}. Bei TaxiTeilen gilt ein Festpreis von {fixed_price} für das ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}.",
+      a: "Am Stand fährt das Taxi nach Taxameter, laut Taxitarif {fact:tarif}. Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_from_hub} für das ganze Taxi; zu viert zahlst du heute {p4_today_from_hub} und am Ende voraussichtlich {p4_expected_from_hub}.",
       sourceIds: ["S5"],
     },
     {
       q: "Was zahle ich zu zweit oder zu dritt?",
-      a: "Bietet der Initiator zwei Plätze an, zahlst du als Mitfahrer {p2_rider}, bei drei Plätzen {p3_rider}. Der Preis hängt an den angebotenen Plätzen und steht fest, sobald die Fahrt angelegt ist.",
+      a: "Bietet der Initiator zwei Plätze an, zahlst du als Mitfahrer voraussichtlich {p2_expected_from_hub}, bei drei Plätzen {p3_expected_from_hub}. Der echte Taxipreis wird immer auf alle angebotenen Plätze gleich verteilt, auch auf den des Initiators.",
     },
     {
       q: "Fährt nachts eine S-Bahn vom Flughafen Hannover in die Stadt?",

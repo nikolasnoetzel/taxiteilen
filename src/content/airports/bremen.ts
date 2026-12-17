@@ -33,7 +33,7 @@ const bremen: AirportContent = {
   },
   intro: [
     "Ein Taxi vom Bremer Hauptbahnhof zum Flughafen kostet laut Flughafen Bremen {fact:taxi-hbf} und braucht {fact:taxi-hbf-fahrzeit}. Ohne Taxi fährst du mit der Straßenbahn 6 zwischen Flughafen und Hauptbahnhof; wann sie nach dem Fahrplanwechsel am 13.12.2026 nachts zuletzt fährt, prüfen wir gerade.",
-    "Mit TaxiTeilen teilst du dir das Taxi nach Bremen oder Oldenburg. Nach Bremen rechnen wir {fixed_price} fürs ganze Taxi, den Richtwert des Flughafens; zu viert zahlt jeder Mitfahrer {p4_rider}. Nach Oldenburg sind es {oldenburg.fixed_price}, zu viert {oldenburg.p4_rider} pro Mitfahrer.",
+    "Mit TaxiTeilen teilst du dir das Taxi nach Bremen oder Oldenburg. Nach Bremen nennen wir als Richtpreis {richtpreis_from_hub}, den Richtwert des Flughafens; zu viert zahlst du voraussichtlich {p4_expected_from_hub}. Nach Oldenburg sind es {oldenburg.richtpreis_from_hub}, zu viert voraussichtlich {oldenburg.p4_expected_from_hub} pro Mitfahrer. Abgerechnet wird der echte Preis laut Beleg.",
   ],
   facts: [
     {
@@ -67,7 +67,7 @@ const bremen: AirportContent = {
     heading: "Was ein Taxi am Flughafen Bremen kostet",
     paragraphs: [
       "Der Flughafen Bremen nennt für ein Taxi vom Hauptbahnhof {fact:taxi-hbf} bei {fact:taxi-hbf-fahrzeit} Fahrzeit. Tarifzahlen drucken wir für Bremen nicht ab, weil wir den amtlichen Text der Tarifordnung nicht abrufen konnten.",
-      "TaxiTeilen übernimmt für die Strecke nach Bremen den Richtwert des Flughafens: {fixed_price} für das ganze Taxi. Den Preis nach Oldenburg ({oldenburg.distance_km} km) haben wir nach dem Bremer Taxitarif berechnet und abgerundet: {oldenburg.fixed_price}. Taxi-Ruf Bremen nennt für Oldenburg einen Festpreis von {fact:festpreis-taxiruf-oldenburg}.",
+      "TaxiTeilen übernimmt für die Strecke nach Bremen den Richtwert des Flughafens als Richtpreis: {richtpreis_from_hub} für das ganze Taxi. Den Richtpreis nach Oldenburg ({oldenburg.distance_km} km) haben wir nach dem Bremer Taxitarif berechnet: {oldenburg.richtpreis_both}. Taxi-Ruf Bremen nennt für Oldenburg einen Festpreis von {fact:festpreis-taxiruf-oldenburg}.",
     ],
     facts: [
       {
@@ -167,11 +167,11 @@ const bremen: AirportContent = {
       {
         mode: "Taxi teilen mit TaxiTeilen",
         travelTime: "wie Taxi",
-        night: "Festpreis geteilt durch die Plätze, Anteil vorab bezahlt",
+        night: "Richtpreis geteilt durch die Plätze, echter Preis nach Beleg",
       },
     ],
     paragraphs: [
-      "Bei TaxiTeilen steht die Fahrt schon vor dem Abflug fest, mit Festpreis und deinem Anteil. Der Initiator bestellt das Taxi und bezahlt den Fahrer; du hast deinen Anteil vorab bezahlt.",
+      "Bei TaxiTeilen steht die Fahrt schon vor dem Abflug fest, mit Richtpreis und deinem Anteil. Der Initiator bestellt das Taxi und bezahlt den Fahrer; du zahlst deinen Anteil mit Puffer vorab, und nach der Fahrt rechnen wir mit dem Beleg ab.",
     ],
   },
   meetingPoint: {
@@ -188,7 +188,7 @@ const bremen: AirportContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Bremen zum Hauptbahnhof?",
-      a: "Laut Flughafen Bremen kostet ein Taxi vom Hauptbahnhof zum Flughafen {fact:taxi-hbf}, die Fahrt dauert {fact:taxi-hbf-fahrzeit}. Bei TaxiTeilen kostet die Strecke nach Bremen {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}.",
+      a: "Laut Flughafen Bremen kostet ein Taxi vom Hauptbahnhof zum Flughafen {fact:taxi-hbf}, die Fahrt dauert {fact:taxi-hbf-fahrzeit}. Bei TaxiTeilen liegt der Richtpreis nach Bremen bei {richtpreis_from_hub}; zu viert zahlst du heute {p4_today_from_hub} und am Ende voraussichtlich {p4_expected_from_hub}.",
       sourceIds: ["S1"],
     },
     {
@@ -198,7 +198,7 @@ const bremen: AirportContent = {
     },
     {
       q: "Was kostet ein Taxi vom Flughafen Bremen nach Oldenburg?",
-      a: "Einen amtlichen Festpreis haben wir nicht gefunden. Taxi-Ruf Bremen nennt einen Festpreis von {fact:festpreis-taxiruf-oldenburg}. Bei TaxiTeilen rechnen wir {oldenburg.fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {oldenburg.p4_rider}, zu dritt {oldenburg.p3_rider}.",
+      a: "Einen amtlichen Festpreis haben wir nicht gefunden. Taxi-Ruf Bremen nennt einen Festpreis von {fact:festpreis-taxiruf-oldenburg}. Bei TaxiTeilen liegt der Richtpreis ab Flughafen bei {oldenburg.richtpreis_from_hub}; zu viert zahlst du voraussichtlich {oldenburg.p4_expected_from_hub}, zu dritt {oldenburg.p3_expected_from_hub}.",
       sourceIds: ["S6"],
     },
     {

@@ -4,7 +4,7 @@ import NotFound from "@/pages/NotFound";
 import { getCatalogEntry, filledFaq, isLivePath, NIGHT_GUIDE_PATH } from "@/content/catalog";
 import { airportPageData } from "@/content/page-data";
 import { AIRPORT_BY_SLUG } from "@/content/hubs";
-import { FEE_PERCENT, formatEur, seatPrice } from "@/content/prices";
+import { FEE_PERCENT, formatEur, receiptSeatPrice } from "@/content/prices";
 import { getSnapAirport, SNAP_AIRPORTS, SNAPSHOT_DATE, type SnapRoute } from "@/content/snapshot";
 import { formatDate, RECHECK_TEXT } from "@/content/template";
 import { LinkList, OnThisPage, type LinkItem } from "@/components/seo/LinkList";
@@ -38,7 +38,7 @@ function RoutesTable({ routes, airportName, hubName }: { routes: SnapRoute[]; ai
     <div className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-lift">
       <table className="w-full border-collapse text-left text-[15px]">
         <caption className="border-b border-border/70 px-4 py-3 text-left text-sm leading-snug text-muted-foreground sm:px-5">
-          Strecken ab {hubName}, jede in beide Richtungen. Pro Mitfahrer inklusive {FEE_PERCENT}&nbsp;% Servicegebühr.
+          Strecken ab {hubName}, jede in beide Richtungen. Richtpreis vom Flughafen in die Stadt; pro Person voraussichtlich, nach Beleg abgerechnet, inklusive {FEE_PERCENT}&nbsp;% Servicegebühr.
         </caption>
         <thead>
           <tr className="border-b border-border/70 bg-secondary/40 text-[13px] text-muted-foreground">
@@ -46,16 +46,16 @@ function RoutesTable({ routes, airportName, hubName }: { routes: SnapRoute[]; ai
               Nach
             </th>
             <th scope="col" className={`px-2 py-3 font-semibold ${num}`}>
-              Taxi gesamt
+              Richtpreis
             </th>
             <th scope="col" className={`px-4 py-3 font-semibold max-[359px]:hidden sm:px-5 ${num}`}>
-              Pro Mitfahrer
+              Pro Person
             </th>
           </tr>
         </thead>
         <tbody>
           {routes.map((r) => {
-            const [p4, p3, p2] = [4, 3, 2].map((n) => seatPrice(r.fixedPriceCents, n));
+            const [p4, p3, p2] = [4, 3, 2].map((n) => receiptSeatPrice(r.pricing, "from_hub", n));
             const perPerson = [
               { p: p4, label: "zu viert" },
               { p: p3, label: "zu dritt" },
@@ -86,20 +86,20 @@ function RoutesTable({ routes, airportName, hubName }: { routes: SnapRoute[]; ai
                     </span>
                   )}
                   <span className="mt-1.5 block text-[13px] leading-snug text-muted-foreground min-[360px]:hidden">
-                    Pro Mitfahrer:{" "}
+                    Pro Person:{" "}
                     {perPerson.map(({ p, label }, i) => (
                       <Fragment key={label}>
                         {i > 0 && " · "}
                         <span className="whitespace-nowrap">
                           {label}{" "}
-                          <span className={i === 0 ? "font-semibold text-foreground" : undefined}>{formatEur(p.riderCents, "always")}</span>
+                          <span className={i === 0 ? "font-semibold text-foreground" : undefined}>{formatEur(p.expectedCents, "always")}</span>
                         </span>
                       </Fragment>
                     ))}
                   </span>
                 </th>
                 <td className={`px-2 py-3.5 ${num}`}>
-                  <span className="block py-1 font-semibold">{formatEur(r.fixedPriceCents)}</span>
+                  <span className="block py-1 font-semibold">{formatEur(p4.richtpreisCents)}</span>
                 </td>
                 <td className={`px-4 py-3.5 max-[359px]:hidden sm:px-5 ${num}`}>
                   <span className="ml-auto grid w-max grid-cols-[auto_auto] items-baseline gap-x-2 whitespace-nowrap py-1">
@@ -107,7 +107,7 @@ function RoutesTable({ routes, airportName, hubName }: { routes: SnapRoute[]; ai
                       <Fragment key={label}>
                         <span className="text-[13px] text-muted-foreground">{label}</span>
                         <span className={i === 0 ? "font-semibold" : "text-[13px] leading-snug text-muted-foreground"}>
-                          {formatEur(p.riderCents, "always")}
+                          {formatEur(p.expectedCents, "always")}
                         </span>
                       </Fragment>
                     ))}
@@ -176,7 +176,7 @@ const AirportPage = () => {
             t={t}
             items={[
               main
-                ? `Vom ${a.airport.searchName} teilst du dir das Taxi nach ${a.routes.map((r) => r.city.name).join(", ")}. Für die Strecke nach {city_name} rechnen wir mit {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr.`
+                ? `Vom ${a.airport.searchName} teilst du dir das Taxi nach ${a.routes.map((r) => r.city.name).join(", ")}. Für die Strecke nach {city_name} liegt der Richtpreis bei {richtpreis_from_hub} fürs ganze Taxi; zu viert zahlst du voraussichtlich {p4_expected_from_hub} inklusive Servicegebühr, abgerechnet nach dem Beleg.`
                 : `Vom ${a.airport.searchName} teilst du dir das Taxi in die Stadt.`,
             ]}
           />
@@ -190,7 +190,7 @@ const AirportPage = () => {
         <Paragraphs
           t={t}
           items={[
-            "Der Festpreis gilt fürs ganze Taxi. Mitfahrer zahlen ihren Platzpreis plus {fee_percent} Servicegebühr vorab. Der Initiator, der die Fahrt anlegt und das Taxi bestellt, zahlt keine Gebühr; er trägt seinen eigenen Platz und jeden Platz, der frei bleibt.",
+            "Der Richtpreis gilt fürs ganze Taxi. Mitfahrer zahlen ihren Anteil plus {fee_percent} Servicegebühr und {buffer_percent} Puffer vorab. Nach der Fahrt teilen alle den echten Preis laut Beleg zu gleichen Teilen, der Puffer kommt zurück, soweit er nicht gebraucht wird. Der Initiator, der die Fahrt anlegt und das Taxi bestellt, zahlt keine Gebühr; er trägt seinen eigenen Platz und jeden Platz, der frei bleibt.",
           ]}
         />
       </Section>

@@ -19,13 +19,13 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf 80 € gesenkt (Richtwert Essen Zentrum ca. 83 €). Die Copy setzt den neuen Snapshot voraus.",
   seo: {
-    title: "Taxi Flughafen Düsseldorf ↔ Essen: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen Düsseldorf ↔ Essen: zu viert ca. {p4_expected} p. P.",
     description:
-      "Taxi Flughafen Düsseldorf ↔ Essen: {fixed_price} fürs Taxi, zu viert {p4_rider} pro Mitfahrer. Allein laut Flughafen {fact:richtwert-essen}. Letzte Bahn {fact:s11-s6}.",
+      "Taxi Flughafen Düsseldorf ↔ Essen: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Allein laut Flughafen {fact:richtwert-essen}. Letzte Bahn {fact:s11-s6}.",
     primaryQueries: ["taxi flughafen düsseldorf essen", "taxi essen flughafen düsseldorf preis"],
   },
   intro: [
-    "Bei TaxiTeilen kostet die Taxifahrt zwischen dem Flughafen Düsseldorf und Essen {fixed_price} fürs ganze Taxi, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Allein nennt der Flughafen für ein Taxi ins Essener Zentrum {fact:richtwert-essen}.",
+    "Für die Taxifahrt zwischen dem Flughafen Düsseldorf und Essen nennt TaxiTeilen einen Richtpreis von {richtpreis_both}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi zum Flughafen, zahlst du heute {p4_today} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle. Allein nennt der Flughafen für ein Taxi ins Essener Zentrum {fact:richtwert-essen}.",
     "Mit der Bahn fährst du zuletzt um {fact:s11-s6} mit S11 und S6. Danach kommst du erst um 4:14 Uhr wieder weg, obwohl am Fernbahnhof die ganze Nacht eine S1 nach Essen fährt: Der SkyTrain dorthin steht nachts still.",
   ],
   facts: [
@@ -112,7 +112,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi zwischen Flughafen Düsseldorf und Essen kostet",
     paragraphs: [
       "Ab Flughafen fährst du nach dem Düsseldorfer Tarif, {fact:tarif}, dazu {fact:zuschlag-flughafen} Flughafenzuschlag. Der Flughafen nennt ins Essener Zentrum {fact:richtwert-essen}.",
-      "TaxiTeilen rechnet {fixed_price} fürs ganze Taxi, in beide Richtungen. Den Preis haben wir aus dem Richtwert des Flughafens abgeleitet, abgerundet und mit dem Essener Tarif gegengerechnet. Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu zweit {p2_rider}.",
+      "TaxiTeilen nennt als Richtpreis {richtpreis_both}. Die Preise haben wir aus dem Richtwert des Flughafens abgeleitet und mit dem Essener Tarif gegengerechnet; laut unserer Recherche kostet das Taxi zum Flughafen etwa {fare_range_to_hub}. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
     ],
     facts: [
       {
@@ -150,7 +150,7 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Düsseldorf nach Essen?",
-      a: "Laut Flughafen ins Essener Zentrum {fact:richtwert-essen}. Bei TaxiTeilen kostet die Strecke {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}, zu dritt {p3_rider}.",
+      a: "Laut Flughafen ins Essener Zentrum {fact:richtwert-essen}. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_both}. Zu viert zahlst du zum Flughafen heute {p4_today}, am Ende voraussichtlich {p4_expected}, zu dritt voraussichtlich {p3_expected}.",
       sourceIds: ["S1"],
     },
     {
@@ -165,7 +165,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich als Initiator auf der Strecke nach {city_name}?",
-      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zeigt der Taxameter mehr als {fixed_price}, trägst du auch die Differenz.",
+      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt: Nach der Fahrt lädst du ein Foto vom Taxibeleg hoch, wir prüfen es, und die Mitfahrer können sich melden, wenn etwas nicht stimmt. Den echten Taxipreis laut Beleg teilen sich alle Plätze zu gleichen Teilen, auch deiner; einen freien Platz trägst du mit. Wird das Taxi teurer als {cap_to_hub}, teilen sich alle den Mehrbetrag, bis zum {topup_limit}n des Richtpreises.",
     },
   ],
   doNotClaim: ["bis zu 75", "Am Flughafen Düsseldorf gibt es nachts keine Taxis.", "keine Taxis"],

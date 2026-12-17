@@ -12,12 +12,15 @@
  *      words (not on the legal pages); owner-data placeholders such as
  *      [BETREIBER] or [TELEFON] fail on indexable pages and are listed as
  *      warnings on noindex pages; public/manifest.webmanifest is scanned too;
- *   b) every euro amount in a page's visible text is a value from the route
- *      snapshot + src/lib/pricing.ts (fixed price, seat price, fee, rider
- *      price, initiator share for 2 to 8 seats), or an official figure from
- *      a Fact.value / source title of that page's content; every route page
- *      shows its own fixed price and per-person price for 4, and its JSON-LD
- *      Offer carries the per-person price for 4;
+ *   b) every euro amount in a page's visible text is a value of the receipt
+ *      model computed from the route snapshot with the shared settlement math
+ *      (src/content/prices.ts receiptAmounts: Richtpreis, cap, maximum fare,
+ *      fare range, share, fee, buffer, today, expected, maximum, top-up and
+ *      the example rows, both directions, 2 to 8 seats), or an official
+ *      figure from a Fact.value / source title of that page's content; every
+ *      route page shows its Richtpreis per direction and, from the airport
+ *      with 4 seats, "today" and "voraussichtlich", and its JSON-LD Offer
+ *      carries "today";
  *   c) 5-word-shingle similarity of the route pages' main text after
  *      stripping numbers, times, prices and place names: no pair above
  *      SIMILARITY_LIMIT (Jaccard);
@@ -30,9 +33,13 @@
  *      "frühestens" ("48 Stunden nach der Abfahrt" alone promises a fixed
  *      date, but payouts wait while a no-show report is open), no empty
  *      table cells, no source link that is not https or points at a raw API
- *      endpoint, no "X € beziehungsweise X €" with the same amount, and every
- *      route page says that the initiator carries a fare above the fixed
- *      price ("Differenz").
+ *      endpoint, no "X € beziehungsweise X €" with the same amount, every
+ *      route page says that a higher fare is shared by all ("Mehrbetrag")
+ *      and settled by the receipt ("Beleg"); receipt model guards (owner
+ *      decisions 17.12.2026): no "Mehr zahlst du nie", "fester Anteil",
+ *      "steht fest", "trägt ... die Differenz", "fester Preis", and no
+ *      "Festpreis" as our own price ("Festpreis der Strecke", "Festpreis bei
+ *      TaxiTeilen", "geteilt durch"); official or agreed taxi Festpreise stay.
  *
  * Content and prices are loaded through Vite's SSR module loader, so this
  * script reads the same TypeScript the build uses. No network access.
@@ -84,7 +91,7 @@ try {
 
 const { getCatalog } = mod.catalog;
 const { SNAP_ROUTES, SNAP_AIRPORTS } = mod.snapshot;
-const { seatPrice } = mod.prices;
+const { receiptAmounts, receiptSeatPrice } = mod.prices;
 const { allAirportContent, allRouteContent } = mod.registry;
 const catalog = getCatalog();
 
@@ -230,16 +237,7 @@ function allow(cents, why) {
   if (!ALLOWED_CENTS.has(cents)) ALLOWED_CENTS.set(cents, why);
 }
 for (const r of SNAP_ROUTES) {
-  allow(r.fixedPriceCents, `${r.key} fixed`);
-  for (let n = 2; n <= 8; n++) {
-    const s = seatPrice(r.fixedPriceCents, n);
-    allow(s.seatCents, `${r.key} seat/${n}`);
-    allow(s.feeCents, `${r.key} fee/${n}`);
-    allow(s.riderCents, `${r.key} rider/${n}`);
-    allow(s.initiatorNetCents, `${r.key} initiator/${n}`);
-    allow(s.seatCents * (n - 1), `${r.key} payout/${n}`);
-    allow(s.riderCents * (n - 1), `${r.key} riders total/${n}`);
-  }
+  for (const c of receiptAmounts(r.pricing)) allow(c, `${r.key} receipt model`);
 }
 
 const EUR_RE = /(\d{1,3}(?:\.\d{3})*|\d+)(?:,(\d{2}|-))?\s?€/g;
@@ -293,13 +291,19 @@ function checkPrices() {
   for (const r of SNAP_ROUTES) {
     const pg = pages.get(r.path);
     if (!pg) continue;
-    const fixed = r.fixedPriceCents;
-    const p4 = seatPrice(fixed, 4).riderCents;
+    const from = receiptSeatPrice(r.pricing, "from_hub", 4);
+    const to = receiptSeatPrice(r.pricing, "to_hub", 4);
     const cents = new Set(eurosIn(pg.mainText).map((e) => e.cents));
-    if (!cents.has(fixed)) fail("b prices", `${r.path}: fixed price ${fixed / 100} € not shown`);
-    if (!cents.has(p4)) fail("b prices", `${r.path}: per-person price for 4 (${p4 / 100} €) not shown`);
+    for (const [v, what] of [
+      [from.richtpreisCents, "Richtpreis from the airport"],
+      [to.richtpreisCents, "Richtpreis to the airport"],
+      [from.todayCents, "today for 4 from the airport"],
+      [from.expectedCents, "voraussichtlich for 4 from the airport"],
+    ]) {
+      if (!cents.has(v)) fail("b prices", `${r.path}: ${what} (${v / 100} €) not shown`);
+    }
     const ld = pg.jsonLd.join("\n");
-    if (!ld.includes(`"price":"${(p4 / 100).toFixed(2)}"`)) fail("b prices", `${r.path}: JSON-LD Offer price is not ${(p4 / 100).toFixed(2)}`);
+    if (!ld.includes(`"price":"${(from.todayCents / 100).toFixed(2)}"`)) fail("b prices", `${r.path}: JSON-LD Offer price is not ${(from.todayCents / 100).toFixed(2)}`);
     for (const m of ld.matchAll(/"price":"([\d.]+)"/g)) {
       const c = Math.round(Number(m[1]) * 100);
       if (!ALLOWED_CENTS.has(c)) fail("b prices", `${r.path}: JSON-LD price ${m[1]} is not a snapshot/pricing value`);
@@ -454,6 +458,30 @@ function checkRecheck() {
 const FORMAL_RE = /(?<=[a-zäöüß,;)]\s+)(Sie|Ihnen|Ihr|Ihre|Ihrem|Ihren|Ihrer|Ihres)\b/g;
 const QUOTE_RE = /„[^“”]*[“”]|“[^”]*”|"[^"]*"|»[^«]*«/g;
 const BLOCK_SEL = "p, li, td, th, h1, h2, h3, h4, h5, h6, dt, dd, figcaption, caption, summary, blockquote, label, button, a";
+// Old fixed-model wording. Official or agreed taxi Festpreise (Tarifordnung,
+// Zentrale, Vorbestellung) stay allowed; only "Festpreis" as our own price is banned.
+const FIXED_MODEL_BANS = [
+  /Mehr zahlst du nie/i,
+  /fester Anteil/i,
+  /\bsteht fest\b/i,
+  /trägt[^.]{0,40}\bDifferenz/i,
+  /fester Preis/i,
+  /unser\w* Festpreis/i,
+  /(?:TaxiTeilen|wir)\s+(?:rechne\w*|berechne\w*|nimmt|nehmen|legt|legen)[^.]{0,40}\bmit [^.]{0,20}Festpreis/i,
+  /Festpreis[^.]{0,30}(?:bei TaxiTeilen|geteilt durch)/i,
+  /Festpreise? (?:der|einer) Strecke/i,
+];
+
+/** Old fixed-model wording on a rendered page. */
+function fixedModelProblems(text) {
+  const out = [];
+  for (const re of FIXED_MODEL_BANS) {
+    const m = text.match(re);
+    if (m) out.push(context(text, m.index));
+  }
+  return out;
+}
+
 /** Payout timing: needs "frühestens" (or "nicht vor") in the same sentence before it; deadlines ("bis 48 Stunden nach …") are fine. */
 const PAYOUT_RE = /48 Stunden nach (?:der |dem )?(?:Abfahrt|Fahrt|Abflug)|nach 48 Stunden/g;
 const SAME_AMOUNT_RE = /(\d[\d.]*(?:,\d{2})?\s?€)\s+(?:beziehungsweise|bzw\.|oder|und)\s+(\d[\d.]*(?:,\d{2})?\s?€)/g;
@@ -547,10 +575,17 @@ function checkCopyGuards() {
     }
   }
 
-  // Every route page names the fare difference the initiator carries.
+  // Every route page says that a higher fare is shared by all and settled by the receipt.
   for (const r of SNAP_ROUTES) {
     const pg = pages.get(r.path);
-    if (pg && !/Differenz/.test(pg.mainNoSources)) fail("e copy", `${r.path}: no sentence that the initiator carries a fare above the fixed price ("Differenz")`);
+    if (pg && !/Mehrbetrag/.test(pg.mainNoSources)) fail("e copy", `${r.path}: no sentence that all share a higher fare ("Mehrbetrag")`);
+    if (pg && !/Beleg/.test(pg.mainNoSources)) fail("e copy", `${r.path}: no sentence that the receipt decides ("Beleg")`);
+  }
+
+  // Receipt model guards (owner decisions 17.12.2026); legal pages keep their own wording.
+  for (const [p, pg] of pages) {
+    if (pg.entry.kind === "legal") continue;
+    for (const ctx of fixedModelProblems(pg.text)) fail("e copy", `${p}: fixed-price wording of the old model ("${ctx}")`);
   }
 
   // Sources in the content files (also printed in llms-full.txt).

@@ -18,9 +18,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Stuttgart ↔ Tübingen: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen Stuttgart ↔ Tübingen: zu viert ca. {p4_expected} p. P.",
     description:
-      "Flughafen Stuttgart nach Tübingen im geteilten Taxi: {fixed_price} Festpreis, zu viert {p4_rider} pro Mitfahrer. Nachts unter der Woche fährt kein Airport-Sprinter.",
+      "Flughafen Stuttgart nach Tübingen im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Nachts unter der Woche fährt kein Airport-Sprinter.",
     h1: "Taxi teilen: Flughafen Stuttgart ↔ Tübingen",
     primaryQueries: [
       "taxi flughafen stuttgart tübingen",
@@ -29,7 +29,7 @@ const route: RouteContent = {
     ],
   },
   intro: [
-    "TaxiTeilen rechnet die Taxifahrt vom Flughafen Stuttgart nach Tübingen mit {fixed_price} Festpreis, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr.",
+    "Für die Taxifahrt vom Flughafen Stuttgart nach Tübingen nennt TaxiTeilen einen Richtpreis von {richtpreis_from_hub}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlst du heute {p4_today_from_hub} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected_from_hub}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle.",
     "Ohne Taxi fährst du mit dem Expressbus X82 direkt zum Tübinger Hauptbahnhof oder mit S-Bahn und Regionalzug über Stuttgart. In den Nächten unter der Woche fährt nach dem letzten Bus bis zum Morgen keiner mehr.",
   ],
   facts: [
@@ -44,7 +44,7 @@ const route: RouteContent = {
     },
     {
       id: "preisbasis",
-      label: "Grundlage des TaxiTeilen-Festpreises",
+      label: "Grundlage des TaxiTeilen-Richtpreises",
       value: "Taxitarif Stuttgart, Fahrt Flughafen → Tübingen als Referenz, abgerundet",
       stand: "2026-12-12",
       sourceIds: ["S5"],
@@ -120,8 +120,8 @@ const route: RouteContent = {
     heading: "Was ein Taxi nach Tübingen kostet",
     paragraphs: [
       "Der Stuttgarter Taxitarif gilt ab Flughafen nur bis Stuttgart und in den Landkreis Esslingen. Für Tübingen ist der Preis laut Verordnung vor Fahrtantritt frei zu vereinbaren.",
-      "Unseren Festpreis von {fixed_price} haben wir nach dem Stuttgarter Tarif für die Fahrt vom Flughafen nach Tübingen berechnet und abgerundet; nachts auf leeren Straßen kann der Taxameter etwas darunter bleiben. Der Initiator nennt dem Fahrer den Festpreis vor dem Einsteigen.",
-      "Für Taxis aus Tübingen gilt die Taxitarifverordnung des Landkreises Tübingen. Auf dem Weg zum Flughafen kann der Taxameter danach mehr anzeigen als unser Festpreis. Der Initiator vereinbart den Preis deshalb bei der Bestellung mit der Zentrale.",
+      "Unseren Richtpreis von {richtpreis_from_hub} haben wir nach dem Stuttgarter Tarif für die Fahrt vom Flughafen nach Tübingen berechnet; nachts auf leeren Straßen kann der Taxameter etwas darunter bleiben. Vereinbart der Initiator den Preis vor dem Einsteigen mit dem Fahrer, wissen alle vorher, was das Taxi kostet.",
+      "Für Taxis aus Tübingen gilt die Taxitarifverordnung des Landkreises Tübingen. Zum Flughafen nennen wir deshalb einen Richtpreis von {richtpreis_to_hub}. Vereinbart der Initiator den Preis bei der Bestellung mit der Zentrale, steht der Betrag vorher fest.",
     ],
     sourceIds: ["S5", "S6"],
   },
@@ -139,12 +139,12 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Stuttgart nach Tübingen?",
-      a: "Ab Flughafen ist der Preis nach Tübingen frei zu vereinbaren. TaxiTeilen rechnet mit {fixed_price} für das ganze Taxi, berechnet nach dem Stuttgarter Tarif. Zu zweit zahlt jeder Mitfahrer {p2_rider}, zu viert {p4_rider}, jeweils inklusive {fee_percent} Servicegebühr.",
+      a: "Ab Flughafen ist der Preis nach Tübingen frei zu vereinbaren. Der Richtpreis von TaxiTeilen liegt bei {richtpreis_from_hub}, berechnet nach dem Stuttgarter Tarif. Voraussichtlich zahlst du zu zweit {p2_expected_from_hub} und zu viert {p4_expected_from_hub}, jeweils inklusive {fee_percent} Servicegebühr.",
       sourceIds: ["S5"],
     },
     {
       q: "Was kostet ein Taxi von Tübingen zum Flughafen Stuttgart?",
-      a: "Bei TaxiTeilen derselbe Festpreis von {fixed_price}. Ein Taxi aus Tübingen fährt nach dem Tarif des Landkreises Tübingen, der für diese Richtung mehr ergeben kann; der Initiator vereinbart den Preis deshalb bei der Bestellung.",
+      a: "Bei TaxiTeilen gilt zum Flughafen ein Richtpreis von {richtpreis_to_hub}. Ein Taxi aus Tübingen fährt nach dem Tarif des Landkreises Tübingen, der für diese Richtung mehr ergeben kann; der Initiator vereinbart den Preis deshalb bei der Bestellung.",
       sourceIds: ["S6"],
     },
     {

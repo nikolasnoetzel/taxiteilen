@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { getCatalogEntry, isLivePath, NIGHT_GUIDE_PATH } from "@/content/catalog";
 import { SNAP_AIRPORTS, SNAP_ROUTES, SNAPSHOT_DATE, type SnapRoute } from "@/content/snapshot";
-import { FEE_PERCENT, formatEur, seatPrice } from "@/content/prices";
+import { FEE_PERCENT, formatEur, receiptSeatPrice } from "@/content/prices";
 import { fill, formatDate, RECHECK_TEXT } from "@/content/template";
 import { LinkList } from "@/components/seo/LinkList";
 import { PageHeader, PageStand, Paragraphs, Section, SeoPage } from "./parts";
@@ -32,7 +32,7 @@ const AirportsIndex = () => {
           lead
           t={t}
           items={[
-            "TaxiTeilen gibt es an {airports_count} Flughäfen mit {routes_count} Strecken. Der Festpreis gilt fürs ganze Taxi. Daneben steht, was jeder Mitfahrer zahlt, wenn ihr zu viert fahrt, inklusive {fee_percent} Servicegebühr.",
+            "TaxiTeilen gibt es an {airports_count} Flughäfen mit {routes_count} Strecken. Der Richtpreis vom Flughafen gilt fürs ganze Taxi. Daneben steht, was du voraussichtlich zahlst, wenn ihr zu viert fahrt, inklusive {fee_percent} Servicegebühr. Abgerechnet wird der echte Preis laut Beleg.",
           ]}
         />
         <dl className="grid max-w-2xl grid-cols-3 gap-px overflow-hidden rounded-2xl border border-border/70 bg-border/70">
@@ -87,7 +87,7 @@ const AirportsIndex = () => {
             </div>
             <table className="w-full border-collapse text-left text-[15px]">
               <caption className="sr-only">
-                Strecken ab {a.hub.name}: Festpreis fürs ganze Taxi und Preis pro Mitfahrer zu viert
+                Strecken ab {a.hub.name}: Richtpreis fürs ganze Taxi und voraussichtlicher Preis pro Person zu viert
               </caption>
               <thead>
                 <tr className="border-y border-border/70 bg-secondary/40 text-[13px] text-muted-foreground">
@@ -95,10 +95,10 @@ const AirportsIndex = () => {
                     Nach
                   </th>
                   <th scope="col" className={`px-2 py-2.5 font-semibold ${num}`}>
-                    Taxi gesamt
+                    Richtpreis
                   </th>
                   <th scope="col" className={`px-4 py-2.5 font-semibold sm:px-5 ${num}`}>
-                    Zu viert p.&nbsp;P.
+                    Zu viert ca. p.&nbsp;P.
                   </th>
                 </tr>
               </thead>
@@ -123,11 +123,11 @@ const AirportsIndex = () => {
                       )}
                     </th>
                     <td className={`px-2 py-2 ${num}`}>
-                      <span className="flex min-h-[44px] items-center justify-end">{formatEur(r.fixedPriceCents)}</span>
+                      <span className="flex min-h-[44px] items-center justify-end">{formatEur(receiptSeatPrice(r.pricing, "from_hub", 4).richtpreisCents)}</span>
                     </td>
                     <td className={`px-4 py-2 font-semibold sm:px-5 ${num}`}>
                       <span className="flex min-h-[44px] items-center justify-end">
-                        {formatEur(seatPrice(r.fixedPriceCents, 4).riderCents, "always")}
+                        {formatEur(receiptSeatPrice(r.pricing, "from_hub", 4).expectedCents, "always")}
                       </span>
                     </td>
                   </tr>
@@ -154,7 +154,7 @@ const AirportsIndex = () => {
         <LinkList
           className="max-w-3xl"
           items={[
-            { to: "/so-funktionierts", label: "So funktioniert TaxiTeilen", meta: "Wie der Festpreis geteilt wird und wer was zahlt" },
+            { to: "/so-funktionierts", label: "So funktioniert TaxiTeilen", meta: "Wie der Taxipreis geteilt wird und wer was zahlt" },
             {
               to: NIGHT_GUIDE_PATH,
               label: "Nachts gelandet: letzte Abfahrten an deutschen Flughäfen",

@@ -15,20 +15,20 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Stuttgart ↔ Hauptbahnhof: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen Stuttgart ↔ Hauptbahnhof: zu viert ca. {p4_expected} p. P.",
     description:
-      "Flughafen Stuttgart zum Hauptbahnhof im geteilten Taxi: {fixed_price} Festpreis nach Stuttgarter Tarif, zu viert {p4_rider} pro Mitfahrer. Kein Nachtzuschlag.",
+      "Flughafen Stuttgart zum Hauptbahnhof im geteilten Taxi: Richtpreis {richtpreis_from_hub} nach Stuttgarter Tarif, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Kein Nachtzuschlag.",
     h1: "Taxi teilen: Flughafen Stuttgart ↔ Stuttgart",
     primaryQueries: ["taxi stuttgart hauptbahnhof flughafen preis", "taxi flughafen stuttgart kosten"],
   },
   intro: [
-    "TaxiTeilen rechnet die Taxifahrt vom Flughafen Stuttgart in die Stadt mit {fixed_price} Festpreis, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr.",
-    "Den Festpreis haben wir nach dem Stuttgarter Taxitarif berechnet, der keinen Nachtzuschlag kennt. Die S2 fährt direkt zum Hauptbahnhof, macht in den Nächten unter der Woche aber mehrere Stunden Pause.",
+    "Für die Taxifahrt vom Flughafen Stuttgart in die Stadt nennt TaxiTeilen einen Richtpreis von {richtpreis_from_hub}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlst du heute {p4_today_from_hub} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected_from_hub}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle.",
+    "Den Richtpreis haben wir nach dem Stuttgarter Taxitarif berechnet, der keinen Nachtzuschlag kennt. Die S2 fährt direkt zum Hauptbahnhof, macht in den Nächten unter der Woche aber mehrere Stunden Pause.",
   ],
   facts: [
     {
       id: "preisbasis",
-      label: "Grundlage des Festpreises",
+      label: "Grundlage des Richtpreises",
       value: "Taxitarif Stuttgart (Rechtsverordnung 1/15), abgerundet",
       stand: "2026-12-12",
       sourceIds: ["S2", "S3"],
@@ -95,7 +95,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi in die Stuttgarter Innenstadt kostet",
     paragraphs: [
       "Für Fahrten vom Flughafen nach Stuttgart gilt die Stuttgarter Tarifverordnung, weil der Flughafen auf den Gemarkungen von Leinfelden-Echterdingen und Filderstadt liegt: {fact:tarif}. Einen Nachtzuschlag gibt es nicht.",
-      "Nach diesem Tarif haben wir den Festpreis von {fixed_price} für die {distance_km} Kilometer zum Hauptbahnhof berechnet und abgerundet. Er gilt in beide Richtungen. Wollt ihr zu einer Adresse weit weg vom Hauptbahnhof, sprecht das vorher im Gruppenchat ab.",
+      "Nach diesem Tarif haben wir den Richtpreis von {richtpreis_to_hub} für die {distance_km} Kilometer zum Hauptbahnhof berechnet. Er gilt in beide Richtungen; abgerechnet wird der Beleg. Wollt ihr zu einer Adresse weit weg vom Hauptbahnhof, sprecht das vorher im Gruppenchat ab.",
     ],
     facts: [
       {
@@ -132,12 +132,12 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Stuttgart zum Hauptbahnhof?",
-      a: "Bei TaxiTeilen {fixed_price} für das ganze Taxi, berechnet nach dem Stuttgarter Tarif. Zu zweit zahlt jeder Mitfahrer {p2_rider}, zu dritt {p3_rider}, zu viert {p4_rider}, jeweils inklusive {fee_percent} Servicegebühr.",
+      a: "Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_to_hub}, berechnet nach dem Stuttgarter Tarif. Voraussichtlich zahlst du zu zweit {p2_expected}, zu dritt {p3_expected} und zu viert {p4_expected}, jeweils inklusive {fee_percent} Servicegebühr.",
       sourceIds: ["S2"],
     },
     {
       q: "Ist das Taxi in Stuttgart nachts teurer?",
-      a: "Nein. Der Stuttgarter Tarif kennt keinen Nachtzuschlag. Der Festpreis bei TaxiTeilen ist ohnehin zu jeder Uhrzeit gleich.",
+      a: "Nein. Der Stuttgarter Tarif kennt keinen Nachtzuschlag. Abgerechnet wird bei TaxiTeilen ohnehin der Betrag laut Beleg.",
       sourceIds: ["S2"],
     },
     {

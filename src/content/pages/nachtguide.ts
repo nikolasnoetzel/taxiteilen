@@ -18,7 +18,7 @@ import type { NightGuideContent } from "../types";
  */
 const nightGuide: NightGuideContent = {
   status: "ready",
-  updated: "2026-12-12",
+  updated: "2026-12-17",
   datePublished: "2026-12-12",
   seo: {
     title: "Nachts gelandet, keine Bahn mehr: letzte Abfahrten am Flughafen",
@@ -66,7 +66,7 @@ const nightGuide: NightGuideContent = {
       id: "nachtzuschlag",
       heading: "Ist das Taxi nachts teurer?",
       paragraphs: [
-        "Das regelt jede Stadt in ihrem Taxitarif. In München, Nürnberg und Stuttgart sehen die Tarife keinen Nachtzuschlag vor. Der Festpreis bei TaxiTeilen ist überall zu jeder Uhrzeit gleich.",
+        "Das regelt jede Stadt in ihrem Taxitarif. In München, Nürnberg und Stuttgart sehen die Tarife keinen Nachtzuschlag vor. Bei TaxiTeilen gilt nachts dieselbe Regel wie tagsüber: Alle teilen den echten Preis laut Beleg zu gleichen Teilen.",
       ],
     },
   ],

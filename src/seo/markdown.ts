@@ -6,7 +6,8 @@ import { absoluteUrl } from "@/config/site";
 import { formatPhoneDisplay } from "@/lib/format";
 import { airportPageData, type AirportPageData, type RoutePageData } from "@/content/page-data";
 import type { Fact, NightRow, ProseSection, Source, TimetableSection } from "@/content/types";
-import { FEE_PERCENT, formatEur, seatPrices } from "@/content/prices";
+import { exampleOutcomeText, FEE_PERCENT, formatEur, receiptExampleRows, receiptSeatPrice, SEAT_COUNTS, type Direction } from "@/content/prices";
+import type { RoutePricingSnap } from "@/content/snapshot";
 import { factText, fill, formatDate, RECHECK_TEXT } from "@/content/template";
 import howItWorks from "@/content/pages/so-funktionierts";
 import faqPage from "@/content/pages/faq";
@@ -82,11 +83,20 @@ function sourcesBlock(sources: Source[]): string[] {
   return ["## Quellen", "", ...sources.map((s) => `- ${s.id}: [${s.title}](${s.url}), abgerufen am ${formatDate(s.accessed)}`), ""];
 }
 
-function priceTable(fixedCents: number): string[] {
+function priceTable(pricing: RoutePricingSnap, dir: Direction): string[] {
+  const rows = SEAT_COUNTS.map((n) => receiptSeatPrice(pricing, dir, n));
   return [
-    `| Plätze | Mitfahrer zahlt (inkl. ${FEE_PERCENT} % Gebühr) | Initiator trägt netto, wenn alle Plätze gebucht sind |`,
-    "|---|---|---|",
-    ...seatPrices(fixedCents).map((p) => `| ${p.seats} | ${formatEur(p.riderCents, "always")} | ${formatEur(p.initiatorNetCents, "always")} |`),
+    `| Plätze | Heute zahlst du (inkl. ${FEE_PERCENT} % Gebühr und Puffer) | Voraussichtlich | Höchstens |`,
+    "|---|---|---|---|",
+    ...rows.map((p) => `| ${p.seats} | ${formatEur(p.todayCents, "always")} | ${formatEur(p.expectedCents, "always")} | ${formatEur(p.maxCents, "always")} |`),
+  ];
+}
+
+function exampleTable(pricing: RoutePricingSnap, dir: Direction): string[] {
+  return [
+    "| Taxi kostet laut Beleg | Ergebnis bei vier Plätzen |",
+    "|---|---|",
+    ...receiptExampleRows(pricing, dir, 4).map((o) => `| ${formatEur(o.fareCents)} | ${exampleOutcomeText(o)} |`),
   ];
 }
 
@@ -100,12 +110,22 @@ export function routeMarkdown(d: RoutePageData, h1: string): string {
     "## Preise",
     "",
     d.t(
-      "Festpreis fürs ganze Taxi: {fixed_price}. {distance_km} km, etwa {duration_min} Minuten. Die Strecke gilt in beide Richtungen: vom {hub_name} nach {city_name} und von {city_name} zum Flughafen.",
+      "Richtpreis fürs ganze Taxi: {richtpreis_both}. {distance_km} km, etwa {duration_min} Minuten. Die Strecke gilt in beide Richtungen: vom {hub_name} nach {city_name} und von {city_name} zum Flughafen.",
     ),
     "",
-    ...priceTable(r.fixedPriceCents),
+    "Vom Flughafen:",
     "",
-    "Der Initiator zahlt den Fahrer. Verlangt der Fahrer mehr als den Festpreis, trägt der Initiator auch die Differenz.",
+    ...priceTable(r.pricing, "from_hub"),
+    "",
+    "Zum Flughafen:",
+    "",
+    ...priceTable(r.pricing, "to_hub"),
+    "",
+    ...exampleTable(r.pricing, "to_hub"),
+    "",
+    d.t(
+      "Der Initiator zahlt den Fahrer und lädt den Beleg hoch. Abgerechnet wird der echte Preis laut Beleg, zu gleichen Teilen für alle Plätze, auch den des Initiators. Wird das Taxi teurer als der Puffer abdeckt, zahlen alle den Mehrbetrag zu gleichen Teilen, höchstens bis zum {topup_limit}n des Richtpreises.",
+    ),
     "",
   );
   if (c?.facts.length) lines.push("## Auf einen Blick", "", ...factLines(c.facts, sources), "");
@@ -140,11 +160,12 @@ export function airportMarkdown(d: AirportPageData, h1: string): string {
   lines.push(
     "## Strecken",
     "",
-    `| Strecke | Festpreis Taxi | pro Mitfahrer bei 2 / 3 / 4 Plätzen | km | Minuten |`,
+    `| Strecke | Richtpreis vom Flughafen | pro Person voraussichtlich bei 2 / 3 / 4 Plätzen | km | Minuten |`,
     "|---|---|---|---|---|",
     ...d.routes.map((rd) => {
-      const ps = seatPrices(rd.snap.fixedPriceCents).map((p) => formatEur(p.riderCents, "always")).join(" / ");
-      return `| ${mdLink(`${rd.snap.hub.name} ↔ ${rd.snap.city.name}`, rd.snap.path, rd.gate.indexable)} | ${formatEur(rd.snap.fixedPriceCents)} | ${ps} | ${rd.snap.distanceKm ?? RECHECK_TEXT} | ${rd.snap.durationMin} |`;
+      const ps = SEAT_COUNTS.map((n) => formatEur(receiptSeatPrice(rd.snap.pricing, "from_hub", n).expectedCents, "always")).join(" / ");
+      const rp = receiptSeatPrice(rd.snap.pricing, "from_hub", 4).richtpreisCents;
+      return `| ${mdLink(`${rd.snap.hub.name} ↔ ${rd.snap.city.name}`, rd.snap.path, rd.gate.indexable)} | ${formatEur(rp)} | ${ps} | ${rd.snap.distanceKm ?? RECHECK_TEXT} | ${rd.snap.durationMin} |`;
     }),
     "",
   );
@@ -164,11 +185,11 @@ export function airportMarkdown(d: AirportPageData, h1: string): string {
 }
 
 export function routesIndexMarkdown(h1: string, airports: AirportPageData[]): string {
-  const lines = [`# ${h1}`, "", "Festpreis fürs ganze Taxi, dahinter der Preis pro Mitfahrer bei vier Plätzen inklusive Servicegebühr. Jede Strecke gilt in beide Richtungen.", ""];
+  const lines = [`# ${h1}`, "", "Richtpreis fürs ganze Taxi, dahinter der voraussichtliche Preis pro Person bei vier Plätzen inklusive Servicegebühr, abgerechnet nach Beleg. Jede Strecke gilt in beide Richtungen.", ""];
   for (const a of airports) {
     lines.push(`## ${mdLink(`${a.snap.hub.name} (${a.snap.code})`, a.snap.path, a.gate.indexable)}`, "");
     for (const rd of a.routes) {
-      lines.push(`- ${mdLink(rd.snap.city.name, rd.snap.path, rd.gate.indexable)}: ${rd.t("{fixed_price} · {p4_rider} pro Person · {distance_km} km · etwa {duration_min} Min.")}`);
+      lines.push(`- ${mdLink(rd.snap.city.name, rd.snap.path, rd.gate.indexable)}: ${rd.t("Richtpreis {richtpreis_both} · zu viert ca. {p4_expected} pro Person · {distance_km} km · etwa {duration_min} Min.")}`);
     }
     lines.push("");
   }
@@ -187,7 +208,7 @@ export function globalMarkdown(kind: "how" | "faq" | "about" | "guide"): string 
     const ex = getSnapRoute(c.exampleRouteKey);
     for (const s of c.sections) {
       lines.push(`## ${s.heading}`, "", ...s.paragraphs.map((p) => `${g(p)}\n`));
-      if (s.id === "preis" && ex) lines.push(...priceTable(ex.fixedPriceCents), "");
+      if (s.id === "preis" && ex) lines.push(...priceTable(ex.pricing, "to_hub"), "", ...exampleTable(ex.pricing, "to_hub"), "");
       if (s.list) lines.push(...s.list.map((l) => `- ${g(l)}`), "");
     }
   } else if (kind === "faq") {

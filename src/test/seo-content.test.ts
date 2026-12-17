@@ -3,7 +3,7 @@ import { SITE_URL } from "@/config/site";
 import { getCatalog, getCatalogEntry, contentFileNames, suffix, TITLE_MAX } from "@/content/catalog";
 import { airportGate, PRICE_DECISION_PENDING, routeGate } from "@/content/gate";
 import { airportPageData, routePageData } from "@/content/page-data";
-import { seatPrice, schemaPrice, formatEur } from "@/content/prices";
+import { receiptSeatPrice, schemaPrice, formatEur } from "@/content/prices";
 import { allAirportContent, allRouteContent } from "@/content/registry";
 import { SNAP_AIRPORTS, SNAP_ROUTES, getSnapRoute } from "@/content/snapshot";
 import { fill, placeholders } from "@/content/template";
@@ -242,11 +242,13 @@ describe("head and JSON-LD", () => {
     expect(head).not.toMatch(/telephone|"email"|example\.com|XXX/);
   });
 
-  it("prices route Offers with src/lib/pricing.ts (per rider at 4 seats)", () => {
+  it("prices route Offers with the receipt model (charged today, 4 seats, from the airport)", () => {
     for (const r of SNAP_ROUTES) {
       const head = renderPageHead(getCatalogEntry(r.path)!);
       const text = JSON.stringify(jsonLdOf(head));
-      expect(text, r.path).toContain(`"price":"${schemaPrice(seatPrice(r.fixedPriceCents, 4).riderCents)}"`);
+      const p4 = receiptSeatPrice(r.pricing, "from_hub", 4);
+      expect(text, r.path).toContain(`"price":"${schemaPrice(p4.todayCents)}"`);
+      expect(text, r.path).toContain("Puffer");
       expect(text, r.path).toContain("BreadcrumbList");
     }
   });
@@ -492,14 +494,31 @@ describe("content lint", () => {
     }
   });
 
-  it("keeps Kiel and Lübeck at one price while the Hamburg FAQ says \"je\" (F30)", () => {
-    // src/content/airports/hamburg.ts: "nach Kiel und nach Lübeck je {kiel.fixed_price}".
-    // If the prices ever differ, rewrite that answer with {luebeck.fixed_price} and {luebeck.p4_rider}.
-    expect(getSnapRoute("HAM:luebeck")!.fixedPriceCents).toBe(getSnapRoute("HAM:kiel")!.fixedPriceCents);
+  it("names Kiel and Lübeck with their own Richtpreis in the Hamburg copy (F30)", () => {
+    // The Richtpreise differ (Kiel 210 €, Lübeck 165 € from the airport), so no "je".
+    const t = (s: string) => fill(s, { route: getSnapRoute("HAM:hamburg"), hubCode: "HAM", where: "test" }).replace(/\u00a0/g, " ");
+    const faq = t("{kiel.richtpreis_from_hub} / {luebeck.richtpreis_from_hub}");
+    expect(faq).toBe("210 € / 165 €");
+  });
+
+  it("pins the Kiel example of the receipt model (owner decision 17.12.2026)", () => {
+    const kiel = getSnapRoute("HAM:kiel")!;
+    const p = receiptSeatPrice(kiel.pricing, "to_hub", 4);
+    expect(p).toMatchObject({
+      richtpreisCents: 16_000, seatCents: 4_000, feeCents: 600, bufferCents: 920, todayCents: 5_520,
+      expectedCents: 4_600, maxCents: 6_900, maxTopupCents: 1_380, rangeLowCents: 4_284, rangeHighCents: 4_888,
+      aboveCapFareCents: 21_000, aboveCapPayCents: 6_038, aboveCapTopupCents: 518,
+    });
+    const t = (s: string) => fill(s, { route: kiel, where: "test" }).replace(/\u00a0/g, " ");
+    expect(t("{p4_today} {p4_expected} {p4_max} {fare_range_to_hub} {cap_to_hub} {max_fare_to_hub}")).toBe(
+      "55,20 € 46,00 € 69,00 € 149 € bis 170 € 192 € 240 €",
+    );
   });
 
   it("lists placeholders that exist (sanity check of the template helper)", () => {
-    expect(placeholders("Ab {p4_rider} pro Person, {fact:x}")).toEqual(["p4_rider", "fact:x"]);
+    expect(placeholders("Ab {p4_today} pro Person, {fact:x}")).toEqual(["p4_today", "fact:x"]);
+    expect(() => fill("{p4_rider}", { route: getSnapRoute("HAM:kiel"), where: "test" })).toThrow(/Unknown placeholder/);
+    expect(() => fill("{fixed_price}", { route: getSnapRoute("HAM:kiel"), where: "test" })).toThrow(/Unknown placeholder/);
     expect(formatEur(4500)).toBe("45 €");
   });
 });

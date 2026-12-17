@@ -36,7 +36,7 @@ const koelnBonn: AirportContent = {
   },
   intro: [
     "Ein Taxi ab dem Flughafen Köln/Bonn rechnet nach dem Kölner Taxitarif: {fact:tarif}, ohne Nachtzuschlag. Das gilt auch für Fahrten nach Bonn, denn Bonn gehört zum Pflichtfahrgebiet. Nach Köln fuhr die S19 im Fahrplan 2026 die ganze Nacht; nach Bonn hatten Schnellbus und Bahn nachts eine Pause.",
-    "Mit TaxiTeilen teilst du dir das Taxi nach Köln oder Bonn. Nach Köln rechnen wir {fixed_price} fürs ganze Taxi, zu viert zahlt jeder Mitfahrer {p4_rider}; nach Bonn {bonn.fixed_price}, zu viert {bonn.p4_rider} pro Mitfahrer.",
+    "Mit TaxiTeilen teilst du dir das Taxi nach Köln oder Bonn. Ab Flughafen nach Köln liegt unser Richtpreis bei {richtpreis_from_hub}, zu viert zahlst du voraussichtlich {p4_expected_from_hub}; nach Bonn bei {bonn.richtpreis_from_hub}, zu viert ca. {bonn.p4_expected_from_hub} pro Person.",
   ],
   facts: [
     {
@@ -63,7 +63,7 @@ const koelnBonn: AirportContent = {
     paragraphs: [
       "Der Kölner Taxitarif gilt für Fahrten ab dem Flughafen nach Köln, nach Bonn und in den Rhein-Sieg-Kreis: {fact:tarif}. Einen Nachtzuschlag gibt es nicht. Wartezeit kostet {fact:wartezeit}, ein Großraumtaxi oder mehr als vier Fahrgäste {fact:grossraum} extra.",
       "Bestellst du das Taxi vorher, darf die Zentrale einen Festpreis anbieten. Er darf {fact:festpreis-korridor} vom Taxameterpreis abweichen.",
-      "TaxiTeilen rechnet nach Köln {fixed_price} für das ganze Taxi. Den Preis haben wir nach dem Kölner Taxitarif berechnet und abgerundet. Nach Bonn ({bonn.distance_km} km) rechnen wir {bonn.fixed_price}, berechnet nach dem Bonner Taxitarif für die günstigere Richtung Bonn → Flughafen.",
+      "Der Richtpreis von TaxiTeilen nach Köln liegt bei {richtpreis_from_hub} für das ganze Taxi, berechnet nach dem Kölner Taxitarif. Nach Bonn ({bonn.distance_km} km) nennen wir {bonn.richtpreis_from_hub}, zum Flughafen {bonn.richtpreis_to_hub}. Abgerechnet wird immer der Betrag laut Beleg.",
     ],
     facts: [
       {
@@ -212,7 +212,7 @@ const koelnBonn: AirportContent = {
       {
         mode: "Taxi teilen mit TaxiTeilen",
         travelTime: "wie Taxi",
-        night: "Festpreis geteilt durch die Plätze, Anteil vorab bezahlt",
+        night: "Richtpreis geteilt durch die Plätze, echter Preis nach Beleg",
       },
     ],
   },
@@ -230,12 +230,12 @@ const koelnBonn: AirportContent = {
   faq: [
     {
       q: "Gibt es am Flughafen Köln/Bonn einen Taxi-Festpreis?",
-      a: "Einen festen Preis für die Strecke gibt es nicht; das Taxi rechnet nach dem Kölner Tarif ({fact:tarif}). Bestellst du vorher, darf die Zentrale einen Festpreis anbieten, der {fact:festpreis-korridor} vom Taxameterpreis abweicht. Bei TaxiTeilen kostet die Strecke nach Köln {fixed_price} fürs ganze Taxi.",
+      a: "Einen festen Preis für die Strecke gibt es nicht; das Taxi rechnet nach dem Kölner Tarif ({fact:tarif}). Bestellst du vorher, darf die Zentrale einen Festpreis anbieten, der {fact:festpreis-korridor} vom Taxameterpreis abweicht. Bei TaxiTeilen liegt der Richtpreis nach Köln bei {richtpreis_from_hub} fürs ganze Taxi; abgerechnet wird der Beleg.",
       sourceIds: ["S3"],
     },
     {
       q: "Was kostet ein Taxi vom Flughafen Köln nach Bonn?",
-      a: "Auch nach Bonn gilt der Kölner Tarif: {fact:tarif}, ohne Nachtzuschlag. Bei TaxiTeilen kostet die Strecke nach Bonn {bonn.fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {bonn.p4_rider}, zu dritt {bonn.p3_rider}.",
+      a: "Auch nach Bonn gilt der Kölner Tarif: {fact:tarif}, ohne Nachtzuschlag. Bei TaxiTeilen liegt der Richtpreis nach Bonn bei {bonn.richtpreis_from_hub} fürs ganze Taxi; zu viert zahlst du voraussichtlich {bonn.p4_expected_from_hub}, zu dritt {bonn.p3_expected_from_hub}.",
       sourceIds: ["S3"],
     },
     {

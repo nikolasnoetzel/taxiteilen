@@ -21,14 +21,14 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Frankfurt ↔ Innenstadt: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen Frankfurt ↔ Innenstadt: zu viert ca. {p4_expected} p. P.",
     description:
-      "Taxi Flughafen Frankfurt ↔ Innenstadt: {fixed_price} fürs Taxi, zu viert {p4_rider} pro Mitfahrer. Die S8 fährt auch nachts zum Hauptbahnhof. Stand {stand}.",
+      "Taxi Flughafen Frankfurt ↔ Innenstadt: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Die S8 fährt auch nachts zum Hauptbahnhof. Stand {stand}.",
     h1: "Taxi teilen: Flughafen Frankfurt ↔ Frankfurt Innenstadt",
     primaryQueries: ["taxi flughafen frankfurt innenstadt", "taxi frankfurt flughafen innenstadt preis"],
   },
   intro: [
-    "Bei TaxiTeilen kostet die Taxifahrt zwischen dem Flughafen Frankfurt und der Innenstadt {fixed_price} fürs ganze Taxi, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Allein fährst du nach dem Frankfurter Tarif, {fact:tarif}.",
+    "Für die Taxifahrt zwischen dem Flughafen Frankfurt und der Innenstadt nennt TaxiTeilen einen Richtpreis von {richtpreis_both}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi zum Flughafen, zahlst du heute {p4_today} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle. Allein fährst du nach dem Frankfurter Tarif, {fact:tarif}.",
     "Nachts kommst du hier auch mit der Bahn weg: Die S8 fährt zum Hauptbahnhof, unter der Woche stündlich oder halbstündlich. Das geteilte Taxi lohnt sich mit Gepäck, zu mehreren und für Adressen abseits der S-Bahn.",
   ],
   facts: [
@@ -48,7 +48,7 @@ const route: RouteContent = {
     paragraphs: [
       "Die S8 fährt vom Flughafen auch nachts zum Hauptbahnhof. Laut RMV fährt sie von Montag bis Freitag jede Nacht, stündlich oder halbstündlich. In den Nächten auf Samstag und Sonntag und vor Feiertagen fahren die S-Bahnen durchgehend.",
       "In der Nacht auf Mittwoch fährt die S8 zum Hauptbahnhof unter anderem um {fact:s8-hbf-mi}. Einige dieser Fahrten starten am Fernbahnhof, etwa 5 Minuten zu Fuß. In der Nacht auf Samstag fährt sie {fact:s8-hbf-sa}.",
-      "Länger als etwa eine Stunde wartest du in den geprüften Nächten nicht. Mit Gepäck, nach einem langen Flug oder mit einem Ziel abseits der S-Bahn ist das Taxi trotzdem bequemer, und zu viert kostet es pro Kopf {p4_rider}.",
+      "Länger als etwa eine Stunde wartest du in den geprüften Nächten nicht. Mit Gepäck, nach einem langen Flug oder mit einem Ziel abseits der S-Bahn ist das Taxi trotzdem bequemer, und zu viert kostet es pro Kopf voraussichtlich {p4_expected_from_hub}.",
     ],
     facts: [
       {
@@ -108,8 +108,8 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom Flughafen in die Frankfurter Innenstadt kostet",
     paragraphs: [
       "Ab Flughafen läuft der Taxameter nach dem Frankfurter Tarif: {fact:tarif}, Wartezeit im Verkehr {fact:wartezeit}. Einen festen Preis in die Stadt nennt der Flughafen nicht; die Fahrt dauert laut Flughafen {fact:fahrzeit}.",
-      "TaxiTeilen rechnet {fixed_price} fürs ganze Taxi, in beide Richtungen. Den Preis haben wir nach dem Frankfurter Tarif für die Richtung Hauptbahnhof → Flughafen berechnet und abgerundet. Ab Flughafen und zu Zielen weiter draußen kann der Taxameter mehr zeigen.",
-      "Als Initiator kannst du das Taxi deshalb vorbestellen und nach einem Festpreis fragen. Das ist in Frankfurt erlaubt: {fact:festpreis-vorbestellt}. Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu zweit {p2_rider}.",
+      "TaxiTeilen nennt als Richtpreis {richtpreis_both}, berechnet nach dem Frankfurter Tarif. Zu Zielen weiter draußen kann der Taxameter mehr zeigen; dann teilen sich alle den Mehrbetrag zu gleichen Teilen.",
+      "Als Initiator kannst du das Taxi vorbestellen und nach einem Festpreis fragen, dann wissen alle vorher, was es kostet. Das ist in Frankfurt erlaubt: {fact:festpreis-vorbestellt}. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
     ],
     facts: [
       {
@@ -165,12 +165,12 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Frankfurt in die Innenstadt?",
-      a: "Der Flughafen nennt keinen Preis; es gilt der Frankfurter Tarif, {fact:tarif}. Bei TaxiTeilen kostet die Strecke {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}, zu dritt {p3_rider}.",
+      a: "Der Flughafen nennt keinen Preis; es gilt der Frankfurter Tarif, {fact:tarif}. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_both}. Zu viert zahlst du zum Flughafen heute {p4_today}, am Ende voraussichtlich {p4_expected}, zu dritt voraussichtlich {p3_expected}.",
       sourceIds: ["S2"],
     },
     {
       q: "Was kostet ein Taxi vom Frankfurter Hauptbahnhof zum Flughafen?",
-      a: "Nach dem Frankfurter Tarif zahlst du {fact:tarif}, dazu Wartezeit im Verkehr. Daraus haben wir unseren Preis von {fixed_price} fürs ganze Taxi berechnet; er gilt in beide Richtungen.",
+      a: "Nach dem Frankfurter Tarif zahlst du {fact:tarif}, dazu Wartezeit im Verkehr. Daraus haben wir unseren Richtpreis von {richtpreis_both} berechnet. Abgerechnet wird der Betrag laut Beleg.",
       sourceIds: ["S2"],
     },
     {
@@ -180,7 +180,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich als Initiator auf der Strecke nach {city_name}?",
-      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zeigt der Taxameter mehr als {fixed_price}, trägst du auch die Differenz.",
+      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt: Nach der Fahrt lädst du ein Foto vom Taxibeleg hoch, wir prüfen es, und die Mitfahrer können sich melden, wenn etwas nicht stimmt. Den echten Taxipreis laut Beleg teilen sich alle Plätze zu gleichen Teilen, auch deiner; einen freien Platz trägst du mit. Wird das Taxi teurer als {cap_to_hub}, teilen sich alle den Mehrbetrag, bis zum {topup_limit}n des Richtpreises.",
     },
   ],
   doNotClaim: [

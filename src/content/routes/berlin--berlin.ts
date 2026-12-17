@@ -21,9 +21,9 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf den berlin.de-Richtwert gesenkt (55 €). Die Copy setzt den neuen Snapshot voraus; gate.ts PRICE_DECISION_PENDING muss BER:berlin noch freigeben.",
   seo: {
-    title: "Taxi BER ↔ Berlin Zentrum: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi BER ↔ Berlin Zentrum: zu viert ca. {p4_expected} p. P.",
     description:
-      "BER ↔ Berlin im geteilten Taxi: {fixed_price} fürs Taxi, zu viert {p4_rider} pro Mitfahrer. Allein laut berlin.de {fact:richtwerte}. Nachts fahren FEX und N60.",
+      "BER ↔ Berlin im geteilten Taxi: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Allein laut berlin.de {fact:richtwerte}. Nachts fahren FEX und N60.",
     primaryQueries: [
       "taxi flughafen berlin zentrum kosten",
       "was kostet ein taxi vom flughafen berlin ins zentrum",
@@ -31,7 +31,7 @@ const route: RouteContent = {
     ],
   },
   intro: [
-    "Bei TaxiTeilen kostet die Taxifahrt zwischen dem Flughafen BER und Berlin {fixed_price} fürs ganze Taxi, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Für ein Taxi zwischen City und BER nennt berlin.de als Richtwert {fact:richtwerte}; daraus haben wir unseren Festpreis abgeleitet und auf volle fünf Euro abgerundet.",
+    "Für die Taxifahrt zwischen dem Flughafen BER und Berlin nennt TaxiTeilen einen Richtpreis von {richtpreis_both}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi zum Flughafen, zahlst du heute {p4_today} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle. Für ein Taxi zwischen City und BER nennt berlin.de als Richtwert {fact:richtwerte}; daraus haben wir unseren Richtpreis abgeleitet.",
     "Eine Nachtlücke gibt es auf dieser Strecke nicht: Der FEX fährt auch nach Mitternacht etwa stündlich zum Hauptbahnhof, der Nachtbus N60 alle 30 Minuten zum Alexanderplatz (Stand {stand}). Das geteilte Taxi bringt dich mit Gepäck ohne Umstieg bis vor die Tür.",
   ],
   facts: [
@@ -112,8 +112,8 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom BER nach Berlin kostet",
     paragraphs: [
       "Ab BER rechnet jedes Taxi nach Tarifstufe 3: {fact:tarifstufe-3}, dazu {fact:zuschlag-ber} Zuschlag für jede Fahrt ab BER. Einen eigenen Nachttarif gibt es nicht, nachts kostet die Fahrt also genauso viel wie tagsüber.",
-      "TaxiTeilen rechnet die Strecke mit {fixed_price} für das ganze Taxi. Den Preis haben wir aus dem Richtwert von berlin.de für den Alexanderplatz abgeleitet und auf volle fünf Euro abgerundet. Der Initiator bekommt von den Mitfahrern nur ihren Anteil am Festpreis.",
-      "Der Richtwert von berlin.de gilt für die Fahrt aus der City zum BER. Ab BER läuft nach Tarifstufe 3 der Taxameter; für die {distance_km} Kilometer in die Innenstadt kann er mehr anzeigen als unser Festpreis. Die Differenz trägt dann der Initiator.",
+      "Der Richtpreis von TaxiTeilen liegt bei {richtpreis_both}, abgeleitet aus dem Richtwert von berlin.de für den Alexanderplatz. Laut unserer Recherche kostet das Taxi zum BER etwa {fare_range_to_hub}. Abgerechnet wird der echte Preis laut Beleg: Der Initiator bekommt von jedem Mitfahrer genau dessen gleichen Anteil.",
+      "Der Richtwert von berlin.de gilt für die Fahrt aus der City zum BER. Ab BER läuft nach Tarifstufe 3 der Taxameter; für die {distance_km} Kilometer in die Innenstadt kann er mehr anzeigen als unser Richtpreis. Den Mehrbetrag teilen sich dann alle zu gleichen Teilen, auch der Initiator.",
     ],
     facts: [
       {
@@ -158,12 +158,12 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen BER ins Zentrum?",
-      a: "Als Richtwert nennt berlin.de {fact:richtwerte} für die Fahrt zwischen City und BER, nach Normaltarif. Bei TaxiTeilen kostet die Strecke {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}, zu dritt {p3_rider}.",
+      a: "Als Richtwert nennt berlin.de {fact:richtwerte} für die Fahrt zwischen City und BER, nach Normaltarif. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_both}. Zu viert zahlst du zum Flughafen heute {p4_today}, am Ende voraussichtlich {p4_expected}, zu dritt voraussichtlich {p3_expected}.",
       sourceIds: ["S7"],
     },
     {
       q: "Was zahle ich als Initiator auf der Strecke nach {city_name}?",
-      a: "Du zahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zeigt der Taxameter ab BER mehr als den Festpreis, trägst du auch die Differenz.",
+      a: "Du zahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt: Nach der Fahrt lädst du ein Foto vom Taxibeleg hoch, wir prüfen es, und die Mitfahrer können sich melden, wenn etwas nicht stimmt. Den echten Taxipreis laut Beleg teilen sich alle Plätze zu gleichen Teilen, auch deiner; einen freien Platz trägst du mit. Zeigt der Taxameter ab BER mehr als {cap_from_hub}, teilen sich alle den Mehrbetrag; du bleibst nicht allein darauf sitzen.",
     },
     {
       q: "Fährt nachts eine Bahn vom BER nach Berlin?",

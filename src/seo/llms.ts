@@ -14,14 +14,14 @@ function intro(): string[] {
     "# TaxiTeilen",
     "",
     g(
-      "> Plattform zum Teilen von Flughafen-Taxis in Deutschland. Ein Initiator legt die Fahrt an, bestellt das Taxi und zahlt es zum festen Streckenpreis; Mitfahrer zahlen ihren Anteil plus {fee_percent} Servicegebühr vorab über die Plattform. Der Initiator erhält die Anteile frühestens 48 Stunden nach der Fahrt. {airports_count} Flughäfen, {routes_count} Strecken, jede in beide Richtungen.",
+      "> Plattform zum Teilen von Flughafen-Taxis in Deutschland. Ein Initiator legt die Fahrt an, bestellt das Taxi und zahlt es; Mitfahrer zahlen ihren Anteil am Richtpreis plus {fee_percent} Servicegebühr und {buffer_percent} Puffer vorab über die Plattform. Nach der Fahrt wird der echte Taxipreis laut Beleg zu gleichen Teilen auf alle Plätze verteilt, auch den des Initiators; der nicht gebrauchte Puffer wird erstattet, ein höherer Preis wird bis zum {topup_limit}n des Richtpreises nachbelastet. Der Initiator erhält die Anteile frühestens 48 Stunden nach der Fahrt. {airports_count} Flughäfen, {routes_count} Strecken, jede in beide Richtungen.",
     ),
     "",
     `Base URL: ${SITE_URL}`,
     `Stand der Preise: ${formatDate(SNAPSHOT_DATE)}`,
     "",
     g(
-      "Preisformel: Platzpreis = Festpreis der Strecke geteilt durch die angebotenen Plätze (2 bis 8). Mitfahrer zahlen Platzpreis plus {fee_percent}. Beispiel {HAM:kiel.hub_name} ↔ Kiel: {HAM:kiel.fixed_price} Festpreis, zu viert {HAM:kiel.p4_rider} pro Mitfahrer, also {HAM:kiel.p4_share} des Festpreises.",
+      "Preisformel: Anteil = Richtpreis der Strecke geteilt durch die angebotenen Plätze (2 bis 8). Vorab zahlen Mitfahrer Anteil plus {fee_percent} Gebühr plus {buffer_percent} Puffer; am Ende Taxipreis laut Beleg geteilt durch die Plätze plus {fee_percent} Gebühr. Beispiel Kiel → {HAM:kiel.hub_name}: Richtpreis {HAM:kiel.richtpreis_to_hub}, zu viert heute {HAM:kiel.p4_today}, voraussichtlich {HAM:kiel.p4_expected}, höchstens {HAM:kiel.p4_max} pro Person.",
     ),
     "Regeln: kostenlose Stornierung bis 24 Stunden vor der Abfahrt; sagt der Initiator ab und übernimmt niemand, bekommen alle ihr Geld zurück; Anlegen und Buchen bis 60 Minuten vor der Abfahrt. TaxiTeilen ist kein Taxiunternehmen.",
     "Betreiber: Snohomish Capital UG (haftungsbeschränkt), HRB 242039, Amtsgericht München.",
@@ -41,7 +41,7 @@ export function renderLlmsTxt(entries: PageEntry[]): string {
   const legal = idx.filter((e) => e.kind === "legal" || e.kind === "credits");
   if (airports.length) lines.push("## Flughäfen", "", ...airports.map((e) => link(e)), "");
   if (routes.length) {
-    lines.push("## Strecken (Taxi-Festpreis gesamt · pro Person zu viert inkl. Gebühr · km · Minuten)", "", ...routes.map((e) => link(e)), "");
+    lines.push("## Strecken (Richtpreis Taxi gesamt · pro Person zu viert inkl. Gebühr · km · Minuten)", "", ...routes.map((e) => link(e)), "");
   }
   if (rules.length) lines.push("## So funktioniert's und Regeln", "", ...rules.map((e) => link(e)), "");
   if (guides.length) lines.push("## Ratgeber", "", ...guides.map((e) => link(e)), "");

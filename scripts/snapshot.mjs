@@ -76,6 +76,17 @@ async function fetchLive() {
   return { hubs, cities, routes, taxi_companies, route_taxi_companies };
 }
 
+/** Route price columns of the receipt model (public, "Public read" RLS on routes). */
+export const PRICE_FIELDS = [
+  "richtpreis_to_hub_cents",
+  "richtpreis_from_hub_cents",
+  "large_vehicle_surcharge_cents",
+  "fare_low_to_hub_cents",
+  "fare_low_from_hub_cents",
+  "fare_high_to_hub_cents",
+  "fare_high_from_hub_cents",
+];
+
 const byStr = (f) => (a, b) => String(f(a)).localeCompare(String(f(b)), "en");
 
 /**
@@ -93,14 +104,17 @@ export function normalize(raw) {
   const cityById = new Map(cities.map((c) => [c.id, c]));
   const routeSortKey = (r) => `${hubById.get(r.hub_id)?.code ?? "?"}:${cityById.get(r.city_id)?.slug ?? "?"}`;
   const routes = raw.routes
-    .map(({ id, hub_id, city_id, fixed_price_cents, duration_min, distance_km, active }) => ({
-      id,
-      hub_id,
-      city_id,
-      fixed_price_cents,
-      duration_min,
-      distance_km: distance_km ?? null,
-      active,
+    .map((r) => ({
+      id: r.id,
+      hub_id: r.hub_id,
+      city_id: r.city_id,
+      fixed_price_cents: r.fixed_price_cents,
+      duration_min: r.duration_min,
+      distance_km: r.distance_km ?? null,
+      active: r.active,
+      // Receipt model (D2.E.2): Richtpreis and research range per direction,
+      // large-vehicle surcharge. The SEO pages show these, not the fixed price.
+      ...Object.fromEntries(PRICE_FIELDS.map((f) => [f, r[f] ?? (f === "large_vehicle_surcharge_cents" ? 0 : null)])),
     }))
     .sort(byStr(routeSortKey));
   const taxi_companies = raw.taxi_companies
@@ -151,7 +165,7 @@ function routeSignature(s, r) {
   return JSON.stringify({
     hub: hub && [hub.code, hub.name, hub.city_name, hub.city_id, hub.active],
     city: city && [city.slug, city.name, city.active],
-    route: [r.fixed_price_cents, r.duration_min, r.distance_km, r.active],
+    route: [r.fixed_price_cents, r.duration_min, r.distance_km, r.active, ...PRICE_FIELDS.map((f) => r[f] ?? null)],
     companies,
   });
 }
@@ -195,7 +209,7 @@ function routeDiff(oldS, newS) {
       out.push(`+ new route ${routeLabel(newS, r)} (${r.fixed_price_cents / 100} €, active=${r.active})`);
       continue;
     }
-    for (const f of ["fixed_price_cents", "duration_min", "distance_km", "active"]) {
+    for (const f of ["fixed_price_cents", "duration_min", "distance_km", "active", ...PRICE_FIELDS]) {
       if (o[f] !== r[f]) out.push(`~ ${routeLabel(newS, r)} ${f}: ${o[f]} → ${r[f]}`);
     }
   }

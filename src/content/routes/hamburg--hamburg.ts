@@ -13,19 +13,19 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Hamburg ↔ Hauptbahnhof: {p4_rider} pro Person",
+    title: "Taxi Flughafen Hamburg ↔ Hauptbahnhof: zu viert ca. {p4_expected} p. P.",
     description:
-      "Hamburg Airport in die Stadt im geteilten Taxi: {fixed_price} fürs ganze Taxi, zu viert {p4_rider} pro Mitfahrer. Letzte S1 {fact:letzte-s1} (Fr/Sa {fact:letzte-s1-fr}), erste {fact:erste-s1}.",
+      "Hamburg Airport in die Stadt im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Letzte S1 {fact:letzte-s1} (Fr/Sa {fact:letzte-s1-fr}), erste {fact:erste-s1}.",
     h1: "Taxi teilen: Hamburg Airport ↔ Hamburg",
     primaryQueries: ["taxi flughafen hamburg zum hauptbahnhof", "kosten taxi hamburg flughafen innenstadt"],
   },
   intro: [
-    "Ein geteiltes Taxi von Hamburg Airport in die Stadt kostet bei TaxiTeilen {fixed_price} Festpreis für das ganze Taxi, für {distance_km} Kilometer und etwa {duration_min} Minuten bis zum Hauptbahnhof. Teilen sich vier Leute die Fahrt, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Die S1 fährt nachts zuletzt um {fact:letzte-s1}, in der Nacht auf Samstag um {fact:letzte-s1-fr}, und dann wieder ab {fact:erste-s1}.",
+    "Für ein geteiltes Taxi von Hamburg Airport in die Stadt nennt TaxiTeilen einen Richtpreis von {richtpreis_from_hub} für das ganze Taxi, für {distance_km} Kilometer und etwa {duration_min} Minuten bis zum Hauptbahnhof. Teilen sich vier Leute die Fahrt, zahlst du heute {p4_today_from_hub} und am Ende voraussichtlich {p4_expected_from_hub} inklusive Servicegebühr; abgerechnet wird der echte Preis laut Beleg. Die S1 fährt nachts zuletzt um {fact:letzte-s1}, in der Nacht auf Samstag um {fact:letzte-s1-fr}, und dann wieder ab {fact:erste-s1}.",
   ],
   facts: [
     {
       id: "preisbasis",
-      label: "Grundlage des Festpreises",
+      label: "Grundlage des Richtpreises",
       value: "Hamburger Taxenordnung, Fahrt Flughafen → Hauptbahnhof, abgerundet",
       stand: "2026-12-12",
       sourceIds: ["S6"],
@@ -99,7 +99,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom Flughafen in die Stadt kostet",
     paragraphs: [
       "Ein Taxi, das du allein am Stand nimmst, rechnet nach der Hamburger Taxenordnung. Seit Februar 2025 gibt es in Hamburg laut Stadt auch Festpreise im Taxi. Die Tarifbeträge stehen in der Taxenordnung, verlinkt bei den Quellen.",
-      "Den Festpreis von TaxiTeilen haben wir nach dieser Taxenordnung für die Fahrt vom Flughafen zum Hauptbahnhof berechnet und abgerundet. Gerechnet ist eine normale Fahrt mit Verkehr; bei leeren Straßen kann der Taxameter nachts etwas darunter bleiben. In der Gegenrichtung, vom Hauptbahnhof zum Flughafen, kann er mehr anzeigen. Der Initiator fragt deshalb bei der Bestellung nach einem Festpreis; liegt die Fahrt trotzdem darüber, trägt er die Differenz.",
+      "Den Richtpreis von TaxiTeilen haben wir nach dieser Taxenordnung für die Fahrt vom Flughafen zum Hauptbahnhof berechnet und abgerundet. Gerechnet ist eine normale Fahrt mit Verkehr; bei leeren Straßen kann der Taxameter nachts darunter bleiben, dann bekommt jeder mehr vom Puffer zurück. Zeigt er mehr, etwa in der Gegenrichtung, teilen sich alle den Mehrbetrag zu gleichen Teilen. Fragt der Initiator bei der Bestellung nach einem Festpreis, wissen alle vorher, was das Taxi kostet.",
     ],
     sourceIds: ["S6", "S7"],
   },
@@ -112,17 +112,17 @@ const route: RouteContent = {
   },
   localTips: [
     "Hamburg Airport rät, das Taxi direkt bei der Ankunft zu bestellen, um lange Wartezeiten zu vermeiden. Der Initiator ruft am besten an, sobald ihr euer Gepäck habt.",
-    "Der Festpreis ist für die Fahrt zum Hauptbahnhof berechnet. Wollt ihr zu anderen Adressen in Hamburg, sprecht das vor der Fahrt im Gruppenchat ab.",
+    "Der Richtpreis ist für die Fahrt zum Hauptbahnhof berechnet. Wollt ihr zu anderen Adressen in Hamburg, sprecht das vor der Fahrt im Gruppenchat ab.",
   ],
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Hamburg zum Hauptbahnhof?",
-      a: "Bei TaxiTeilen {fixed_price} für das ganze Taxi, berechnet nach der Hamburger Taxenordnung. Teilt ihr zu viert, zahlt jeder Mitfahrer {p4_rider}, zu zweit {p2_rider}.",
+      a: "Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_both}, berechnet nach der Hamburger Taxenordnung. Teilt ihr zu viert, zahlst du heute {p4_today_from_hub} und am Ende voraussichtlich {p4_expected_from_hub}, zu zweit voraussichtlich {p2_expected_from_hub}.",
       sourceIds: ["S6"],
     },
     {
       q: "Was zahlt der Initiator?",
-      a: "Er zahlt keine Servicegebühr. Bietet er vier Plätze an und alle sind gebucht, trägt er netto {p4_initiator_net}. Jeder Platz, der frei bleibt, kommt dazu. Zeigt der Taxameter mehr als {fixed_price}, trägt er auch die Differenz.",
+      a: "Er zahlt keine Servicegebühr. Der echte Taxipreis laut Beleg wird auf alle angebotenen Plätze gleich verteilt, auch auf seinen; einen freien Platz trägt er mit. Zeigt der Taxameter mehr als {cap_from_hub}, teilen sich alle den Mehrbetrag, er bleibt nicht darauf sitzen.",
     },
     {
       q: "Wann fährt die letzte S1 vom Flughafen in die Stadt?",

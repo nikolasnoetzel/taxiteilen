@@ -17,14 +17,14 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf den Flughafen-Richtwert gesenkt (35 €). Die Copy setzt den neuen Snapshot voraus.",
   seo: {
-    title: "Taxi Dortmund Flughafen ↔ Hauptbahnhof: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Dortmund Flughafen ↔ Hauptbahnhof: zu viert ca. {p4_expected} p. P.",
     description:
-      "Taxi Flughafen Dortmund ↔ Hauptbahnhof: {fixed_price} fürs Taxi, zu viert {p4_rider} pro Mitfahrer. Letzter Bus um 22:30 Uhr, Stand {stand}.",
+      "Taxi Flughafen Dortmund ↔ Hauptbahnhof: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Letzter Bus um 22:30 Uhr, Stand {stand}.",
     h1: "Taxi teilen: Flughafen Dortmund ↔ Dortmund Hauptbahnhof",
     primaryQueries: ["taxi dortmund flughafen zum hauptbahnhof"],
   },
   intro: [
-    "Bei TaxiTeilen kostet die Taxifahrt zwischen dem Flughafen Dortmund und der Dortmunder Innenstadt {fixed_price} fürs ganze Taxi, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Allein kostet das Taxi zum Hauptbahnhof laut Flughafen {fact:richtwert-hbf}, nachts etwa 10 % mehr.",
+    "Für die Taxifahrt zwischen dem Flughafen Dortmund und der Dortmunder Innenstadt nennt TaxiTeilen einen Richtpreis von {richtpreis_both}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi zum Flughafen, zahlst du heute {p4_today} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle. Allein kostet das Taxi zum Hauptbahnhof laut Flughafen {fact:richtwert-hbf}, nachts etwa 10 % mehr.",
     "Mit Bus und Bahn ist abends früh Schluss: Der letzte Bus 490 mit Anschluss an die U47 fährt um {fact:bus490}, dann erst wieder morgens. Flugzeuge landen in Dortmund aber bis 23 Uhr, verspätete bis 23:30 Uhr.",
   ],
   facts: [
@@ -111,7 +111,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom Flughafen Dortmund in die Stadt kostet",
     paragraphs: [
       "Der Flughafen nennt für die Fahrt zum Hauptbahnhof {fact:richtwert-hbf}. Von 22 bis 6 Uhr sowie an Sonn- und Feiertagen kostet sie etwa 10 % mehr. Die Angabe hat den Stand Februar 2024; in Dortmund gilt inzwischen ein neuer Taxitarif ({fact:tarif-neu}).",
-      "TaxiTeilen übernimmt den Richtwert als Festpreis: {fixed_price} fürs ganze Taxi, in beide Richtungen und zu jeder Uhrzeit. Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu zweit {p2_rider}. Nachts kann der Taxameter etwas mehr zeigen als der Festpreis.",
+      "TaxiTeilen übernimmt den Richtwert als Richtpreis: {richtpreis_to_hub} fürs ganze Taxi, in beide Richtungen. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}. Nachts kann der Taxameter etwas mehr zeigen; abgerechnet wird der Beleg, und alle teilen den Betrag zu gleichen Teilen.",
     ],
     facts: [
       {
@@ -140,7 +140,7 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Dortmund zum Hauptbahnhof?",
-      a: "Laut Flughafen {fact:richtwert-hbf}, nachts und an Sonn- und Feiertagen etwa 10 % mehr. Bei TaxiTeilen kostet die Strecke {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}.",
+      a: "Laut Flughafen {fact:richtwert-hbf}, nachts und an Sonn- und Feiertagen etwa 10 % mehr. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_both}. Zu viert zahlst du zum Flughafen heute {p4_today} und am Ende voraussichtlich {p4_expected}.",
       sourceIds: ["S1"],
     },
     {
@@ -150,11 +150,11 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich als Initiator auf der Strecke nach {city_name}?",
-      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zeigt der Taxameter mehr als {fixed_price}, trägst du auch die Differenz.",
+      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt: Nach der Fahrt lädst du ein Foto vom Taxibeleg hoch, wir prüfen es, und die Mitfahrer können sich melden, wenn etwas nicht stimmt. Den echten Taxipreis laut Beleg teilen sich alle Plätze zu gleichen Teilen, auch deiner; einen freien Platz trägst du mit. Wird das Taxi teurer als {cap_to_hub}, teilen sich alle den Mehrbetrag, bis zum {topup_limit}n des Richtpreises.",
     },
     {
       q: "Gilt der Preis auch vom Hauptbahnhof zum Flughafen?",
-      a: "Ja. Der Festpreis von {fixed_price} gilt in beide Richtungen und zu jeder Uhrzeit.",
+      a: "Ja. Der Richtpreis von {richtpreis_to_hub} gilt in beide Richtungen. Abgerechnet wird nach dem Beleg, auch nachts.",
     },
   ],
   doNotClaim: ["bis zu 75", "Am Flughafen Dortmund gibt es nachts keine Taxis.", "keine Taxis", "4,50 €", "1,95 €"],

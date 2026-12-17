@@ -17,14 +17,14 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen München ↔ Hauptbahnhof: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen München ↔ Hauptbahnhof: zu viert ca. {p4_expected} p. P.",
     description:
-      "Flughafen München zum Hauptbahnhof im geteilten Taxi: {fact:festpreis-hbf} amtlicher Festpreis, zu viert {p4_rider} pro Mitfahrer. Letzte S8 {fact:letzte-s8}, am Wochenende {fact:letzte-s8-we}.",
+      "Flughafen München zum Hauptbahnhof im geteilten Taxi: {fact:festpreis-hbf} amtlicher Festpreis, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Letzte S8 {fact:letzte-s8}, am Wochenende {fact:letzte-s8-we}.",
     h1: "Taxi teilen: Flughafen München ↔ München",
     primaryQueries: ["taxi flughafen münchen innenstadt kosten"],
   },
   intro: [
-    "TaxiTeilen rechnet die Taxifahrt vom Flughafen München nach München mit {fixed_price} Festpreis, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr.",
+    "Für die Taxifahrt vom Flughafen München nach München nennt TaxiTeilen einen Richtpreis von {richtpreis_from_hub}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlst du heute {p4_today_from_hub} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected_from_hub}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle.",
     "Das ist der amtliche Festpreis der Münchner Taxitarifordnung zwischen Flughafen und Zone Hauptbahnhof, der zu jeder Uhrzeit gilt. Nachts fährt die letzte S8 unter der Woche um {fact:letzte-s8}, in den Nächten auf Samstag und Sonntag um {fact:letzte-s8-we}, die nächste erst um {fact:erste-s8}.",
   ],
   facts: [
@@ -102,7 +102,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi nach München kostet",
     paragraphs: [
       "Zwischen Flughafen und Zone Hauptbahnhof gilt der amtliche Festpreis von {fact:festpreis-hbf}, zu jeder Uhrzeit und ohne Nachtzuschlag. Für andere Adressen in München läuft der Taxameter.",
-      "TaxiTeilen übernimmt diesen Festpreis: {fixed_price} für das ganze Taxi. Er gilt für die Fahrt zur Zone Hauptbahnhof; wollt ihr zu Adressen weiter draußen, läuft im Taxi der Taxameter, und ihr sprecht das vorher im Gruppenchat ab.",
+      "TaxiTeilen übernimmt diesen Festpreis als Richtpreis: {richtpreis_from_hub} für das ganze Taxi. Er gilt für die Fahrt zur Zone Hauptbahnhof. Wollt ihr zu Adressen weiter draußen, läuft im Taxi der Taxameter; ihr sprecht das vorher im Gruppenchat ab, und abgerechnet wird, was auf dem Beleg steht.",
     ],
     sourceIds: ["S6"],
   },
@@ -120,12 +120,12 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen München in die Innenstadt?",
-      a: "Zur Zone Hauptbahnhof gilt laut Taxitarifordnung ein Festpreis von {fact:festpreis-hbf}, zu jeder Uhrzeit. Für andere Adressen läuft der Taxameter. TaxiTeilen übernimmt den Festpreis; zu viert zahlt jeder Mitfahrer {p4_rider}.",
+      a: "Zur Zone Hauptbahnhof gilt laut Taxitarifordnung ein Festpreis von {fact:festpreis-hbf}, zu jeder Uhrzeit. Für andere Adressen läuft der Taxameter. TaxiTeilen übernimmt den Festpreis als Richtpreis; zu viert zahlst du heute {p4_today_from_hub} und am Ende voraussichtlich {p4_expected_from_hub}.",
       sourceIds: ["S6"],
     },
     {
       q: "Was zahle ich, wenn wir zu viert fahren?",
-      a: "Als Mitfahrer {p4_rider}, inklusive {fee_percent} Servicegebühr. Der Initiator trägt netto {p4_initiator_net}, solange der Fahrer nicht mehr als {fixed_price} verlangt.",
+      a: "Als Mitfahrer zahlst du heute {p4_today_from_hub}, darin {p4_buffer_from_hub} Puffer. Kostet das Taxi den Festpreis, zahlst du am Ende {p4_expected_from_hub} inklusive {fee_percent} Servicegebühr, der Rest kommt zurück. Der Initiator trägt genauso einen Platz wie du.",
     },
     {
       q: "Wann fährt die letzte S-Bahn vom Flughafen München in die Stadt?",

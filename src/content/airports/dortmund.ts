@@ -32,7 +32,7 @@ const dortmund: AirportContent = {
   },
   intro: [
     "Ein Taxi vom Flughafen Dortmund zum Hauptbahnhof kostet laut Flughafen {fact:richtwert-hbf}; von 22 bis 6 Uhr und an Sonn- und Feiertagen etwa 10 % mehr. Mit Bus und Bahn wird es abends knapp: Der AirportExpress fährt zuletzt um {fact:airportexpress}, der letzte Bus 490 mit Anschluss an die U47 um {fact:bus490}.",
-    "Landen dürfen Flugzeuge regulär bis 23 Uhr, verspätete mit Genehmigung bis 23:30 Uhr. Wer spät ankommt, steht also oft nach dem letzten Bus am Ausgang. Mit TaxiTeilen teilst du dir das Taxi in die Stadt: {fixed_price} fürs ganze Taxi, zu viert zahlt jeder Mitfahrer {p4_rider}.",
+    "Landen dürfen Flugzeuge regulär bis 23 Uhr, verspätete mit Genehmigung bis 23:30 Uhr. Wer spät ankommt, steht also oft nach dem letzten Bus am Ausgang. Mit TaxiTeilen teilst du dir das Taxi in die Stadt: Richtpreis {richtpreis_from_hub}, zu viert zahlst du voraussichtlich {p4_expected_from_hub}.",
   ],
   facts: [
     {
@@ -58,7 +58,7 @@ const dortmund: AirportContent = {
     heading: "Was ein Taxi am Flughafen Dortmund kostet",
     paragraphs: [
       "Der Flughafen nennt für die Fahrt zum Dortmunder Hauptbahnhof {fact:richtwert-hbf}. Von 22 bis 6 Uhr sowie an Sonn- und Feiertagen kostet die Fahrt innerhalb von Dortmund und nach Unna und Holzwickede etwa 10 % mehr. Die Angabe des Flughafens hat den Stand Februar 2024; in Dortmund gilt inzwischen ein neuer Taxitarif ({fact:tarif-neu}).",
-      "TaxiTeilen übernimmt den Richtwert des Flughafens als Festpreis: {fixed_price} fürs ganze Taxi, tagsüber wie nachts. Nachts kann der Taxameter deshalb etwas mehr zeigen als der Festpreis.",
+      "TaxiTeilen übernimmt den Richtwert des Flughafens als Richtpreis: {richtpreis_from_hub} fürs ganze Taxi. Nachts kann der Taxameter etwas mehr zeigen; abgerechnet wird der Beleg, und alle teilen den Betrag zu gleichen Teilen.",
     ],
     facts: [
       {
@@ -177,7 +177,7 @@ const dortmund: AirportContent = {
       {
         mode: "Taxi teilen mit TaxiTeilen",
         travelTime: "wie Taxi",
-        night: "Festpreis geteilt durch die Plätze, Anteil vorab bezahlt",
+        night: "Richtpreis geteilt durch die Plätze, echter Preis nach Beleg",
       },
     ],
   },
@@ -206,7 +206,7 @@ const dortmund: AirportContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Dortmund zum Hauptbahnhof?",
-      a: "Laut Flughafen {fact:richtwert-hbf}, von 22 bis 6 Uhr und an Sonn- und Feiertagen etwa 10 % mehr. Bei TaxiTeilen kostet die Strecke {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}, zu dritt {p3_rider}.",
+      a: "Laut Flughafen {fact:richtwert-hbf}, von 22 bis 6 Uhr und an Sonn- und Feiertagen etwa 10 % mehr. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_both}. Zu viert zahlst du zum Flughafen heute {p4_today}, am Ende voraussichtlich {p4_expected}, zu dritt voraussichtlich {p3_expected}.",
       sourceIds: ["S1"],
     },
     {

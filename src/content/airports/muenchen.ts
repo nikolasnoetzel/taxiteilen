@@ -21,7 +21,7 @@ const muenchen: AirportContent = {
   seo: {
     title: "Taxi Flughafen München: Kosten, Festpreis, letzte S-Bahn | TaxiTeilen",
     description:
-      "Taxi vom Flughafen München zum Hauptbahnhof: {fact:festpreis-hbf} amtlicher Festpreis, geteilt zu viert {p4_rider} pro Mitfahrer. Letzte S8 {fact:letzte-s8}, am Wochenende {fact:letzte-s8-we}.",
+      "Taxi vom Flughafen München zum Hauptbahnhof: {fact:festpreis-hbf} amtlicher Festpreis, geteilt zu viert ca. {p4_expected} pro Person. Letzte S8 {fact:letzte-s8}, am Wochenende {fact:letzte-s8-we}.",
     h1: "Taxi vom Flughafen München: Kosten, letzte S-Bahn und Taxi teilen",
     primaryQueries: [
       "taxi flughafen münchen kosten",
@@ -31,7 +31,7 @@ const muenchen: AirportContent = {
     ],
   },
   intro: [
-    "Ein Taxi vom Flughafen München zum Hauptbahnhof kostet laut Münchner Taxitarifordnung {fact:festpreis-hbf} Festpreis, zu jeder Uhrzeit; teilt ihr es zu viert über TaxiTeilen, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Die letzte S-Bahn in die Stadt fährt unter der Woche um {fact:letzte-s8}, in den Nächten auf Samstag und Sonntag um {fact:letzte-s8-we}; danach kommt die nächste S8 erst um {fact:erste-s8}. Mit TaxiTeilen teilst du dir das Taxi nach München, Landshut oder Augsburg mit Leuten, die zur selben Zeit landen.",
+    "Ein Taxi vom Flughafen München zum Hauptbahnhof kostet laut Münchner Taxitarifordnung {fact:festpreis-hbf} Festpreis, zu jeder Uhrzeit; teilt ihr es zu viert über TaxiTeilen, zahlst du voraussichtlich {p4_expected} inklusive Servicegebühr. Die letzte S-Bahn in die Stadt fährt unter der Woche um {fact:letzte-s8}, in den Nächten auf Samstag und Sonntag um {fact:letzte-s8-we}; danach kommt die nächste S8 erst um {fact:erste-s8}. Mit TaxiTeilen teilst du dir das Taxi nach München, Landshut oder Augsburg mit Leuten, die zur selben Zeit landen.",
   ],
   facts: [
     {
@@ -76,7 +76,7 @@ const muenchen: AirportContent = {
       "Die Münchner Taxitarifordnung legt für den Flughafen zwei Festpreise fest, die zu jeder Uhrzeit gelten: {fact:festpreis-hbf} zwischen Flughafen und Zone Hauptbahnhof und {fact:festpreis-messe} zwischen Flughafen und Zone Messe.",
       "Für alle anderen Ziele läuft der Taxameter: {fact:taxameter}. Einen Nachtzuschlag sieht die Tarifordnung nicht vor. Hand- und Reisegepäck kostet nichts extra, ein Fahrrad {fact:fahrrad}. Ab dem fünften Fahrgast im Großraumtaxi kommen pauschal {fact:grossraum} dazu, auch auf die Festpreise.",
       "Für Taxis aus dem Landkreis Freising gelten laut dessen Taxitarifordnung dieselben Sätze und dieselben Festpreise. Nach dieser Verordnung ist der Preis für Fahrten über das Pflichtfahrgebiet hinaus, etwa nach Landshut oder Augsburg, frei zu vereinbaren, und zwar vor Fahrtantritt. Kommt keine Vereinbarung zustande, gilt der Tarif.",
-      "TaxiTeilen übernimmt für die Strecke nach München den amtlichen Festpreis zur Zone Hauptbahnhof: {muenchen.fixed_price} für das ganze Taxi. Für Landshut und Augsburg haben wir den Festpreis nach dem Taxitarif der jeweiligen Stadt für die Fahrt zum Flughafen berechnet und abgerundet. Ab Flughafen kann der Taxameter dorthin mehr anzeigen; der Initiator vereinbart den Preis deshalb vor der Fahrt.",
+      "TaxiTeilen nimmt für die Strecke nach München den amtlichen Festpreis zur Zone Hauptbahnhof als Richtpreis: {muenchen.richtpreis_to_hub} für das ganze Taxi. Für Landshut und Augsburg haben wir den Richtpreis nach dem Taxitarif der jeweiligen Stadt berechnet, ab Flughafen liegt er höher ({landshut.richtpreis_from_hub} und {augsburg.richtpreis_from_hub}). Abgerechnet wird immer der Betrag laut Beleg.",
     ],
     facts: [
       {
@@ -211,7 +211,7 @@ const muenchen: AirportContent = {
       {
         mode: "Taxi teilen mit TaxiTeilen",
         travelTime: "wie Taxi",
-        night: "Festpreis geteilt durch die Plätze, Anteil vorab bezahlt",
+        night: "Richtpreis geteilt durch die Plätze, echter Preis nach Beleg",
       },
     ],
     paragraphs: [
@@ -247,7 +247,7 @@ const muenchen: AirportContent = {
     },
     {
       q: "Was kostet ein Taxi vom Flughafen München nach Landshut oder Augsburg?",
-      a: "Dafür gibt es keinen amtlichen Festpreis; den Preis vereinbarst du vor der Fahrt mit dem Taxi, sonst gilt der Tarif. Bei TaxiTeilen rechnen wir mit {landshut.fixed_price} nach Landshut und {augsburg.fixed_price} nach Augsburg. Zu viert zahlt jeder Mitfahrer {landshut.p4_rider} beziehungsweise {augsburg.p4_rider}.",
+      a: "Dafür gibt es keinen amtlichen Festpreis; den Preis vereinbarst du vor der Fahrt mit dem Taxi, sonst gilt der Tarif. Bei TaxiTeilen liegt der Richtpreis ab Flughafen bei {landshut.richtpreis_from_hub} nach Landshut und {augsburg.richtpreis_from_hub} nach Augsburg. Zu viert zahlst du voraussichtlich {landshut.p4_expected_from_hub} beziehungsweise {augsburg.p4_expected_from_hub}.",
       sourceIds: ["S10"],
     },
     {

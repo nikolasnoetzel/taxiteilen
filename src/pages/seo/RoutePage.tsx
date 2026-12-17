@@ -2,7 +2,7 @@ import { useParams } from "react-router-dom";
 import NotFound from "@/pages/NotFound";
 import { getCatalogEntry, filledFaq, isLivePath, NIGHT_GUIDE_PATH } from "@/content/catalog";
 import { airportPageData, routePageDataBySlugs } from "@/content/page-data";
-import { formatEur, seatPrice } from "@/content/prices";
+import { formatEur, receiptSeatPrice } from "@/content/prices";
 import { SNAPSHOT_DATE } from "@/content/snapshot";
 import { formatDate } from "@/content/template";
 import { LinkList, OnThisPage, type LinkItem } from "@/components/seo/LinkList";
@@ -17,6 +17,7 @@ import {
   Paragraphs,
   ProseList,
   RouteCtas,
+  PriceFormula,
   SeatPriceTable,
   Section,
   SectionStandLine,
@@ -73,7 +74,7 @@ const RoutePage = () => {
     ...siblings.map((s) => ({
       to: s.snap.path,
       label: `Taxi vom ${r.airport.searchName} nach ${s.snap.city.name} teilen`,
-      meta: `${formatEur(s.snap.fixedPriceCents)} fürs Taxi, zu viert ${formatEur(seatPrice(s.snap.fixedPriceCents, 4).riderCents, "always")} pro Mitfahrer`,
+      meta: `Richtpreis ${formatEur(receiptSeatPrice(s.snap.pricing, "from_hub", 4).richtpreisCents)}, zu viert ca. ${formatEur(receiptSeatPrice(s.snap.pricing, "from_hub", 4).expectedCents, "always")} pro Person`,
     })),
     {
       to: NIGHT_GUIDE_PATH,
@@ -93,7 +94,7 @@ const RoutePage = () => {
               lead
               t={t}
               items={[
-                "Für die Taxifahrt zwischen {hub_name} und {city_name} rechnen wir mit {fixed_price} Festpreis, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Die Strecke gilt in beide Richtungen.",
+                "Für die Taxifahrt zwischen {hub_name} und {city_name} nennen wir einen Richtpreis von {richtpreis_both}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlst du zum Flughafen heute {p4_today} und am Ende voraussichtlich {p4_expected} inklusive Servicegebühr. Abgerechnet wird der echte Preis laut Beleg.",
               ]}
             />
           )}
@@ -112,17 +113,22 @@ const RoutePage = () => {
             <Paragraphs
               t={t}
               items={[
-                "Der Festpreis von {fixed_price} gilt fürs ganze Taxi. Als Mitfahrer zahlst du den Platzpreis plus {fee_percent} Servicegebühr. Der Platzpreis hängt an den Plätzen, die der Initiator anbietet, und steht fest, sobald die Fahrt angelegt ist.",
+                "Der Richtpreis gilt fürs ganze Taxi: {richtpreis_both}. Beim Buchen zahlst du deinen Anteil daran plus {fee_percent} Servicegebühr und {buffer_percent} Puffer. Nach der Fahrt teilen alle den echten Preis laut Beleg zu gleichen Teilen, auch der Initiator. Was vom Puffer übrig bleibt, bekommst du zurück. Wird das Taxi teurer als der Puffer abdeckt, zahlen alle den Mehrbetrag zu gleichen Teilen, höchstens bis zum {topup_limit}n des Richtpreises.",
               ]}
             />
-            <SeatPriceTable
-              fixedPriceCents={r.fixedPriceCents}
-              caption={`${r.hub.name} ↔ ${r.city.name}: ${formatEur(r.fixedPriceCents)} Festpreis, in beide Richtungen`}
-            />
+            <PriceFormula pricing={r.pricing} dir="to_hub" seats={4} label={`Von ${r.city.name} zum Flughafen`} />
+            {(["to_hub", "from_hub"] as const).map((dir) => (
+              <SeatPriceTable
+                key={dir}
+                pricing={r.pricing}
+                dir={dir}
+                caption={`${dir === "to_hub" ? `${r.city.name} → ${r.hub.name}` : `${r.hub.name} → ${r.city.name}`}: Richtpreis ${formatEur(receiptSeatPrice(r.pricing, dir, 4).richtpreisCents)} fürs ganze Taxi`}
+              />
+            ))}
             <p className="max-w-[42rem] text-sm leading-relaxed text-muted-foreground">
-              Der Initiator ist die Person, die die Fahrt anlegt und das Taxi bestellt. Er zahlt keine Gebühr. Die rechte Spalte zeigt
-              seinen Anteil, wenn alle Plätze gebucht sind; jeder freie Platz kommt dazu. Verlangt der Fahrer mehr als den Festpreis, trägt
-              der Initiator auch die Differenz.
+              Der Initiator ist die Person, die die Fahrt anlegt und das Taxi bestellt. Er zahlt keine Gebühr und trägt seinen Platz wie
+              alle anderen; einen freien Platz trägt er zusätzlich. Wird das Taxi teurer, teilen alle den Mehrbetrag, er bleibt nicht
+              allein darauf sitzen.
             </p>
           </Section>
 
@@ -165,7 +171,7 @@ const RoutePage = () => {
             </Timetable>
           ) : (
             <Section id="zum-flughafen" heading={`Von ${r.city.name} zum Flughafen`}>
-              <Paragraphs t={t} items={["Die Strecke gilt auch in diese Richtung, zum selben Festpreis von {fixed_price}."]} />
+              <Paragraphs t={t} items={["Die Strecke gilt auch in diese Richtung, mit einem Richtpreis von {richtpreis_to_hub} fürs ganze Taxi."]} />
               <RouteCtas route={r} direction="to_hub" />
             </Section>
           )}

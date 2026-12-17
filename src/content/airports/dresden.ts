@@ -36,7 +36,7 @@ const dresden: AirportContent = {
   },
   intro: [
     "Zwischen dem Flughafen Dresden und dem Hauptbahnhof gilt für Taxis ein amtlicher Festpreis von {fact:festpreis-hbf}, tagsüber wie nachts. Die S2 fährt zuletzt um {fact:s2}; danach kommst du bis zum Morgen nur mit Bus 77 und Straßenbahn 7 oder mit dem alita-Taxi der Linie 77 in die Stadt, das du vorher anrufen musst.",
-    "Mit TaxiTeilen teilst du dir das Taxi in die Stadt zum amtlichen Festpreis: {fixed_price} fürs ganze Taxi, zu viert zahlt jeder Mitfahrer {p4_rider}.",
+    "Mit TaxiTeilen teilst du dir das Taxi in die Stadt; unser Richtpreis ist der amtliche Festpreis, und zu viert zahlst du heute {p4_today_from_hub} und am Ende voraussichtlich {p4_expected_from_hub}.",
   ],
   facts: [
     {
@@ -53,7 +53,7 @@ const dresden: AirportContent = {
     heading: "Was ein Taxi am Flughafen Dresden kostet",
     paragraphs: [
       "Dresden legt für die Strecke Flughafen ↔ Hauptbahnhof einen Festpreis fest: {fact:festpreis-hbf}, in beide Richtungen und zu jeder Uhrzeit. Ab dem 15.01.2027 sind es {fact:festpreis-2027}. Für andere Ziele in der Stadt läuft der Taxameter.",
-      "TaxiTeilen übernimmt den amtlichen Festpreis: {fixed_price} fürs ganze Taxi. Zu viert zahlt jeder Mitfahrer {p4_rider}, zu dritt {p3_rider}.",
+      "TaxiTeilen übernimmt den amtlichen Festpreis als Richtpreis: {richtpreis_from_hub} fürs ganze Taxi. Abgerechnet wird der Beleg. Zu viert zahlst du voraussichtlich {p4_expected_from_hub}, zu dritt {p3_expected_from_hub}.",
     ],
     facts: [
       {
@@ -167,7 +167,7 @@ const dresden: AirportContent = {
       {
         mode: "Taxi teilen mit TaxiTeilen",
         travelTime: "wie Taxi",
-        night: "Festpreis geteilt durch die Plätze, Anteil vorab bezahlt",
+        night: "Richtpreis geteilt durch die Plätze, echter Preis nach Beleg",
       },
     ],
   },
@@ -185,7 +185,7 @@ const dresden: AirportContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Dresden in die Innenstadt?",
-      a: "Zum Hauptbahnhof gilt der amtliche Festpreis von {fact:festpreis-hbf}, ab dem 15.01.2027 {fact:festpreis-2027}. Für andere Ziele läuft der Taxameter. Bei TaxiTeilen kostet die Strecke {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}.",
+      a: "Zum Hauptbahnhof gilt der amtliche Festpreis von {fact:festpreis-hbf}, ab dem 15.01.2027 {fact:festpreis-2027}. Für andere Ziele läuft der Taxameter. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_both}. Zu viert zahlst du zum Flughafen heute {p4_today} und am Ende voraussichtlich {p4_expected}.",
       sourceIds: ["S2"],
     },
     {

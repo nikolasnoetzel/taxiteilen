@@ -17,20 +17,20 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Leipzig ↔ Hauptbahnhof: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen Leipzig ↔ Hauptbahnhof: zu viert ca. {p4_expected} p. P.",
     description:
-      "Flughafen Leipzig/Halle nach Leipzig im geteilten Taxi: {fixed_price} Festpreis nach Flughafentarif, zu viert {p4_rider} pro Mitfahrer. Nachts S5-Lücke und Nachtbus NXL.",
+      "Flughafen Leipzig/Halle nach Leipzig im geteilten Taxi: Richtpreis {richtpreis_from_hub} nach Flughafentarif, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Nachts S5-Lücke und Nachtbus NXL.",
     h1: "Taxi teilen: Flughafen Leipzig/Halle ↔ Leipzig",
     primaryQueries: ["taxi leipzig flughafen hauptbahnhof kosten", "kosten taxi leipzig flughafen innenstadt"],
   },
   intro: [
-    "TaxiTeilen rechnet die Taxifahrt vom Flughafen Leipzig/Halle nach Leipzig mit {fixed_price} Festpreis, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr.",
+    "Für die Taxifahrt vom Flughafen Leipzig/Halle nach Leipzig nennt TaxiTeilen einen Richtpreis von {richtpreis_from_hub}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlst du heute {p4_today_from_hub} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected_from_hub}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle.",
     "Tagsüber bist du mit der S-Bahn schneller: S5 und S5X brauchen bis zum Hauptbahnhof {fact:fahrzeit}. Nachts fährt sie nicht durch, und der Nachtbus NXL fährt nur wenige Male.",
   ],
   facts: [
     {
       id: "preisbasis",
-      label: "Grundlage des Festpreises",
+      label: "Grundlage des Richtpreises",
       value: "Flughafentarif der Leipziger Verordnung über Beförderungsentgelte (§ 2 Abs. 5), Fahrt Hauptbahnhof → Flughafen, abgerundet",
       stand: "2026-12-12",
       sourceIds: ["S3"],
@@ -98,8 +98,8 @@ const route: RouteContent = {
   taxiContext: {
     heading: "Was ein Taxi nach Leipzig kostet",
     paragraphs: [
-      "Die Leipziger Verordnung über Beförderungsentgelte hat einen eigenen Flughafentarif für Fahrten zwischen Leipzig und dem Flughafen. Danach haben wir unseren Festpreis von {fixed_price} für die Fahrt vom Hauptbahnhof zum Flughafen berechnet und abgerundet. Er gilt in beide Richtungen.",
-      "Nachts auf leeren Straßen kann der Taxameter etwas darunter bleiben. In der Gegenrichtung, vom Flughafen in die Stadt, kann er mehr anzeigen. Der Initiator vereinbart den Preis deshalb bei der Bestellung; liegt die Fahrt trotzdem darüber, trägt er die Differenz. Wollt ihr zu einer Adresse weit weg vom Hauptbahnhof, sprecht das vorher im Gruppenchat ab.",
+      "Die Leipziger Verordnung über Beförderungsentgelte hat einen eigenen Flughafentarif für Fahrten zwischen Leipzig und dem Flughafen. Danach haben wir unseren Richtpreis von {richtpreis_to_hub} für die Fahrt vom Hauptbahnhof zum Flughafen berechnet. Er gilt in beide Richtungen.",
+      "Nachts auf leeren Straßen kann der Taxameter etwas darunter bleiben. In der Gegenrichtung, vom Flughafen in die Stadt, kann er mehr anzeigen. Abgerechnet wird der Beleg: Weniger als der Richtpreis bringt jedem mehr zurück, mehr teilen sich alle zu gleichen Teilen. Wollt ihr zu einer Adresse weit weg vom Hauptbahnhof, sprecht das vorher im Gruppenchat ab.",
     ],
     sourceIds: ["S3"],
   },
@@ -117,7 +117,7 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Leipzig zum Hauptbahnhof?",
-      a: "Bei TaxiTeilen {fixed_price} für das ganze Taxi, berechnet nach dem Leipziger Flughafentarif. Zu zweit zahlt jeder Mitfahrer {p2_rider}, zu dritt {p3_rider}, zu viert {p4_rider}, jeweils inklusive {fee_percent} Servicegebühr.",
+      a: "Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_from_hub}, berechnet nach dem Leipziger Flughafentarif. Voraussichtlich zahlst du zu zweit {p2_expected}, zu dritt {p3_expected} und zu viert {p4_expected}, jeweils inklusive {fee_percent} Servicegebühr.",
       sourceIds: ["S3"],
     },
     {
@@ -132,7 +132,7 @@ const route: RouteContent = {
     },
     {
       q: "Gilt der Preis auch vom Hauptbahnhof zum Flughafen?",
-      a: "Ja. Der Festpreis von {fixed_price} gilt in beide Richtungen. Berechnet haben wir ihn für genau diese Fahrt, vom Hauptbahnhof zum Flughafen.",
+      a: "Ja. Der Richtpreis von {richtpreis_to_hub} gilt in beide Richtungen. Berechnet haben wir ihn für genau diese Fahrt, vom Hauptbahnhof zum Flughafen.",
       sourceIds: ["S3"],
     },
   ],

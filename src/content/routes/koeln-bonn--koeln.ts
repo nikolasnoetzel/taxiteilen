@@ -20,14 +20,14 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf 50 € gesenkt (Kölner Tarif); die Copy setzt den neuen Snapshot voraus. Noindex bis zur Prüfung des S19-Fahrplans ab 13.12.2026.",
   seo: {
-    title: "Taxi Köln Flughafen ↔ Innenstadt: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Köln Flughafen ↔ Innenstadt: zu viert ca. {p4_expected} p. P.",
     description:
-      "Taxi Flughafen Köln/Bonn ↔ Köln: {fixed_price} fürs Taxi, zu viert {p4_rider} pro Mitfahrer. Kölner Tarif ohne Nachtzuschlag. Stand {stand}.",
+      "Taxi Flughafen Köln/Bonn ↔ Köln: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Kölner Tarif ohne Nachtzuschlag. Stand {stand}.",
     h1: "Taxi teilen: Flughafen Köln/Bonn ↔ Köln Innenstadt",
     primaryQueries: ["taxi köln flughafen innenstadt preis"],
   },
   intro: [
-    "Bei TaxiTeilen kostet die Taxifahrt zwischen dem Flughafen Köln/Bonn und Köln {fixed_price} fürs ganze Taxi, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Allein rechnet das Taxi nach dem Kölner Tarif, {fact:tarif}, ohne Nachtzuschlag.",
+    "Für die Taxifahrt zwischen dem Flughafen Köln/Bonn und Köln nennt TaxiTeilen einen Richtpreis von {richtpreis_both}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi zum Flughafen, zahlst du heute {p4_today} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle. Allein rechnet das Taxi nach dem Kölner Tarif, {fact:tarif}, ohne Nachtzuschlag.",
     "Eine Nachtlücke gibt es nach Köln nicht: Die S19 fuhr im Fahrplan 2026 die ganze Nacht zum Hauptbahnhof. Das geteilte Taxi lohnt sich, wenn du mit Koffern bis vor die Haustür willst oder in einem Viertel abseits der S-Bahn wohnst.",
   ],
   facts: [
@@ -77,7 +77,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom Flughafen nach Köln kostet",
     paragraphs: [
       "Für die Fahrt gilt der Kölner Taxitarif: {fact:tarif}. Einen Nachtzuschlag gibt es nicht; Wartezeit im Stau kostet {fact:wartezeit}. Ab dem 01.03.2027 steigen Grund- und Kilometerpreis leicht.",
-      "TaxiTeilen rechnet {fixed_price} fürs ganze Taxi, in beide Richtungen. Den Preis haben wir nach dem Kölner Taxitarif für die {distance_km} Kilometer berechnet und abgerundet. Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu zweit {p2_rider}.",
+      "TaxiTeilen nennt als Richtpreis {richtpreis_both}, berechnet nach dem Kölner Taxitarif für die {distance_km} Kilometer. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
     ],
     facts: [
       {
@@ -132,7 +132,7 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Köln/Bonn in die Kölner Innenstadt?",
-      a: "Das Taxi rechnet nach dem Kölner Tarif: {fact:tarif}, ohne Nachtzuschlag. Bei TaxiTeilen kostet die Strecke {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}, zu dritt {p3_rider}.",
+      a: "Das Taxi rechnet nach dem Kölner Tarif: {fact:tarif}, ohne Nachtzuschlag. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_both}. Zu viert zahlst du zum Flughafen heute {p4_today}, am Ende voraussichtlich {p4_expected}, zu dritt voraussichtlich {p3_expected}.",
       sourceIds: ["S4"],
     },
     {
@@ -142,11 +142,11 @@ const route: RouteContent = {
     },
     {
       q: "Warum ein geteiltes Taxi, wenn die S-Bahn fährt?",
-      a: "Mit dem Taxi fährst du mit Gepäck ohne Umstieg bis zur Haustür. Zu viert zahlt jeder Mitfahrer {p4_rider}, nachts genauso viel wie tagsüber.",
+      a: "Mit dem Taxi fährst du mit Gepäck ohne Umstieg bis zur Haustür. Zu viert zahlst du voraussichtlich {p4_expected_from_hub}; der Kölner Tarif hat keinen Nachtzuschlag.",
     },
     {
       q: "Was zahle ich als Initiator auf der Strecke nach {city_name}?",
-      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zeigt der Taxameter mehr als {fixed_price}, trägst du auch die Differenz.",
+      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt: Nach der Fahrt lädst du ein Foto vom Taxibeleg hoch, wir prüfen es, und die Mitfahrer können sich melden, wenn etwas nicht stimmt. Den echten Taxipreis laut Beleg teilen sich alle Plätze zu gleichen Teilen, auch deiner; einen freien Platz trägst du mit. Wird das Taxi teurer als {cap_to_hub}, teilen sich alle den Mehrbetrag, bis zum {topup_limit}n des Richtpreises.",
     },
   ],
   doNotClaim: [

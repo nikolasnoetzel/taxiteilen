@@ -19,7 +19,7 @@ const nuernberg: AirportContent = {
   seo: {
     title: "Taxi Flughafen Nürnberg: Preise, Nachtbus, letzte U-Bahn",
     description:
-      "Taxi vom Flughafen Nürnberg in die Stadt: {fixed_price} Festpreis bei TaxiTeilen, zu viert {p4_rider} pro Mitfahrer. Letzte U2 um {fact:letzte-u2}, am Wochenende Nachtbus N12.",
+      "Taxi vom Flughafen Nürnberg in die Stadt: Richtpreis {richtpreis_from_hub} bei TaxiTeilen, zu viert ca. {p4_expected_from_hub} pro Person. Letzte U2 um {fact:letzte-u2}, am Wochenende Nachtbus N12.",
     h1: "Taxi vom Flughafen Nürnberg: Preise, letzte U-Bahn und Taxi teilen",
     primaryQueries: [
       "taxi nürnberg flughafen preise",
@@ -29,7 +29,7 @@ const nuernberg: AirportContent = {
     ],
   },
   intro: [
-    "Ein Taxi vom Flughafen Nürnberg in die Stadt kostet bei TaxiTeilen {fixed_price} Festpreis für das ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Die U2 fährt jede Nacht zuletzt um {fact:letzte-u2} zum Hauptbahnhof, danach fährt nur in den Nächten auf Samstag, Sonntag und vor Feiertagen der Nachtbus N12. Taxis stehen laut Flughafen rund um die Uhr bereit.",
+    "Ein Taxi vom Flughafen Nürnberg in die Stadt hat bei TaxiTeilen einen Richtpreis von {richtpreis_from_hub} für das ganze Taxi; zu viert zahlst du voraussichtlich {p4_expected_from_hub} inklusive Servicegebühr, abgerechnet nach dem Beleg. Die U2 fährt jede Nacht zuletzt um {fact:letzte-u2} zum Hauptbahnhof, danach fährt nur in den Nächten auf Samstag, Sonntag und vor Feiertagen der Nachtbus N12. Taxis stehen laut Flughafen rund um die Uhr bereit.",
   ],
   facts: [
     {
@@ -65,7 +65,7 @@ const nuernberg: AirportContent = {
     paragraphs: [
       "Am Stand fährt das Taxi nach der Nürnberger Taxitarifordnung: {fact:tarif}. Einen Nachtzuschlag gibt es nicht. Zuschläge fallen nur für größere Gruppen und besondere Fahrzeuge an: {fact:zuschlaege}.",
       "Bei bestellten Fahrten darf ein Festpreis laut Tarifordnung {fact:festpreis-korridor} liegen. Der Tarif gilt im ganzen Pflichtfahrgebiet, also auch für Fahrten nach Fürth, Erlangen und Schwabach.",
-      "Die Congress- und Tourismus-Zentrale Nürnberg nennt für ein Taxi vom Flughafen in die Stadt {fact:richtwert}. TaxiTeilen rechnet mit {fixed_price} für das ganze Taxi; diesen Festpreis haben wir aus dem Richtwert abgeleitet und abgerundet. Nach Erlangen rechnen wir mit {erlangen.fixed_price}, berechnet nach dem Tarif.",
+      "Die Congress- und Tourismus-Zentrale Nürnberg nennt für ein Taxi vom Flughafen in die Stadt {fact:richtwert}. Der Richtpreis von TaxiTeilen liegt bei {richtpreis_from_hub} für das ganze Taxi, abgeleitet aus diesem Richtwert. Nach Erlangen nennen wir {erlangen.richtpreis_from_hub}, berechnet nach dem Tarif. Abgerechnet wird der Betrag laut Beleg.",
     ],
     facts: [
       {
@@ -207,7 +207,7 @@ const nuernberg: AirportContent = {
       {
         mode: "Taxi teilen mit TaxiTeilen",
         travelTime: "wie Taxi",
-        night: "{fixed_price} Festpreis in die Stadt, geteilt durch die Plätze",
+        night: "Richtpreis {richtpreis_from_hub} in die Stadt, abgerechnet wird der Beleg",
       },
     ],
     paragraphs: [
@@ -229,7 +229,7 @@ const nuernberg: AirportContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Nürnberg in die Stadt?",
-      a: "Die Congress- und Tourismus-Zentrale Nürnberg nennt {fact:richtwert}. Bei TaxiTeilen zahlt ihr {fixed_price} für das ganze Taxi, zu viert {p4_rider} pro Mitfahrer.",
+      a: "Die Congress- und Tourismus-Zentrale Nürnberg nennt {fact:richtwert}. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_from_hub} für das ganze Taxi, zu viert ca. {p4_expected_from_hub} pro Person.",
       sourceIds: ["S6"],
     },
     {
@@ -249,7 +249,7 @@ const nuernberg: AirportContent = {
     },
     {
       q: "Was kostet ein Taxi vom Flughafen Nürnberg nach Erlangen?",
-      a: "Bei TaxiTeilen {erlangen.fixed_price} für das ganze Taxi, berechnet nach dem Nürnberger Tarif; zu viert zahlt jeder Mitfahrer {erlangen.p4_rider}.",
+      a: "Bei TaxiTeilen liegt der Richtpreis bei {erlangen.richtpreis_from_hub} für das ganze Taxi, berechnet nach dem Nürnberger Tarif; zu viert zahlst du voraussichtlich {erlangen.p4_expected_from_hub}.",
       sourceIds: ["S5"],
     },
   ],

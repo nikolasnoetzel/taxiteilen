@@ -3,7 +3,7 @@ import type { FaqPageContent } from "../types";
 /** /faq. Answers with numbers use placeholders; rules from docs/policies.md. */
 const faq: FaqPageContent = {
   status: "ready",
-  updated: "2026-12-12",
+  updated: "2026-12-17",
   seo: {
     title: "Fragen und Antworten zum Taxi teilen | TaxiTeilen",
     description:
@@ -38,15 +38,15 @@ const faq: FaqPageContent = {
       items: [
         {
           q: "Was kostet mich die Fahrt?",
-          a: "Jede Strecke hat einen Festpreis. Geteilt durch die angebotenen Plätze ergibt das den Platzpreis, und als Mitfahrer zahlst du den Platzpreis plus {fee_percent} Servicegebühr. Beispiel {HAM:kiel.hub_name} nach Kiel mit vier Plätzen: {HAM:kiel.fixed_price} Festpreis, {HAM:kiel.p4_seat} Platzpreis, du zahlst {HAM:kiel.p4_rider}.",
+          a: "Jede Strecke hat einen Richtpreis. Beim Buchen zahlst du deinen Anteil am Richtpreis plus {fee_percent} Servicegebühr und {buffer_percent} Puffer. Nach der Fahrt teilen alle den echten Taxipreis laut Beleg zu gleichen Teilen, auch der Initiator, und den Puffer, den ihr nicht braucht, bekommst du zurück. Beispiel {HAM:kiel.hub_name} nach Kiel mit vier Plätzen und {HAM:kiel.richtpreis_to_hub} Richtpreis: Heute zahlst du {HAM:kiel.p4_today}, voraussichtlich sind es {HAM:kiel.p4_expected}, höchstens {HAM:kiel.p4_max}.",
         },
         {
-          q: "Woher kommt der Festpreis einer Strecke?",
-          a: "Wo die Stadt einen amtlichen Festpreis festlegt, übernehmen wir ihn. Sonst nehmen wir einen Richtwert des Flughafens oder der Stadt oder den veröffentlichten Festpreis einer örtlichen Taxizentrale, oder wir rechnen die Strecke nach dem amtlichen Taxitarif und runden ab. Einige Preise, etwa nach Kiel, hat TaxiTeilen selbst festgelegt. Wo es eine amtliche oder veröffentlichte Grundlage gibt, steht sie mit Quelle auf der Seite der Strecke. Der Festpreis gilt zu jeder Uhrzeit, also auch nachts.",
+          q: "Woher kommt der Richtpreis einer Strecke?",
+          a: "Wo die Stadt einen amtlichen Festpreis festlegt, nehmen wir ihn als Richtpreis. Sonst nehmen wir einen Richtwert des Flughafens oder der Stadt oder den veröffentlichten Festpreis einer örtlichen Taxizentrale, oder wir rechnen die Strecke nach dem amtlichen Taxitarif. Einige Richtpreise, etwa nach Kiel, hat TaxiTeilen selbst geschätzt. Wo es eine amtliche oder veröffentlichte Grundlage gibt, steht sie mit Quelle auf der Seite der Strecke. Abgerechnet wird immer der echte Preis laut Beleg.",
         },
         {
           q: "Was ist, wenn das Taxi am Ende mehr oder weniger kostet?",
-          a: "Den Fahrer zahlt der Initiator. Die Anteile der Mitfahrer richten sich immer nach dem Festpreis und ändern sich nicht. Wo ein Festpreis vereinbart werden kann, vereinbart der Initiator ihn bei der Bestellung. Sonst läuft der Taxameter; zeigt er mehr als den Festpreis, trägt der Initiator die Differenz.",
+          a: "Den Fahrer zahlt der Initiator. Abgerechnet wird der echte Preis laut Beleg, geteilt durch alle Plätze. Zeigt der Taxameter weniger als den Richtpreis, bekommst du mehr zurück. Bis zum Richtpreis plus {buffer_percent} deckt der Puffer alles ab. Wird es noch teurer, teilen alle den Mehrbetrag zu gleichen Teilen, höchstens bis zum {topup_limit}n des Richtpreises; deinen Teil davon buchen wir von deiner gespeicherten Karte nach. Jeden Beleg über dem Puffer prüfen wir von Hand, und du kannst ihn vorher ansehen und dich melden.",
         },
         {
           q: "Wie viele Plätze hat eine Fahrt?",
@@ -54,11 +54,11 @@ const faq: FaqPageContent = {
         },
         {
           q: "Was passiert, wenn nicht alle Plätze voll werden?",
-          a: "Dein Preis bleibt gleich. Er hängt an den Plätzen, die der Initiator anbietet, und steht fest, sobald die Fahrt angelegt ist. Einen freien Platz trägt der Initiator. Hat 24 Stunden vor der Abfahrt noch niemand gebucht, kann er die Fahrt kostenlos absagen oder offen lassen.",
+          a: "Dein Anteil wird nicht teurer, wenn Plätze frei bleiben. Er hängt an den Plätzen, die der Initiator anbietet: Der Taxipreis wird durch alle angebotenen Plätze geteilt, einen freien Platz trägt der Initiator. Hat 24 Stunden vor der Abfahrt noch niemand gebucht, kann er die Fahrt kostenlos absagen oder offen lassen.",
         },
         {
           q: "Was zahlt der Initiator?",
-          a: "Er zahlt das Taxi direkt beim Fahrer und bekommt frühestens 48 Stunden nach der Abfahrt die Anteile der Mitfahrer. Eine Servicegebühr zahlt er nicht. Bei vier Plätzen nach Kiel trägt er netto {HAM:kiel.p4_initiator_net}. Um eine Fahrt anzulegen, richtest du einmal ein Auszahlungskonto bei unserem Zahlungsdienstleister Stripe ein.",
+          a: "Er zahlt das Taxi direkt beim Fahrer, lädt danach ein Foto vom Taxibeleg hoch und bekommt frühestens 48 Stunden nach der Abfahrt die Anteile der Mitfahrer. Eine Servicegebühr zahlt er nicht. Den Taxipreis trägt er zu gleichen Teilen wie alle anderen, bei vier Plätzen nach Kiel und {HAM:kiel.richtpreis_to_hub} also {HAM:kiel.p4_seat}. Wird das Taxi teurer, teilen alle den Mehrbetrag, er bleibt nicht darauf sitzen. Um eine Fahrt anzulegen, richtest du einmal ein Auszahlungskonto bei unserem Zahlungsdienstleister Stripe ein.",
         },
         {
           q: "Wie bezahle ich?",
@@ -76,11 +76,11 @@ const faq: FaqPageContent = {
       items: [
         {
           q: "Kann ich stornieren?",
-          a: "Bis 24 Stunden vor der Abfahrt kostenlos, du bekommst Anteil und Gebühr zurück. Danach behalten wir den Betrag ein: Dein Anteil geht an den Initiator, der mit dir geplant hat, die Gebühr bleibt bei uns.",
+          a: "Bis 24 Stunden vor der Abfahrt kostenlos, du bekommst alles zurück, was du bezahlt hast. Danach behalten wir den Betrag ein: Dein Anteil am echten Taxipreis geht an den Initiator, der mit dir geplant hat, die Gebühr bleibt bei uns, den übrigen Puffer bekommst du zurück.",
         },
         {
           q: "Was passiert, wenn ich zur Abfahrt nicht komme?",
-          a: "Das gilt wie eine späte Stornierung: Dein Anteil geht an den Initiator, die Gebühr bleibt bei uns. Der Initiator kann das bis 48 Stunden nach der Abfahrt melden. Du bekommst dann eine E-Mail und kannst widersprechen, wenn es nicht stimmt.",
+          a: "Das gilt wie eine späte Stornierung: Dein Anteil am echten Taxipreis geht an den Initiator, die Gebühr bleibt bei uns, den übrigen Puffer bekommst du zurück. Der Initiator kann das bis 48 Stunden nach der Abfahrt melden. Du bekommst dann eine E-Mail und kannst widersprechen, wenn es nicht stimmt.",
         },
         {
           q: "Was passiert, wenn der Initiator absagt?",

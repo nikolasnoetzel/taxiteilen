@@ -20,9 +20,9 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Frankfurt ↔ Wiesbaden: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen Frankfurt ↔ Wiesbaden: zu viert ca. {p4_expected} p. P.",
     description:
-      "Taxi Flughafen Frankfurt ↔ Wiesbaden: {fixed_price} fürs Taxi, zu viert {p4_rider} pro Mitfahrer. Taxi etwa {duration_min} Minuten, S8 nachts 40 bis 43 Minuten.",
+      "Taxi Flughafen Frankfurt ↔ Wiesbaden: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Taxi etwa {duration_min} Minuten, S8 nachts 40 bis 43 Minuten.",
     h1: "Taxi teilen: Flughafen Frankfurt ↔ Wiesbaden",
     primaryQueries: [
       "taxi flughafen frankfurt wiesbaden",
@@ -31,7 +31,7 @@ const route: RouteContent = {
     ],
   },
   intro: [
-    "Bei TaxiTeilen kostet die Taxifahrt zwischen dem Flughafen Frankfurt und Wiesbaden {fixed_price} fürs ganze Taxi, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Die Wiesbadener Taxi-Zentrale nennt einen Festpreis {fact:festpreis-wiesbaden}.",
+    "Für die Taxifahrt zwischen dem Flughafen Frankfurt und Wiesbaden nennt TaxiTeilen einen Richtpreis von {richtpreis_both}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi zum Flughafen, zahlst du heute {p4_today} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle. Die Wiesbadener Taxi-Zentrale nennt einen Festpreis {fact:festpreis-wiesbaden}.",
     "Nachts fährt die S8 nach Wiesbaden, braucht über Mainz aber 40 bis 43 Minuten und fährt unter der Woche nach etwa 1:30 Uhr nur stündlich. Mit dem Taxi bist du in etwa {duration_min} Minuten da.",
   ],
   facts: [
@@ -99,7 +99,7 @@ const route: RouteContent = {
   taxiContext: {
     heading: "Was ein Taxi vom Flughafen Frankfurt nach Wiesbaden kostet",
     paragraphs: [
-      "Die Wiesbadener Taxi-Zentrale nennt für Fahrten zwischen Wiesbaden-Mitte, -Nord oder -Süd und dem Flughafen einen Festpreis {fact:festpreis-wiesbaden}, in beide Richtungen. TaxiTeilen rechnet {fixed_price} fürs ganze Taxi; den Preis haben wir aus diesem Festpreis abgeleitet und abgerundet. Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu zweit {p2_rider}.",
+      "Die Wiesbadener Taxi-Zentrale nennt für Fahrten zwischen Wiesbaden-Mitte, -Nord oder -Süd und dem Flughafen einen Festpreis {fact:festpreis-wiesbaden}, in beide Richtungen. TaxiTeilen nennt als Richtpreis {richtpreis_both}; zum Flughafen haben wir ihn aus diesem Festpreis abgeleitet. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
       "Für die Fahrt ab Flughafen bestellst du als Initiator am besten ein Wiesbadener Taxi zum Festpreis vor. Vom Frankfurter Taxistand läuft der Frankfurter Tarif, {fact:tarif}, und der kann auf {distance_km} Kilometern deutlich mehr ergeben.",
     ],
     facts: [
@@ -140,12 +140,12 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Frankfurt nach Wiesbaden?",
-      a: "Die Wiesbadener Taxi-Zentrale nennt einen Festpreis {fact:festpreis-wiesbaden}. Bei TaxiTeilen kostet die Strecke {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}, zu dritt {p3_rider}.",
+      a: "Die Wiesbadener Taxi-Zentrale nennt einen Festpreis {fact:festpreis-wiesbaden}. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_both}. Zu viert zahlst du zum Flughafen heute {p4_today}, am Ende voraussichtlich {p4_expected}, zu dritt voraussichtlich {p3_expected}.",
       sourceIds: ["S5"],
     },
     {
       q: "Gibt es einen Taxi-Festpreis von Wiesbaden zum Flughafen Frankfurt?",
-      a: "Ja. Die Wiesbadener Taxi-Zentrale nennt für Wiesbaden-Mitte, -Nord und -Süd einen Festpreis {fact:festpreis-wiesbaden}, in beide Richtungen. Bei TaxiTeilen gilt ein Festpreis von {fixed_price} fürs ganze Taxi.",
+      a: "Ja. Die Wiesbadener Taxi-Zentrale nennt für Wiesbaden-Mitte, -Nord und -Süd einen Festpreis {fact:festpreis-wiesbaden}, in beide Richtungen. Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_both}; abgerechnet wird der Beleg.",
       sourceIds: ["S5"],
     },
     {
@@ -155,7 +155,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich als Initiator auf der Strecke nach {city_name}?",
-      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zahlst du dem Fahrer mehr als {fixed_price}, trägst du auch die Differenz.",
+      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt: Nach der Fahrt lädst du ein Foto vom Taxibeleg hoch, wir prüfen es, und die Mitfahrer können sich melden, wenn etwas nicht stimmt. Den echten Taxipreis laut Beleg teilen sich alle Plätze zu gleichen Teilen, auch deiner; einen freien Platz trägst du mit. Wird das Taxi teurer als {cap_to_hub}, teilen sich alle den Mehrbetrag, bis zum {topup_limit}n des Richtpreises.",
     },
   ],
   doNotClaim: ["bis zu 75", "Am Flughafen Frankfurt gibt es nachts keine Taxis.", "keine Taxis"],

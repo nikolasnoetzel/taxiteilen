@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, ChevronRight, Search } from "lucide-react";
 import { SNAP_AIRPORTS, type SnapRoute } from "@/content/snapshot";
-import { formatEur, seatPrice } from "@/content/prices";
+import { formatEur, receiptSeatPrice } from "@/content/prices";
 import { fill } from "@/content/template";
 import { isLivePath } from "@/content/catalog";
 
@@ -25,8 +25,8 @@ export function RouteDirectory() {
             {g("{airports_count} Flughäfen, {routes_count} Strecken")}
           </h2>
           <p className="mt-4 text-[17px] leading-relaxed text-muted-foreground md:text-lg">
-            Jede Strecke gibt es in beide Richtungen. Unter dem Ort steht der Festpreis fürs ganze Taxi, rechts der Preis pro
-            Person, wenn ihr zu viert fahrt.
+            Jede Strecke gibt es in beide Richtungen. Unter dem Ort steht der Richtpreis fürs ganze Taxi vom Flughafen, rechts der
+            voraussichtliche Preis pro Person, wenn ihr zu viert fahrt. Abgerechnet wird der echte Preis laut Beleg.
           </p>
         </div>
 
@@ -86,11 +86,11 @@ function AirportName({ name, code }: { name: string; code: string }) {
 }
 
 function RouteRow({ route: r }: { route: SnapRoute }) {
-  const p4 = seatPrice(r.fixedPriceCents, 4);
+  const p4 = receiptSeatPrice(r.pricing, "from_hub", 4);
   const facts = [
     r.distanceKm != null ? `${r.distanceKm} km` : null,
     `etwa ${r.durationMin} Min.`,
-    `Taxi ${formatEur(r.fixedPriceCents)}`,
+    `Richtpreis ${formatEur(p4.richtpreisCents)}`,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -105,8 +105,8 @@ function RouteRow({ route: r }: { route: SnapRoute }) {
         <span className="block text-[13px] text-muted-foreground">{facts}</span>
       </span>
       <span className="shrink-0 text-right">
-        <span className="block font-display font-bold">{formatEur(p4.riderCents, "always")}</span>
-        <span className="block text-[11px] text-muted-foreground">p. P. zu viert</span>
+        <span className="block font-display font-bold">{formatEur(p4.expectedCents, "always")}</span>
+        <span className="block text-[11px] text-muted-foreground">ca. p. P. zu viert</span>
       </span>
     </>
   );

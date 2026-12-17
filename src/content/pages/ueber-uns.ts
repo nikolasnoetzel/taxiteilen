@@ -6,11 +6,11 @@ import type { AboutContent } from "../types";
  */
 const about: AboutContent = {
   status: "draft",
-  updated: "2026-12-12",
+  updated: "2026-12-17",
   seo: {
     title: "Über TaxiTeilen: wer dahintersteht und wie Preise entstehen",
     description:
-      "Wer TaxiTeilen betreibt, wie wir die Festpreise der Strecken festlegen und warum wir kein Taxiunternehmen sind.",
+      "Wer TaxiTeilen betreibt, wie wir die Richtpreise der Strecken festlegen und warum wir kein Taxiunternehmen sind.",
     h1: "Über TaxiTeilen",
   },
   intro: [
@@ -26,9 +26,9 @@ const about: AboutContent = {
     },
     {
       id: "preise",
-      heading: "Wie die Festpreise entstehen",
+      heading: "Wie die Richtpreise entstehen",
       paragraphs: [
-        "Für jede Strecke legen wir einen Festpreis für das ganze Taxi fest. Wo die Stadt einen amtlichen Festpreis vorgibt, übernehmen wir ihn; sonst nehmen wir einen Richtwert des Flughafens oder der Stadt oder den veröffentlichten Festpreis einer örtlichen Taxizentrale, oder wir rechnen nach dem amtlichen Taxitarif und runden ab. Einige Preise, etwa nach Kiel, haben wir selbst festgelegt. Wo es eine amtliche oder veröffentlichte Grundlage gibt, steht sie mit Quelle auf der Seite der Strecke. Jede Strecke gilt in beide Richtungen und zu jeder Uhrzeit zum selben Preis.",
+        "Für jede Strecke nennen wir einen Richtpreis für das ganze Taxi, je Richtung. Wo die Stadt einen amtlichen Festpreis vorgibt, nehmen wir ihn; sonst nehmen wir einen Richtwert des Flughafens oder der Stadt oder den veröffentlichten Festpreis einer örtlichen Taxizentrale, oder wir rechnen nach dem amtlichen Taxitarif. Einige Richtpreise, etwa nach Kiel, haben wir selbst geschätzt. Wo es eine amtliche oder veröffentlichte Grundlage gibt, steht sie mit Quelle auf der Seite der Strecke. Bezahlt wird am Ende der echte Preis laut Taxibeleg, zu gleichen Teilen für alle.",
         "Wir verdienen nicht am Fahrpreis. Der Initiator bekommt die Anteile der Mitfahrer vollständig; wir behalten nur die Servicegebühr von {fee_percent}, die Mitfahrer zusätzlich zahlen.",
       ],
     },

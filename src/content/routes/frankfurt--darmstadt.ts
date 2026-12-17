@@ -20,14 +20,14 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Frankfurt ↔ Darmstadt: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen Frankfurt ↔ Darmstadt: zu viert ca. {p4_expected} p. P.",
     description:
-      "Taxi Flughafen Frankfurt ↔ Darmstadt: {fixed_price} fürs Taxi, zu viert {p4_rider} pro Mitfahrer. Nachts unter der Woche fährt eine Zeit lang keine Bahn.",
+      "Taxi Flughafen Frankfurt ↔ Darmstadt: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Nachts unter der Woche fährt eine Zeit lang keine Bahn.",
     h1: "Taxi teilen: Flughafen Frankfurt ↔ Darmstadt",
     primaryQueries: ["taxi flughafen frankfurt darmstadt", "taxi darmstadt frankfurt flughafen preis"],
   },
   intro: [
-    "Bei TaxiTeilen kostet die Taxifahrt zwischen dem Flughafen Frankfurt und Darmstadt {fixed_price} fürs ganze Taxi, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Den Preis haben wir nach den Taxitarifen von Darmstadt und Frankfurt berechnet und abgerundet.",
+    "Für die Taxifahrt zwischen dem Flughafen Frankfurt und Darmstadt nennt TaxiTeilen einen Richtpreis von {richtpreis_both}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi zum Flughafen, zahlst du heute {p4_today} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle. Den Preis haben wir nach den Taxitarifen von Darmstadt und Frankfurt berechnet und abgerundet.",
     "Mit der Bahn steigst du nach Darmstadt in Frankfurt um, und in den Nächten Montag bis Donnerstag fährt eine Zeit lang gar keine Verbindung. Der AirLiner fährt direkt ab Terminal 1, aber nicht die ganze Nacht.",
   ],
   facts: [],
@@ -95,7 +95,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom Flughafen Frankfurt nach Darmstadt kostet",
     paragraphs: [
       "Ab Flughafen fährt ein Frankfurter Taxi nach dem Frankfurter Tarif, {fact:tarif}. Für die Fahrt aus Darmstadt gilt der Darmstädter Taxitarif. Einen veröffentlichten Festpreis für die Strecke haben wir nicht gefunden.",
-      "TaxiTeilen rechnet {fixed_price} fürs ganze Taxi, in beide Richtungen. Wir haben beide Tarife durchgerechnet, sie ergeben fast denselben Betrag, und dann abgerundet. Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu zweit {p2_rider}.",
+      "TaxiTeilen nennt als Richtpreis {richtpreis_both}. Wir haben beide Tarife durchgerechnet, sie ergeben fast denselben Betrag; laut unserer Recherche kostet das Taxi etwa {fare_range_to_hub}. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
     ],
     facts: [
       {
@@ -137,18 +137,18 @@ const route: RouteContent = {
     sourceIds: ["S1"],
   },
   localTips: [
-    "In den Nächten Montag bis Donnerstag fährt eine Zeit lang keine Bahn nach Darmstadt. Dann bringt dich das geteilte Taxi bis vor die Tür, zu viert für {p4_rider} pro Person.",
+    "In den Nächten Montag bis Donnerstag fährt eine Zeit lang keine Bahn nach Darmstadt. Dann bringt dich das geteilte Taxi bis vor die Tür, zu viert voraussichtlich für {p4_expected_from_hub} pro Person.",
     "Trag deine Flugnummer ein, damit die anderen wissen, wann du landest. Anlegen und Buchen geht bis 60 Minuten vor der Abfahrt.",
   ],
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Frankfurt nach Darmstadt?",
-      a: "Ab Flughafen läuft der Frankfurter Tarif, {fact:tarif}. Bei TaxiTeilen kostet die Strecke {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}, zu dritt {p3_rider}.",
+      a: "Ab Flughafen läuft der Frankfurter Tarif, {fact:tarif}. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_both}. Zu viert zahlst du zum Flughafen heute {p4_today}, am Ende voraussichtlich {p4_expected}, zu dritt voraussichtlich {p3_expected}.",
       sourceIds: ["S2"],
     },
     {
       q: "Was kostet ein Taxi von Darmstadt zum Flughafen Frankfurt?",
-      a: "Aus Darmstadt gilt der Darmstädter Taxitarif; nach unserer Rechnung kommt fast derselbe Betrag heraus wie ab Flughafen. Bei TaxiTeilen gilt ein Festpreis von {fixed_price} fürs ganze Taxi, in beide Richtungen.",
+      a: "Aus Darmstadt gilt der Darmstädter Taxitarif; nach unserer Rechnung kommt fast derselbe Betrag heraus wie ab Flughafen. Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_both}; abgerechnet wird der echte Preis laut Beleg.",
       sourceIds: ["S6"],
     },
     {
@@ -158,7 +158,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich als Initiator auf der Strecke nach {city_name}?",
-      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zahlst du dem Fahrer mehr als {fixed_price}, trägst du auch die Differenz.",
+      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt: Nach der Fahrt lädst du ein Foto vom Taxibeleg hoch, wir prüfen es, und die Mitfahrer können sich melden, wenn etwas nicht stimmt. Den echten Taxipreis laut Beleg teilen sich alle Plätze zu gleichen Teilen, auch deiner; einen freien Platz trägst du mit. Wird das Taxi teurer als {cap_to_hub}, teilen sich alle den Mehrbetrag, bis zum {topup_limit}n des Richtpreises.",
     },
   ],
   doNotClaim: ["bis zu 75", "Am Flughafen Frankfurt gibt es nachts keine Taxis.", "keine Taxis"],

@@ -16,14 +16,14 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Hamburg ↔ Kiel: {p4_rider} pro Person",
+    title: "Taxi Flughafen Hamburg ↔ Kiel: zu viert ca. {p4_expected} p. P.",
     description:
-      "Hamburg Airport nach Kiel im geteilten Taxi: {fixed_price} Festpreis, zu viert {p4_rider} pro Mitfahrer. Letzter Kielius {fact:kielius-letzter}, letzte S1 {fact:letzte-s1} (Fr/Sa {fact:letzte-s1-fr}).",
+      "Hamburg Airport nach Kiel im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert heute {p4_today_from_hub}, am Ende voraussichtlich {p4_expected_from_hub}. Letzter Kielius {fact:kielius-letzter}, letzte S1 {fact:letzte-s1} (Fr/Sa {fact:letzte-s1-fr}).",
     h1: "Taxi teilen: Hamburg Airport ↔ Kiel",
     primaryQueries: ["taxi flughafen hamburg kiel", "taxi kiel hamburg flughafen kosten", "sammeltaxi kiel hamburg flughafen"],
   },
   intro: [
-    "TaxiTeilen rechnet die Taxifahrt von Hamburg Airport nach Kiel mit {fixed_price} Festpreis, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Nachts fährt der letzte Kielius-Bus um {fact:kielius-letzter}; die letzte Bahnverbindung startet in der Nacht auf Mittwoch um {fact:letzte-s1} und ist um 2:55 Uhr in Kiel.",
+    "Für die Taxifahrt von Hamburg Airport nach Kiel nennt TaxiTeilen einen Richtpreis von {richtpreis_from_hub}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlst du heute {p4_today_from_hub} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected_from_hub}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle. Nachts fährt der letzte Kielius-Bus um {fact:kielius-letzter}; die letzte Bahnverbindung startet in der Nacht auf Mittwoch um {fact:letzte-s1} und ist um 2:55 Uhr in Kiel.",
   ],
   facts: [
     {
@@ -156,10 +156,10 @@ const route: RouteContent = {
     needsRecheck: false,
   },
   taxiContext: {
-    heading: "Festpreis und Taxi am Hamburg Airport",
+    heading: "Taxi am Hamburg Airport und was es kostet",
     paragraphs: [
       "Laut Hamburg Airport stehen an den Taxiständen vor Terminal 1 und Terminal 2 im Ankunftsbereich „ausreichend Taxis bereit“. Für Fahrten zu Orten außerhalb Hamburgs kannst du einen Festpreis vereinbaren; über die Taxenvermittler lässt sich für bestellte Fahrten vorab ein Festpreis erfragen.",
-      "Den Festpreis von {fixed_price} für Kiel hat TaxiTeilen festgelegt; einen amtlichen Festpreis gibt es für die Strecke nicht. Ohne vereinbarten Festpreis läuft der Taxameter, und der kann auf {distance_km} Kilometern über dem Festpreis von TaxiTeilen liegen. Der Initiator fragt deshalb beim Bestellen nach dem Festpreis für Kiel und vereinbart ihn vor der Abfahrt.",
+      "Einen amtlichen Festpreis gibt es für die Strecke nicht. Den Richtpreis von {richtpreis_from_hub} ab Flughafen und {richtpreis_to_hub} zum Flughafen hat TaxiTeilen geschätzt; laut unserer Recherche kostet das Taxi vom Flughafen nach Kiel etwa {fare_range_from_hub}. Abgerechnet wird, was auf dem Beleg steht. Fragt der Initiator beim Bestellen nach einem Festpreis für Kiel und vereinbart ihn, wissen alle schon vor der Abfahrt, was das Taxi kostet.",
     ],
     sourceIds: ["S10"],
   },
@@ -179,12 +179,12 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Hamburg nach Kiel?",
-      a: "TaxiTeilen rechnet die Strecke mit {fixed_price} Festpreis für das ganze Taxi. Laut Hamburg Airport kannst du für Ziele außerhalb Hamburgs mit dem Taxi einen Festpreis vereinbaren; der Initiator fragt ihn bei der Bestellung an.",
+      a: "Unser Richtpreis für das ganze Taxi liegt bei {richtpreis_both}. Bezahlt wird am Ende der echte Preis laut Beleg, zu gleichen Teilen für alle. Laut Hamburg Airport kannst du für Ziele außerhalb Hamburgs mit dem Taxi einen Festpreis vereinbaren; der Initiator fragt ihn bei der Bestellung an.",
       sourceIds: ["S10"],
     },
     {
       q: "Was zahle ich, wenn wir zu viert fahren?",
-      a: "Als Mitfahrer {p4_rider}, inklusive {fee_percent} Servicegebühr. Der Initiator trägt netto {p4_initiator_net}, wenn der Fahrer nicht mehr als {fixed_price} verlangt; sonst trägt er auch die Differenz.",
+      a: "Von Kiel zum Flughafen zahlst du als Mitfahrer heute {p4_today}, darin {p4_buffer} Puffer. Kostet das Taxi den Richtpreis von {richtpreis_to_hub}, zahlst du am Ende {p4_expected} inklusive {fee_percent} Servicegebühr, der Rest kommt zurück. Wird es teurer als {cap_to_hub}, teilen sich alle den Mehrbetrag zu gleichen Teilen, auch der Initiator; dann buchen wir deinen Teil nach, höchstens bis {p4_max} insgesamt.",
     },
     {
       q: "Wann fährt der letzte Bus von Hamburg Airport nach Kiel?",
@@ -203,7 +203,7 @@ const route: RouteContent = {
     },
     {
       q: "Wie komme ich früh morgens von Kiel zum Flughafen?",
-      a: "Mit dem Kielius um 2:45 Uhr ab Kiel ZOB, an Hamburg Airport um 4:20 Uhr. Mit der Bahn fährt an einem Mittwoch der RE70 um 3:05 Uhr ab Kiel Hbf; mit Umstieg in die S1 bist du um 5:09 Uhr am Flughafen. Oder ihr teilt euch ein Taxi für {fixed_price}, zu viert {p4_rider} pro Mitfahrer.",
+      a: "Mit dem Kielius um 2:45 Uhr ab Kiel ZOB, an Hamburg Airport um 4:20 Uhr. Mit der Bahn fährt an einem Mittwoch der RE70 um 3:05 Uhr ab Kiel Hbf; mit Umstieg in die S1 bist du um 5:09 Uhr am Flughafen. Oder ihr teilt euch ein Taxi: Richtpreis {richtpreis_to_hub}, zu viert zahlst du voraussichtlich {p4_expected}.",
       sourceIds: ["S1", "S9"],
     },
   ],

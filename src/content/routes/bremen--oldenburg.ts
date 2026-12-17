@@ -19,13 +19,13 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf 120 € gesenkt; die Copy setzt den neuen Snapshot voraus. Noindex bis zur Fahrplanprüfung ab 13.12.2026.",
   seo: {
-    title: "Taxi Flughafen Bremen ↔ Oldenburg: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen Bremen ↔ Oldenburg: zu viert ca. {p4_expected} p. P.",
     description:
-      "Taxi Flughafen Bremen ↔ Oldenburg teilen: {fixed_price} fürs Taxi, zu viert {p4_rider} pro Mitfahrer. Mit der Bahn nur mit Umstieg in Bremen. Stand {stand}.",
+      "Taxi Flughafen Bremen ↔ Oldenburg teilen: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Mit der Bahn nur mit Umstieg in Bremen. Stand {stand}.",
     primaryQueries: ["taxi flughafen bremen oldenburg"],
   },
   intro: [
-    "Bei TaxiTeilen kostet die Taxifahrt zwischen dem Flughafen Bremen und Oldenburg {fixed_price} fürs ganze Taxi, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Mit Bus und Bahn steigst du am Bremer Hauptbahnhof von der Straßenbahn 6 in die RS3 um.",
+    "Für die Taxifahrt zwischen dem Flughafen Bremen und Oldenburg nennt TaxiTeilen einen Richtpreis von {richtpreis_both}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi zum Flughafen, zahlst du heute {p4_today} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle. Mit Bus und Bahn steigst du am Bremer Hauptbahnhof von der Straßenbahn 6 in die RS3 um.",
     "Spät abends passt dieser Anschluss oft nicht mehr: Im Fahrplan 2026 hatte die letzte Straßenbahn in den Nächten Montag bis Donnerstag erst am Morgen eine RS3 nach Oldenburg.",
   ],
   facts: [
@@ -93,7 +93,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom Flughafen Bremen nach Oldenburg kostet",
     paragraphs: [
       "Einen amtlichen Festpreis für die Strecke haben wir nicht gefunden. Taxi-Ruf Bremen nennt in seiner Festpreisliste {fact:festpreis-taxiruf}.",
-      "TaxiTeilen rechnet {fixed_price} fürs ganze Taxi, in beide Richtungen. Den Preis haben wir nach dem Bremer Taxitarif berechnet und abgerundet. Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu zweit {p2_rider}, jeweils inklusive Servicegebühr.",
+      "TaxiTeilen nennt als Richtpreis {richtpreis_both}, berechnet nach dem Bremer Taxitarif. Laut unserer Recherche kostet das Taxi vom Flughafen nach Oldenburg etwa {fare_range_from_hub}. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}, jeweils inklusive Servicegebühr.",
     ],
     facts: [
       {
@@ -123,7 +123,7 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Bremen nach Oldenburg?",
-      a: "Einen amtlichen Festpreis haben wir nicht gefunden; Taxi-Ruf Bremen nennt {fact:festpreis-taxiruf}. Bei TaxiTeilen kostet die Strecke {fixed_price} fürs ganze Taxi, zu viert zahlt jeder Mitfahrer {p4_rider}.",
+      a: "Einen amtlichen Festpreis haben wir nicht gefunden; Taxi-Ruf Bremen nennt {fact:festpreis-taxiruf}. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_both}. Zu viert zahlst du zum Flughafen heute {p4_today} und am Ende voraussichtlich {p4_expected}.",
       sourceIds: ["S4"],
     },
     {
@@ -138,7 +138,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich zu zweit oder zu dritt?",
-      a: "Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu zweit {p2_rider}, jeweils inklusive {fee_percent} Servicegebühr. Der Preis hängt an den Plätzen, die der Initiator anbietet; bleibt ein Platz frei, ändert sich dein Anteil nicht.",
+      a: "Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}, jeweils inklusive {fee_percent} Servicegebühr. Der Preis hängt an den Plätzen, die der Initiator anbietet; bleibt ein Platz frei, ändert sich dein Anteil nicht.",
     },
   ],
   doNotClaim: ["bis zu 75", "4,80 €", "2,70 €", "2,30 €", "Nachts fährt nichts", "keine Taxis"],

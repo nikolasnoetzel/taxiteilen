@@ -2,7 +2,8 @@ import { Link } from "react-router-dom";
 import { ChevronRight, PlaneLanding, PlaneTakeoff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { FEE_PERCENT, formatEur, seatPrice } from "@/content/prices";
+import { FEE_PERCENT, formatEur, receiptSeatPrice } from "@/content/prices";
+import { euroRange } from "@/content/template";
 import { RECHECK_TEXT } from "@/content/template";
 import type { SnapRoute } from "@/content/snapshot";
 import { createHref, directionLabel, searchHref, type Direction } from "./route-links";
@@ -13,15 +14,15 @@ const DIRECTIONS: { value: Direction; icon: typeof PlaneLanding }[] = [
 ];
 
 /**
- * The route page's price and booking card: per-person price for four seats,
- * fixed price, km and minutes, and the four deep links into the app (find or
+ * The route page's price and booking card (PAngV order: "Heute zahlst du" is
+ * the largest figure, "voraussichtlich" right below), Richtpreis, km and minutes, and the four deep links into the app (find or
  * offer a ride, each direction). In the page flow on phones, sticky in the
  * right column from `lg`.
  */
 export function RouteBookingCard({ route, className }: { route: SnapRoute; className?: string }) {
-  const p4 = seatPrice(route.fixedPriceCents, 4);
+  const p4 = receiptSeatPrice(route.pricing, "from_hub", 4);
   const stats: [string, string][] = [
-    ["Taxi gesamt", formatEur(route.fixedPriceCents)],
+    ["Richtpreis", formatEur(p4.richtpreisCents)],
     ["Strecke", route.distanceKm == null ? RECHECK_TEXT : `${route.distanceKm} km`],
     ["Fahrzeit", `etwa ${route.durationMin} Min.`],
   ];
@@ -30,12 +31,15 @@ export function RouteBookingCard({ route, className }: { route: SnapRoute; class
       id="fahrt"
       className={cn("scroll-mt-24 rounded-3xl border border-border/70 bg-card p-5 shadow-lift-lg sm:p-6", className)}
     >
-      <p className="text-sm font-medium text-muted-foreground">Zu viert zahlt jeder Mitfahrer</p>
+      <p className="text-sm font-medium text-muted-foreground">Vom Flughafen zu viert: heute zahlst du</p>
       <p className="mt-1 text-[2.5rem] font-bold leading-none tracking-tight">
-        {formatEur(p4.riderCents, "always")}
+        {formatEur(p4.todayCents, "always")}
       </p>
-      <p className="mt-2 text-sm text-muted-foreground">
-        inkl. {FEE_PERCENT}&nbsp;% Servicegebühr, vorab bezahlt. Gilt in beide Richtungen.
+      <p className="mt-2 text-[15px] font-semibold">Voraussichtlich {formatEur(p4.expectedCents, "always")}</p>
+      <p className="mt-1 text-sm text-muted-foreground">
+        inkl. {FEE_PERCENT}&nbsp;% Servicegebühr. Abgerechnet wird der echte Preis laut Beleg, der Puffer kommt zurück. Bei einem
+        Taxipreis von {euroRange(p4.fareLowCents, p4.fareHighCents)} zahlst du etwa{" "}
+        {euroRange(p4.rangeLowCents, p4.rangeHighCents, "always")}, höchstens {formatEur(p4.maxCents, "always")}.
       </p>
 
       <dl className="mt-5 grid grid-cols-[1fr_1fr_1.3fr] gap-px overflow-hidden rounded-2xl border border-border/70 bg-border/70">

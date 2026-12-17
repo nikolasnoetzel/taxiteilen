@@ -36,7 +36,7 @@ const berlin: AirportContent = {
   },
   intro: [
     "Für ein Taxi zwischen der Berliner City und dem Flughafen BER nennt berlin.de als Richtwert {fact:richtwerte}. Ab BER rechnet jedes Taxi nach Tarifstufe 3 mit {fact:zuschlag-ber} Zuschlag; einen Nachttarif gibt es nicht. Nach Mitternacht fährt der FEX noch etwa stündlich zum Hauptbahnhof und der Nachtbus N60 alle 30 Minuten zum Alexanderplatz (Stand {stand}).",
-    "Mit TaxiTeilen teilst du dir das Taxi nach Berlin oder Potsdam. Nach Berlin rechnen wir {fixed_price} fürs ganze Taxi, zu viert zahlt jeder Mitfahrer {p4_rider}; nach Potsdam {potsdam.fixed_price}, zu viert {potsdam.p4_rider} pro Mitfahrer.",
+    "Mit TaxiTeilen teilst du dir das Taxi nach Berlin oder Potsdam. Ab BER nach Berlin liegt unser Richtpreis bei {richtpreis_from_hub}, zu viert zahlst du voraussichtlich {p4_expected_from_hub}; nach Potsdam bei {potsdam.richtpreis_from_hub}, zu viert voraussichtlich {potsdam.p4_expected_from_hub} pro Mitfahrer. Abgerechnet wird der echte Preis laut Beleg.",
   ],
   facts: [
     {
@@ -63,7 +63,7 @@ const berlin: AirportContent = {
     paragraphs: [
       "Für alle Fahrten ab BER gilt seit dem 20.12.2022 die Tarifstufe 3: {fact:tarifstufe-3}. Dazu kommt bei jeder Fahrt ab BER ein Zuschlag von {fact:zuschlag-ber}. Einen eigenen Nachttarif ab BER gibt es nicht.",
       "Für die Fahrt aus der Stadt zum BER nennt berlin.de Richtwerte von {fact:richtwerte}, weniger ab dem Alexanderplatz, mehr ab dem Bahnhof Zoo. Den Berliner Festpreis-Korridor gab es im Mai 2024 noch nicht für Fahrten ab BER; eine neuere amtliche Aussage haben wir nicht gefunden.",
-      "TaxiTeilen rechnet die Strecke nach Berlin mit {fixed_price} für das ganze Taxi. Den Preis haben wir aus dem Richtwert von berlin.de für den Alexanderplatz abgeleitet und auf volle fünf Euro abgerundet. Nach Potsdam ({potsdam.distance_km} km) rechnen wir {potsdam.fixed_price}, berechnet nach dem Potsdamer Taxitarif.",
+      "Der Richtpreis von TaxiTeilen nach Berlin liegt bei {richtpreis_both}, abgeleitet aus dem Richtwert von berlin.de für den Alexanderplatz. Nach Potsdam ({potsdam.distance_km} km) nennen wir {potsdam.richtpreis_both}, berechnet nach dem Potsdamer Taxitarif.",
     ],
     facts: [
       {
@@ -229,7 +229,7 @@ const berlin: AirportContent = {
       {
         mode: "Taxi teilen mit TaxiTeilen",
         travelTime: "wie Taxi",
-        night: "Festpreis geteilt durch die Plätze, Anteil vorab bezahlt",
+        night: "Richtpreis geteilt durch die Plätze, echter Preis nach Beleg",
       },
     ],
     paragraphs: [
@@ -261,7 +261,7 @@ const berlin: AirportContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen BER ins Zentrum?",
-      a: "Als Richtwert nennt berlin.de {fact:richtwerte} für die Fahrt zwischen City und BER. Ab BER rechnet das Taxi nach Tarifstufe 3 ({fact:tarifstufe-3}) plus {fact:zuschlag-ber} Zuschlag. Bei TaxiTeilen kostet die Strecke nach Berlin {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}.",
+      a: "Als Richtwert nennt berlin.de {fact:richtwerte} für die Fahrt zwischen City und BER. Ab BER rechnet das Taxi nach Tarifstufe 3 ({fact:tarifstufe-3}) plus {fact:zuschlag-ber} Zuschlag. Bei TaxiTeilen liegt der Richtpreis ab BER nach Berlin bei {richtpreis_from_hub}; zu viert zahlst du heute {p4_today_from_hub} und am Ende voraussichtlich {p4_expected_from_hub}.",
       sourceIds: ["S8", "S10"],
     },
     {
@@ -276,7 +276,7 @@ const berlin: AirportContent = {
     },
     {
       q: "Was kostet ein Taxi vom BER nach Potsdam?",
-      a: "Einen amtlichen Festpreis nach Potsdam haben wir nicht gefunden; ab BER gilt die Tarifstufe 3. Bei TaxiTeilen kostet die Strecke {potsdam.fixed_price} fürs ganze Taxi. Zu viert zahlt jeder Mitfahrer {potsdam.p4_rider}, zu dritt {potsdam.p3_rider}.",
+      a: "Einen amtlichen Festpreis nach Potsdam haben wir nicht gefunden; ab BER gilt die Tarifstufe 3. Bei TaxiTeilen liegt der Richtpreis ab BER bei {potsdam.richtpreis_from_hub}. Zu viert zahlst du voraussichtlich {potsdam.p4_expected_from_hub}, zu dritt {potsdam.p3_expected_from_hub}.",
       sourceIds: ["S8"],
     },
     {

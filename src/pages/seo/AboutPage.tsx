@@ -49,7 +49,7 @@ const AboutPage = () => {
               items={[
                 {
                   to: "/flughafen",
-                  label: `Alle Festpreise: ${SNAP_AIRPORTS.length} Flughäfen, ${SNAP_ROUTES.length} Strecken`,
+                  label: `Alle Richtpreise: ${SNAP_AIRPORTS.length} Flughäfen, ${SNAP_ROUTES.length} Strecken`,
                 },
               ]}
             />

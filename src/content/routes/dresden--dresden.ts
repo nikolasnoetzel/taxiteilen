@@ -16,14 +16,14 @@ const route: RouteContent = {
   ownerDecisionNote:
     "Preis am 12.12.2026 auf den amtlichen Festpreis gesetzt (48 €); ab 15.01.2027 amtlich 51 €. gate.ts PRICE_DECISION_PENDING muss DRS:dresden noch freigeben.",
   seo: {
-    title: "Taxi Flughafen Dresden ↔ Innenstadt: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen Dresden ↔ Innenstadt: zu viert ca. {p4_expected} p. P.",
     description:
-      "Taxi Flughafen Dresden ↔ Hauptbahnhof zum amtlichen Festpreis {fixed_price}, zu viert {p4_rider} pro Mitfahrer. Letzte S2 {fact:s2}, Stand {stand}.",
+      "Taxi Flughafen Dresden ↔ Hauptbahnhof zum amtlichen Festpreis {fact:festpreis-hbf}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Letzte S2 {fact:s2}, Stand {stand}.",
     h1: "Taxi teilen: Flughafen Dresden ↔ Dresden Innenstadt",
     primaryQueries: ["taxi flughafen dresden innenstadt"],
   },
   intro: [
-    "Bei TaxiTeilen kostet die Taxifahrt zwischen dem Flughafen Dresden und der Innenstadt {fixed_price} fürs ganze Taxi, für {distance_km} Kilometer und etwa {duration_min} Minuten. Das ist der amtliche Festpreis zum Hauptbahnhof; teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr.",
+    "Für die Taxifahrt zwischen dem Flughafen Dresden und der Innenstadt nennt TaxiTeilen einen Richtpreis von {richtpreis_to_hub}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Das ist der amtliche Festpreis zum Hauptbahnhof; teilen sich vier Leute das Taxi, zahlst du heute {p4_today} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected}.",
     "Mit der Bahn fährst du bis {fact:s2} mit der S2 direkt zum Hauptbahnhof. Danach geht es bis zum Morgen nur mit Umstiegen weiter, ab etwa 0:30 Uhr nur noch mit dem alita-Taxi, das du vorher anrufen musst.",
   ],
   facts: [
@@ -102,7 +102,7 @@ const route: RouteContent = {
     heading: "Der amtliche Festpreis zwischen Flughafen und Hauptbahnhof",
     paragraphs: [
       "Dresden legt für Taxis zwischen Flughafen und Hauptbahnhof einen Festpreis fest: {fact:festpreis-hbf}, in beide Richtungen und tagsüber wie nachts. Ab dem 15.01.2027 sind es {fact:festpreis-2027}. Für andere Adressen läuft der Taxameter.",
-      "TaxiTeilen übernimmt den amtlichen Festpreis: {fixed_price} fürs ganze Taxi. Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu zweit {p2_rider}.",
+      "TaxiTeilen übernimmt den amtlichen Festpreis als Richtpreis: {richtpreis_to_hub} fürs ganze Taxi. Abgerechnet wird der Beleg, zu gleichen Teilen für alle. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
     ],
     facts: [
       {
@@ -140,7 +140,7 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Dresden in die Innenstadt?",
-      a: "Zum Hauptbahnhof gilt der amtliche Festpreis von {fact:festpreis-hbf}, tagsüber wie nachts. Bei TaxiTeilen kostet die Strecke ebenfalls {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}, zu dritt {p3_rider}.",
+      a: "Zum Hauptbahnhof gilt der amtliche Festpreis von {fact:festpreis-hbf}, tagsüber wie nachts. Bei TaxiTeilen ist das auch der Richtpreis, {richtpreis_to_hub} fürs ganze Taxi; zu viert zahlst du heute {p4_today} und am Ende voraussichtlich {p4_expected}, zu dritt voraussichtlich {p3_expected}.",
       sourceIds: ["S2"],
     },
     {
@@ -150,11 +150,11 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich als Initiator auf der Strecke nach {city_name}?",
-      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zeigt der Taxameter mehr als {fixed_price}, trägst du auch die Differenz.",
+      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt: Nach der Fahrt lädst du ein Foto vom Taxibeleg hoch, wir prüfen es, und die Mitfahrer können sich melden, wenn etwas nicht stimmt. Den echten Taxipreis laut Beleg teilen sich alle Plätze zu gleichen Teilen, auch deiner; einen freien Platz trägst du mit. Wird das Taxi teurer als {cap_to_hub}, teilen sich alle den Mehrbetrag, bis zum {topup_limit}n des Richtpreises.",
     },
     {
       q: "Ändert sich der Preis im Januar?",
-      a: "Der amtliche Festpreis steigt am 15.01.2027 auf {fact:festpreis-2027}, und wir passen unseren Festpreis dann an. Bereits angelegte Fahrten behalten ihren Platzpreis.",
+      a: "Der amtliche Festpreis steigt am 15.01.2027 auf {fact:festpreis-2027}, und wir passen unseren Richtpreis dann an. Abgerechnet wird ohnehin der Betrag auf dem Beleg.",
       sourceIds: ["S2"],
     },
   ],

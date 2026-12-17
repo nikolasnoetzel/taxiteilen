@@ -3,11 +3,11 @@ import type { HowItWorksContent } from "../types";
 /** /so-funktionierts. Rules from docs/policies.md (Policy v2, Stand 11.12.2026). */
 const howItWorks: HowItWorksContent = {
   status: "ready",
-  updated: "2026-12-12",
+  updated: "2026-12-17",
   seo: {
     title: "So funktioniert's: Taxikosten teilen am Flughafen | TaxiTeilen",
     description:
-      "Wie du ein Flughafen-Taxi mit TaxiTeilen teilst: Festpreis durch Plätze, Mitfahrer zahlen ihren Anteil plus {fee_percent} vorab, kostenlos stornieren bis 24 Stunden vorher.",
+      "Wie du ein Flughafen-Taxi mit TaxiTeilen teilst: Richtpreis vorab, echter Preis laut Beleg zu gleichen Teilen, Puffer zurück, kostenlos stornieren bis 24 Stunden vorher.",
     h1: "So funktioniert TaxiTeilen",
   },
   intro: [
@@ -20,7 +20,7 @@ const howItWorks: HowItWorksContent = {
     },
     {
       title: "Anteil vorab zahlen",
-      text: "Der Festpreis der Strecke wird durch die angebotenen Plätze geteilt. Als Mitfahrer zahlst du diesen Platzpreis plus {fee_percent} Servicegebühr, per Karte, Apple Pay oder Google Pay. Dein Preis steht fest, sobald die Fahrt angelegt ist, auch wenn am Ende ein Platz frei bleibt.",
+      text: "Der Richtpreis der Strecke wird durch die angebotenen Plätze geteilt. Als Mitfahrer zahlst du diesen Anteil plus {fee_percent} Servicegebühr und {buffer_percent} Puffer, per Karte, Apple Pay oder Google Pay. Deine Karte wird dabei für eine mögliche Nachbelastung gespeichert. Bleibt am Ende ein Platz frei, wird dein Anteil nicht teurer.",
     },
     {
       title: "Treffen und einsteigen",
@@ -28,7 +28,7 @@ const howItWorks: HowItWorksContent = {
     },
     {
       title: "Abrechnen",
-      text: "Der Initiator zahlt den Fahrer direkt im Taxi. Frühestens 48 Stunden nach der Abfahrt zahlen wir ihm die Anteile der Mitfahrer aus, wenn bis dahin niemand gemeldet hat, dass die Fahrt nicht stattgefunden hat.",
+      text: "Der Initiator zahlt den Fahrer direkt im Taxi. Frühestens 48 Stunden nach der Abfahrt zahlen wir ihm die Anteile der Mitfahrer nach dem geprüften Taxibeleg aus.",
     },
   ],
   exampleRouteKey: "HAM:kiel",
@@ -37,18 +37,18 @@ const howItWorks: HowItWorksContent = {
       id: "preis",
       heading: "Was du zahlst",
       paragraphs: [
-        "Beispiel {HAM:kiel.hub_name} nach Kiel: Für die Strecke rechnen wir mit {HAM:kiel.fixed_price} Festpreis. Die Tabelle zeigt, was jeder Mitfahrer bei zwei, drei oder vier Plätzen zahlt und was der Initiator trägt, wenn alle Plätze gebucht sind.",
-        "Zu viert zahlst du als Mitfahrer {HAM:kiel.p4_share} des Festpreises. Bleibt ein Platz frei, trägt ihn der Initiator; dein Preis ändert sich nicht.",
+        "Beispiel {HAM:kiel.hub_name} nach Kiel: Der Richtpreis liegt bei {HAM:kiel.richtpreis_to_hub}. Zu viert zahlst du heute {HAM:kiel.p4_today} und am Ende voraussichtlich {HAM:kiel.p4_expected}. Die Tabelle zeigt, was du bei einem anderen Taxipreis am Ende zahlst.",
+        "Kostet das Taxi mehr als {HAM:kiel.cap_to_hub}, zahlen alle den Mehrbetrag zu gleichen Teilen, bis {HAM:kiel.max_fare_to_hub}. Solche Belege prüfen wir immer von Hand. Höchstens zahlst du {HAM:kiel.p4_max}.",
         "Eine Fahrt hat zwei bis acht Plätze. Reist du als Initiator zu zweit, belegst du gleich zwei davon selbst; ihr teilt euch dann den Anteil des Initiators.",
       ],
     },
     {
-      id: "festpreis",
-      heading: "Woher der Festpreis kommt",
+      id: "richtpreis",
+      heading: "Woher der Richtpreis kommt",
       paragraphs: [
-        "Jede Strecke hat einen Festpreis für das ganze Taxi. Wo die Stadt einen amtlichen Festpreis festlegt, etwa vom Flughafen München zur Zone Hauptbahnhof, übernehmen wir ihn. Sonst nehmen wir einen Richtwert des Flughafens oder der Stadt oder den veröffentlichten Festpreis einer örtlichen Taxizentrale, oder wir rechnen die Strecke nach dem amtlichen Taxitarif und runden ab. Einige Preise, etwa nach Kiel, hat TaxiTeilen selbst festgelegt.",
-        "Wo es eine amtliche oder veröffentlichte Grundlage gibt, steht sie mit Quelle und Stand auf der Seite der Strecke. Der Festpreis gilt zu jeder Uhrzeit und in beide Richtungen.",
-        "Im Taxi zahlt der Initiator, was der Fahrer verlangt. Die Anteile der Mitfahrer richten sich immer nach dem Festpreis. Auf Strecken über die Stadtgrenze hinaus, wo der Preis frei zu vereinbaren ist, vereinbart der Initiator den Festpreis bei der Bestellung. Sonst läuft oft der Taxameter; zeigt er mehr als den Festpreis, trägt der Initiator die Differenz.",
+        "Jede Strecke hat einen Richtpreis für das ganze Taxi, je Richtung. Wo die Stadt einen amtlichen Festpreis festlegt, etwa vom Flughafen München zur Zone Hauptbahnhof, nehmen wir ihn als Richtpreis. Sonst nehmen wir einen Richtwert des Flughafens oder der Stadt oder den veröffentlichten Festpreis einer örtlichen Taxizentrale, oder wir rechnen die Strecke nach dem amtlichen Taxitarif. Einige Richtpreise, etwa nach Kiel, hat TaxiTeilen selbst geschätzt.",
+        "Wo es eine amtliche oder veröffentlichte Grundlage gibt, steht sie mit Quelle und Stand auf der Seite der Strecke. Neben dem Richtpreis zeigen wir die Preisspanne, die wir für die Strecke recherchiert haben.",
+        "Im Taxi zahlt der Initiator, was der Fahrer verlangt, und lädt danach ein Foto vom Beleg hoch. Abgerechnet wird dieser echte Preis, geteilt durch alle Plätze, auch den des Initiators. Ist das Taxi günstiger als gedacht, bekommst du mehr zurück. Ist es teurer, teilen alle den Mehrbetrag; niemand bleibt allein darauf sitzen.",
       ],
     },
     {
@@ -56,7 +56,7 @@ const howItWorks: HowItWorksContent = {
       heading: "Was mit deinem Geld passiert",
       paragraphs: ["Du zahlst deinen Anteil beim Buchen. Bis zur Auszahlung liegt das Geld bei uns, nicht beim Initiator."],
       list: [
-        "Bis 24 Stunden vor der Abfahrt stornierst du kostenlos und bekommst Anteil und Gebühr zurück.",
+        "Bis 24 Stunden vor der Abfahrt stornierst du kostenlos und bekommst alles zurück, was du bezahlt hast.",
         "Sagt der Initiator ab und übernimmt niemand die Fahrt, bekommst du alles zurück.",
         "Frühestens 48 Stunden nach der Abfahrt zahlen wir die Anteile an den Initiator aus.",
         "Hat die Fahrt nicht stattgefunden, meldest du das bis dahin in der App. Dann halten wir die Auszahlung für die ganze Gruppe an, bis wir den Fall entschieden haben.",
@@ -67,7 +67,7 @@ const howItWorks: HowItWorksContent = {
       id: "absagen",
       heading: "Wenn jemand absagt",
       paragraphs: [
-        "Stornierst du weniger als 24 Stunden vor der Abfahrt, behalten wir den Betrag ein. Dein Anteil geht an den Initiator, die Gebühr bleibt bei uns. Dasselbe gilt, wenn du zur Abfahrt nicht erscheinst; das kann der Initiator bis 48 Stunden danach melden, und du kannst widersprechen.",
+        "Stornierst du weniger als 24 Stunden vor der Abfahrt, behalten wir den Betrag ein. Dein Anteil am echten Taxipreis geht an den Initiator, die Gebühr bleibt bei uns, den übrigen Puffer bekommst du zurück. Dasselbe gilt, wenn du zur Abfahrt nicht erscheinst; das kann der Initiator bis 48 Stunden danach melden, und du kannst widersprechen.",
         "Sagt der Initiator mindestens 24 Stunden vorher ab, kann ein Mitfahrer die Fahrt innerhalb von 12 Stunden übernehmen, spätestens bis 24 Stunden vor der Abfahrt. Dafür braucht er ein eingerichtetes Auszahlungskonto; seinen eigenen Anteil bekommt er zurück. Übernimmt niemand, lösen wir die Fahrt auf und alle bekommen ihr Geld vollständig zurück.",
         "Sagt der Initiator weniger als 24 Stunden vorher ab, bekommen alle Mitfahrer ihr Geld vollständig zurück, und der Initiator erhält einen Strike. Nach drei Strikes sperren wir das Konto.",
         "Hat 24 Stunden vor der Abfahrt noch niemand gebucht, fragen wir den Initiator per E-Mail, ob er absagen oder die Fahrt offen lassen will. Bleibt sie bis zur Abfahrt leer, sagen wir sie ab. Es kostet niemanden etwas.",

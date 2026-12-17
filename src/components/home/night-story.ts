@@ -86,13 +86,13 @@ export const STORY_FACTS: Fact[] = [
 export const STORY_PARAGRAPHS: string[] = [
   "Es ist Dienstagnacht, 0:35 Uhr. Du stehst am {hub_name}, dein Flug hatte Verspätung und dein Koffer kam als einer der letzten aufs Band. Du willst nach {city_name}.",
   "Der letzte Kielius-Bus ist um {fact:kielius-last} gefahren, die letzte S-Bahn zum Hauptbahnhof um {fact:s1-last}. Mit der Bahn wärst du frühestens um {fact:rail-first-kiel} in {city_name}. Der nächste Bus fährt um {fact:kielius-first}.",
-  "Die Carsharing-App zeigt dir vielleicht ein freies Auto am anderen Ende der Stadt, und in der Fahrdienst-App will um diese Uhrzeit vielleicht niemand {distance_km} Kilometer fahren. Dann bleibt das Taxi. Für diese Strecke rechnen wir mit {fixed_price}.",
-  "Am Gepäckband standen drei Leute, die auch nach {city_name} wollten. Hättet ihr euch vorher gefunden, würde jetzt jeder von ihnen {p4_rider} zahlen, und wer das Taxi bestellt hat, würde netto {p4_initiator_net} tragen.",
+  "Die Carsharing-App zeigt dir vielleicht ein freies Auto am anderen Ende der Stadt, und in der Fahrdienst-App will um diese Uhrzeit vielleicht niemand {distance_km} Kilometer fahren. Dann bleibt das Taxi. Für diese Strecke nennen wir einen Richtpreis von {richtpreis_from_hub}.",
+  "Am Gepäckband standen drei Leute, die auch nach {city_name} wollten. Hättet ihr euch vorher gefunden, würdet ihr den Preis laut Beleg zu viert teilen: voraussichtlich {p4_expected_from_hub} pro Person, auch für den, der das Taxi bestellt, nur ohne Gebühr.",
   "Dafür ist TaxiTeilen da. Du legst die Fahrt an, solange du noch am Abflughafen sitzt, und die anderen finden sie.",
 ];
 
 /** Small print under the section (besides Stand, sources and the timetable sentence). */
 export const STORY_NOTES: string[] = [
   "Am 24. und 31.12. fährt der Kielius um {fact:kielius-last} nicht.",
-  "{fixed_price} ist der Festpreis, mit dem TaxiTeilen die Strecke rechnet. Die Preise pro Person enthalten die Servicegebühr von {fee_percent}.",
+  "{richtpreis_from_hub} ist der Richtpreis, den TaxiTeilen für die Strecke vom Flughafen nennt. Abgerechnet wird der echte Preis laut Beleg. Die Preise pro Person enthalten die Servicegebühr von {fee_percent}.",
 ];

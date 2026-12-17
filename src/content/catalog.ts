@@ -193,9 +193,9 @@ function basePageGraph(e: Omit<PageEntry, "jsonLd" | "markdown">, extra: JsonLdN
 export function routeTitleDefaults(d: RoutePageData) {
   const r = d.snap;
   return {
-    title: `Taxi Flughafen ${r.airport.titleName} ↔ ${r.city.name}: {p4_rider} pro Person | ${SITE_NAME}`,
+    title: `Taxi Flughafen ${r.airport.titleName} ↔ ${r.city.name}: zu viert ca. {p4_expected} p. P. | ${SITE_NAME}`,
     description:
-      "{hub_name} ↔ {city_name}: {fixed_price} Festpreis fürs ganze Taxi, zu viert {p4_rider} pro Mitfahrer inkl. {fee_percent} Gebühr. {distance_km} km, etwa {duration_min} Minuten, in beide Richtungen.",
+      "{hub_name} ↔ {city_name}: Richtpreis {richtpreis_both}. Zu viert zahlst du heute {p4_today}, am Ende ca. {p4_expected} nach Beleg, inkl. {fee_percent} Gebühr. {distance_km} km, etwa {duration_min} Minuten.",
     h1: `Taxi teilen: ${r.hub.name} ↔ ${r.city.name}`,
   };
 }
@@ -217,7 +217,7 @@ function routeEntry(d: RoutePageData): PageEntry {
     ogType: "website" as const,
     ogImage: DEFAULT_OG_IMAGE,
     ogImageAlt: DEFAULT_OG_ALT,
-    llmsSummary: d.t("{fixed_price} Festpreis · {p4_rider} pro Person zu viert inkl. Gebühr · {distance_km} km · etwa {duration_min} Min."),
+    llmsSummary: d.t("Richtpreis {richtpreis_both} · zu viert heute {p4_today}, voraussichtlich {p4_expected} pro Person inkl. Gebühr, abgerechnet nach Beleg · {distance_km} km · etwa {duration_min} Min."),
     routeKey: r.key,
     airportSlug: r.airport.slug,
   };
@@ -239,8 +239,8 @@ export function airportTitleDefaults(d: AirportPageData) {
   return {
     title: `Taxi Flughafen ${a.titleName}: Preise und Taxi teilen | ${SITE_NAME}`,
     description: d.snap.mainRoute
-      ? `Taxi teilen am ${a.searchName}: ${d.snap.routes.length === 1 ? "eine Strecke" : `${d.snap.routes.length} Strecken`}, zum Beispiel nach {city_name} für {fixed_price} fürs ganze Taxi, zu viert {p4_rider} pro Mitfahrer. Anteil vorab bezahlt.`
-      : `Taxi teilen am ${a.searchName}: Festpreis fürs ganze Taxi, Anteil vorab bezahlt.`,
+      ? `Taxi teilen am ${a.searchName}: ${d.snap.routes.length === 1 ? "eine Strecke" : `${d.snap.routes.length} Strecken`}, zum Beispiel nach {city_name} mit Richtpreis {richtpreis_from_hub}, zu viert ca. {p4_expected_from_hub} pro Person. Abgerechnet wird der Beleg.`
+      : `Taxi teilen am ${a.searchName}: Richtpreis vorab, echter Preis laut Beleg, zu gleichen Teilen.`,
     h1: `Taxi teilen am ${a.searchName}`,
   };
 }
@@ -262,7 +262,7 @@ function airportEntry(d: AirportPageData): PageEntry {
     ogType: "website" as const,
     ogImage: DEFAULT_OG_IMAGE,
     ogImageAlt: DEFAULT_OG_ALT,
-    llmsSummary: d.routes.map((rd) => `${rd.snap.city.name} ${rd.t("{fixed_price}")}`).join(", "),
+    llmsSummary: d.routes.map((rd) => `${rd.snap.city.name} Richtpreis ${rd.t("{richtpreis_both}")}`).join(", "),
     airportSlug: a.slug,
   };
   return {
@@ -379,7 +379,7 @@ function buildCatalog(): PageEntry[] {
     crumbName: "Flughäfen",
     title: g("Flughafen-Taxi teilen: {airports_count} Flughäfen, {routes_count} Strecken | TaxiTeilen"),
     description: g(
-      "Alle Flughäfen und Strecken von TaxiTeilen mit Festpreis fürs ganze Taxi und Preis pro Person, wenn ihr zu viert fahrt. Jede Strecke in beide Richtungen.",
+      "Alle Flughäfen und Strecken von TaxiTeilen mit Richtpreis fürs ganze Taxi und dem voraussichtlichen Preis pro Person, wenn ihr zu viert fahrt. Jede Strecke in beide Richtungen.",
     ),
     h1: "Alle Flughäfen und Strecken",
     indexable: SNAP_ROUTES.length > 0,
@@ -395,7 +395,7 @@ function buildCatalog(): PageEntry[] {
       ),
     ],
     markdown: () => routesIndexMarkdown("Alle Flughäfen und Strecken", airports),
-    llmsSummary: "Alle Flughäfen und Strecken mit Festpreis und Preis pro Person",
+    llmsSummary: "Alle Flughäfen und Strecken mit Richtpreis und voraussichtlichem Preis pro Person",
   });
 
   const how = globalEntry({
@@ -439,7 +439,7 @@ function buildCatalog(): PageEntry[] {
     indexable: about.status === "ready",
     lastmod: about.updated,
     markdown: () => globalMarkdown("about"),
-    llmsSummary: "Betreiber, wie die Festpreise entstehen",
+    llmsSummary: "Betreiber, wie die Richtpreise entstehen",
   });
 
   const guideTitle = g(nightGuide.seo.title);

@@ -36,7 +36,7 @@ const duesseldorf: AirportContent = {
   },
   intro: [
     "Ein Taxi vom Flughafen Düsseldorf ins Zentrum kostet laut Flughafen {fact:richtwert-zentrum}, zum Hauptbahnhof {fact:richtwert-hbf}. Gerechnet wird nach dem Düsseldorfer Tarif, {fact:tarif} plus {fact:zuschlag-flughafen} Flughafenzuschlag, tags wie nachts gleich. Mit S11, U80 und Bus 721 kommst du bis etwa 1:30 Uhr in die Stadt, ab etwa 3:45 Uhr wieder.",
-    "Mit TaxiTeilen teilst du dir das Taxi nach Düsseldorf, Duisburg oder Essen. Nach Düsseldorf rechnen wir {fixed_price} fürs ganze Taxi, zu viert zahlt jeder Mitfahrer {p4_rider}; nach Duisburg {duisburg.fixed_price}, nach Essen {essen.fixed_price}.",
+    "Mit TaxiTeilen teilst du dir das Taxi nach Düsseldorf, Duisburg oder Essen. Ab Flughafen nach Düsseldorf liegt unser Richtpreis bei {richtpreis_from_hub}, zu viert zahlst du voraussichtlich {p4_expected_from_hub}; nach Duisburg bei {duisburg.richtpreis_from_hub}, nach Essen bei {essen.richtpreis_from_hub}. Abgerechnet wird der echte Preis laut Beleg.",
   ],
   facts: [
     {
@@ -90,7 +90,7 @@ const duesseldorf: AirportContent = {
     paragraphs: [
       "In Düsseldorf gilt ein Tarif für Tag und Nacht: {fact:tarif}. Für Fahrten vom und zum Flughafen kommen {fact:zuschlag-flughafen} dazu. Einen festen Preis gibt es nur zur Messe: {fact:messe}.",
       "Der Flughafen nennt Richtwerte: ins Zentrum {fact:richtwert-zentrum}, zum Hauptbahnhof {fact:richtwert-hbf}, nach Duisburg {fact:richtwert-duisburg}, nach Essen {fact:richtwert-essen}.",
-      "TaxiTeilen rechnet nach Düsseldorf {fixed_price} fürs ganze Taxi, abgeleitet aus dem Richtwert für das Zentrum und abgerundet. Nach Essen rechnen wir {essen.fixed_price}, ebenfalls aus dem Richtwert des Flughafens. Nach Duisburg sind es {duisburg.fixed_price}, berechnet nach dem Duisburger Tarif für die günstigere Richtung zum Flughafen.",
+      "Der Richtpreis von TaxiTeilen nach Düsseldorf liegt bei {richtpreis_from_hub}, abgeleitet aus dem Richtwert für das Zentrum. Nach Essen nennen wir {essen.richtpreis_from_hub}, ebenfalls aus dem Richtwert des Flughafens. Nach Duisburg sind es {duisburg.richtpreis_from_hub}, berechnet nach dem Duisburger Tarif.",
     ],
     facts: [
       {
@@ -236,7 +236,7 @@ const duesseldorf: AirportContent = {
       {
         mode: "Taxi teilen mit TaxiTeilen",
         travelTime: "wie Taxi",
-        night: "Festpreis geteilt durch die Plätze, Anteil vorab bezahlt",
+        night: "Richtpreis geteilt durch die Plätze, echter Preis nach Beleg",
       },
     ],
   },
@@ -264,12 +264,12 @@ const duesseldorf: AirportContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Düsseldorf in die Innenstadt?",
-      a: "Laut Flughafen ins Zentrum {fact:richtwert-zentrum}, zum Hauptbahnhof {fact:richtwert-hbf}. Bei TaxiTeilen kostet die Strecke {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}, zu dritt {p3_rider}.",
+      a: "Laut Flughafen ins Zentrum {fact:richtwert-zentrum}, zum Hauptbahnhof {fact:richtwert-hbf}. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_both}. Zu viert zahlst du zum Flughafen heute {p4_today}, am Ende voraussichtlich {p4_expected}, zu dritt voraussichtlich {p3_expected}.",
       sourceIds: ["S1"],
     },
     {
       q: "Gibt es am Flughafen Düsseldorf einen Taxi-Festpreis?",
-      a: "Nur zur Messe: {fact:messe}. Sonst läuft der Taxameter, {fact:tarif} plus {fact:zuschlag-flughafen} Flughafenzuschlag. Bei TaxiTeilen steht der Preis vorher fest, nach Düsseldorf {fixed_price} fürs ganze Taxi.",
+      a: "Nur zur Messe: {fact:messe}. Sonst läuft der Taxameter, {fact:tarif} plus {fact:zuschlag-flughafen} Flughafenzuschlag. Bei TaxiTeilen kennst du vorher den Richtpreis, nach Düsseldorf {richtpreis_from_hub} fürs ganze Taxi; abgerechnet wird der Beleg, zu gleichen Teilen für alle.",
       sourceIds: ["S3"],
     },
     {

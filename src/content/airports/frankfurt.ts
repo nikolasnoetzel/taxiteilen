@@ -27,7 +27,7 @@ const frankfurt: AirportContent = {
   seo: {
     title: "Taxi Flughafen Frankfurt: Kosten, Festpreis, S-Bahn nachts | TaxiTeilen",
     description:
-      "Taxi vom Flughafen Frankfurt: {fact:tarif}. In die Innenstadt mit TaxiTeilen zu viert {p4_rider} pro Person. Die S8 fährt auch nachts.",
+      "Taxi vom Flughafen Frankfurt: {fact:tarif}. In die Innenstadt mit TaxiTeilen zu viert voraussichtlich {p4_expected_from_hub} pro Person. Die S8 fährt auch nachts.",
     h1: "Taxi vom Flughafen Frankfurt: Kosten, S-Bahn nachts und Taxi teilen",
     primaryQueries: [
       "taxi flughafen frankfurt kosten",
@@ -39,8 +39,8 @@ const frankfurt: AirportContent = {
     ],
   },
   intro: [
-    "Ein Taxi vom Flughafen Frankfurt in die Innenstadt fährt nach dem Frankfurter Tarif: {fact:tarif}. Einen festen Fahrpreis nennt der Flughafen nicht, die Fahrt dauert laut Flughafen {fact:fahrzeit}. Bei TaxiTeilen kostet die Strecke {fixed_price} fürs ganze Taxi, zu viert zahlt jeder Mitfahrer {p4_rider}.",
-    "Zum Hauptbahnhof, nach Mainz und nach Wiesbaden fährt die S8 auch nachts, unter der Woche stündlich oder halbstündlich. Das geteilte Taxi lohnt sich hier mit Gepäck, zu mehreren und für Adressen abseits der S-Bahn. Nach Mainz rechnen wir {mainz.fixed_price}, nach Wiesbaden {wiesbaden.fixed_price} und nach Darmstadt {darmstadt.fixed_price} fürs ganze Taxi.",
+    "Ein Taxi vom Flughafen Frankfurt in die Innenstadt fährt nach dem Frankfurter Tarif: {fact:tarif}. Einen festen Fahrpreis nennt der Flughafen nicht, die Fahrt dauert laut Flughafen {fact:fahrzeit}. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_both}. Zu viert zahlst du zum Flughafen heute {p4_today} und am Ende voraussichtlich {p4_expected}.",
+    "Zum Hauptbahnhof, nach Mainz und nach Wiesbaden fährt die S8 auch nachts, unter der Woche stündlich oder halbstündlich. Das geteilte Taxi lohnt sich hier mit Gepäck, zu mehreren und für Adressen abseits der S-Bahn. Ab Flughafen nennen wir als Richtpreis nach Mainz {mainz.richtpreis_from_hub}, nach Wiesbaden {wiesbaden.richtpreis_from_hub} und nach Darmstadt {darmstadt.richtpreis_from_hub} fürs ganze Taxi.",
   ],
   facts: [
     {
@@ -59,7 +59,7 @@ const frankfurt: AirportContent = {
       "Im Frankfurter Taxi läuft der Taxameter nach dem städtischen Tarif: {fact:tarif}. Wartezeit im Verkehr kostet {fact:wartezeit}. Einen festen Preis in die Stadt nennt der Flughafen nicht.",
       "Bestellst du ein Frankfurter Taxi vor, darf es dir einen Festpreis anbieten: {fact:festpreis-vorbestellt}. Ohne Vorbestellung läuft der Taxameter.",
       "Nach Mainz und Wiesbaden veröffentlichen die Taxizentralen dort eigene Festpreise. Die Mainzer Funktaxizentrale nennt für die Fahrt aus der Altstadt und Neustadt zum Terminal 1 einen Festpreis von {fact:festpreis-mainz}, die Wiesbadener Taxi-Zentrale einen Festpreis {fact:festpreis-wiesbaden}.",
-      "TaxiTeilen rechnet in die Frankfurter Innenstadt {fixed_price} fürs ganze Taxi, berechnet nach dem Frankfurter Tarif und abgerundet. Nach Mainz ({mainz.fixed_price}) und Wiesbaden ({wiesbaden.fixed_price}) haben wir die Festpreise der Zentralen abgerundet, nach Darmstadt ({darmstadt.fixed_price}) die Taxitarife von Darmstadt und Frankfurt.",
+      "Der Richtpreis von TaxiTeilen in die Frankfurter Innenstadt liegt bei {richtpreis_from_hub}, berechnet nach dem Frankfurter Tarif. Für Mainz und Wiesbaden haben wir die Richtpreise zum Flughafen ({mainz.richtpreis_to_hub} und {wiesbaden.richtpreis_to_hub}) aus den Festpreisen der Zentralen abgeleitet, für Darmstadt ({darmstadt.richtpreis_to_hub}) aus den Taxitarifen von Darmstadt und Frankfurt. Abgerechnet wird immer der Betrag laut Beleg.",
     ],
     facts: [
       {
@@ -228,7 +228,7 @@ const frankfurt: AirportContent = {
       {
         mode: "Taxi teilen mit TaxiTeilen",
         travelTime: "wie Taxi",
-        night: "Festpreis geteilt durch die Plätze, Anteil vorab bezahlt",
+        night: "Richtpreis geteilt durch die Plätze, echter Preis nach Beleg",
       },
     ],
   },
@@ -258,12 +258,12 @@ const frankfurt: AirportContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Frankfurt zum Hauptbahnhof?",
-      a: "Der Flughafen nennt keinen Preis. Gerechnet wird nach dem Frankfurter Tarif, {fact:tarif}; die Fahrt aus Frankfurt dauert laut Flughafen {fact:fahrzeit}. Bei TaxiTeilen kostet die Strecke in die Innenstadt {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}, zu dritt {p3_rider}.",
+      a: "Der Flughafen nennt keinen Preis. Gerechnet wird nach dem Frankfurter Tarif, {fact:tarif}; die Fahrt aus Frankfurt dauert laut Flughafen {fact:fahrzeit}. Bei TaxiTeilen liegt der Richtpreis in die Innenstadt bei {richtpreis_from_hub}; zu viert zahlst du voraussichtlich {p4_expected_from_hub}, zu dritt {p3_expected_from_hub}.",
       sourceIds: ["S1", "S2"],
     },
     {
       q: "Gibt es am Flughafen Frankfurt einen Taxi-Festpreis?",
-      a: "Einen amtlichen Festpreis für die Fahrt in die Stadt haben wir nicht gefunden. Bestellst du ein Frankfurter Taxi vor, darf es einen Festpreis anbieten: {fact:festpreis-vorbestellt}. Bei TaxiTeilen steht der Preis vorher fest, in die Innenstadt {fixed_price} fürs ganze Taxi.",
+      a: "Einen amtlichen Festpreis für die Fahrt in die Stadt haben wir nicht gefunden. Bestellst du ein Frankfurter Taxi vor, darf es einen Festpreis anbieten: {fact:festpreis-vorbestellt}. Bei TaxiTeilen kennst du vorher den Richtpreis, in die Innenstadt {richtpreis_from_hub} fürs ganze Taxi; abgerechnet wird der Beleg.",
       sourceIds: ["S2"],
     },
     {
@@ -273,7 +273,7 @@ const frankfurt: AirportContent = {
     },
     {
       q: "Gibt es ein Sammeltaxi vom Flughafen Frankfurt?",
-      a: "Mit TaxiTeilen teilst du ein normales Taxi mit anderen, die in dieselbe Richtung wollen. Der Initiator legt die Fahrt an, jeder Mitfahrer zahlt seinen Anteil vorab: zu viert in die Innenstadt {p4_rider}, nach Mainz {mainz.p4_rider}, nach Wiesbaden {wiesbaden.p4_rider}, nach Darmstadt {darmstadt.p4_rider}.",
+      a: "Mit TaxiTeilen teilst du ein normales Taxi mit anderen, die in dieselbe Richtung wollen. Der Initiator legt die Fahrt an, jeder Mitfahrer zahlt seinen Anteil mit Puffer vorab, abgerechnet wird nach dem Beleg. Zu viert zahlst du ab Flughafen voraussichtlich in die Innenstadt {p4_expected_from_hub}, nach Mainz {mainz.p4_expected_from_hub}, nach Wiesbaden {wiesbaden.p4_expected_from_hub}, nach Darmstadt {darmstadt.p4_expected_from_hub}.",
     },
   ],
   doNotClaim: [

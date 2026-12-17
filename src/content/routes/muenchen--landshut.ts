@@ -16,14 +16,14 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen München ↔ Landshut: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen München ↔ Landshut: zu viert ca. {p4_expected} p. P.",
     description:
-      "Flughafen München nach Landshut im geteilten Taxi: {fixed_price} Festpreis, zu viert {p4_rider} pro Mitfahrer. Letzter RE22 um {fact:letzter-re22}, erster um {fact:erster-re22}.",
+      "Flughafen München nach Landshut im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Letzter RE22 um {fact:letzter-re22}, erster um {fact:erster-re22}.",
     h1: "Taxi teilen: Flughafen München ↔ Landshut",
     primaryQueries: ["taxi flughafen münchen landshut", "kosten taxi landshut flughafen münchen"],
   },
   intro: [
-    "TaxiTeilen rechnet die Taxifahrt vom Flughafen München nach Landshut mit {fixed_price} Festpreis, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr.",
+    "Für die Taxifahrt vom Flughafen München nach Landshut nennt TaxiTeilen einen Richtpreis von {richtpreis_from_hub}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlst du heute {p4_today_from_hub} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected_from_hub}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle.",
     "Mit der Bahn fährt der RE22 ohne Umstieg nach Landshut, zuletzt um {fact:letzter-re22}. Danach bleibt noch eine Verbindung mit Bus und Umstieg in Freising, und ab etwa 0:45 Uhr fährt bis {fact:erster-re22} nichts mehr.",
   ],
   facts: [
@@ -38,7 +38,7 @@ const route: RouteContent = {
     },
     {
       id: "preisbasis",
-      label: "Grundlage des TaxiTeilen-Festpreises",
+      label: "Grundlage des TaxiTeilen-Richtpreises",
       value: "Taxitarif der Stadt Landshut, Fahrt Landshut → Flughafen, abgerundet",
       stand: "2026-12-12",
       sourceIds: ["S5"],
@@ -105,7 +105,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi nach Landshut kostet",
     paragraphs: [
       "Für Landshut gibt es ab Flughafen keinen amtlichen Festpreis. Laut Taxitarifordnung des Landkreises Freising ist der Preis für Fahrten über das Pflichtfahrgebiet hinaus, etwa nach Landshut, vor Fahrtantritt frei zu vereinbaren; ohne Vereinbarung gilt der Tarif.",
-      "Unseren Festpreis von {fixed_price} haben wir nach dem Taxitarif der Stadt Landshut für die Fahrt von Landshut zum Flughafen berechnet und abgerundet. Ab Flughafen kann der Taxameter mehr anzeigen. Der Initiator vereinbart den Preis deshalb vor dem Einsteigen mit dem Fahrer oder bestellt ein Taxi der Landshuter Zentrale vor.",
+      "Unseren Richtpreis von {richtpreis_to_hub} haben wir nach dem Taxitarif der Stadt Landshut für die Fahrt von Landshut zum Flughafen berechnet, ab Flughafen nennen wir {richtpreis_from_hub}. Vereinbart der Initiator den Preis vor dem Einsteigen mit dem Fahrer oder bestellt ein Taxi der Landshuter Zentrale vor, wissen alle vorher, was das Taxi kostet.",
     ],
     sourceIds: ["S4", "S5"],
   },
@@ -123,7 +123,7 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen München nach Landshut?",
-      a: "Einen amtlichen Festpreis gibt es dafür nicht; den Preis vereinbarst du vor der Fahrt, sonst gilt der Tarif. TaxiTeilen rechnet mit {fixed_price} für das ganze Taxi. Zu zweit zahlt jeder Mitfahrer {p2_rider}, zu viert {p4_rider}, jeweils inklusive {fee_percent} Servicegebühr.",
+      a: "Einen amtlichen Festpreis gibt es dafür nicht; den Preis vereinbarst du vor der Fahrt, sonst gilt der Tarif. Der Richtpreis von TaxiTeilen liegt bei {richtpreis_from_hub} für das ganze Taxi. Voraussichtlich zahlst du zu zweit {p2_expected} und zu viert {p4_expected}, jeweils inklusive {fee_percent} Servicegebühr.",
       sourceIds: ["S4", "S5"],
     },
     {
@@ -136,8 +136,8 @@ const route: RouteContent = {
       a: "Etwa {duration_min} Minuten für {distance_km} Kilometer. Mit dem RE22 brauchst du laut Fahrplan gut eine halbe Stunde, ab dem Bus 635 mit Umstieg in Freising gut eine Stunde.",
     },
     {
-      q: "Gilt der Festpreis auch von Landshut zum Flughafen?",
-      a: "Ja. Auf TaxiTeilen gilt {fixed_price} in beide Richtungen. Zum Flughafen bestellt der Initiator das Taxi am besten bei der Taxi-Zentrale Landshut.",
+      q: "Gilt der Richtpreis auch von Landshut zum Flughafen?",
+      a: "Ja, zum Flughafen liegt er bei {richtpreis_to_hub}. Zum Flughafen bestellt der Initiator das Taxi am besten bei der Taxi-Zentrale Landshut.",
     },
   ],
   doNotClaim: ["Der Zug um 00:21 endet in Moosburg", "bis zu 75"],

@@ -23,14 +23,14 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Frankfurt ↔ Mainz: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen Frankfurt ↔ Mainz: zu viert ca. {p4_expected} p. P.",
     description:
-      "Taxi Flughafen Frankfurt ↔ Mainz: {fixed_price} fürs Taxi, zu viert {p4_rider} pro Mitfahrer. Die Mainzer Taxizentrale nennt {fact:festpreis-mainz}. Stand {stand}.",
+      "Taxi Flughafen Frankfurt ↔ Mainz: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Die Mainzer Taxizentrale nennt {fact:festpreis-mainz}. Stand {stand}.",
     h1: "Taxi teilen: Flughafen Frankfurt ↔ Mainz",
     primaryQueries: ["taxi flughafen frankfurt mainz", "taxi mainz flughafen frankfurt kosten"],
   },
   intro: [
-    "Bei TaxiTeilen kostet die Taxifahrt zwischen dem Flughafen Frankfurt und Mainz {fixed_price} fürs ganze Taxi, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Die Mainzer Funktaxizentrale nennt für die Fahrt aus der Altstadt oder Neustadt zum Terminal 1 einen Festpreis von {fact:festpreis-mainz}.",
+    "Für die Taxifahrt zwischen dem Flughafen Frankfurt und Mainz nennt TaxiTeilen einen Richtpreis von {richtpreis_both}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi zum Flughafen, zahlst du heute {p4_today} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle. Die Mainzer Funktaxizentrale nennt für die Fahrt aus der Altstadt oder Neustadt zum Terminal 1 einen Festpreis von {fact:festpreis-mainz}.",
     "Nachts fährt die S8 vom Flughafen direkt zum Mainzer Hauptbahnhof, in etwa 22 bis 25 Minuten. Unter der Woche fährt sie nach etwa 1:30 Uhr nur noch stündlich. Das geteilte Taxi lohnt sich mit Gepäck, zu mehreren und für Adressen abseits des Hauptbahnhofs.",
   ],
   facts: [
@@ -98,8 +98,8 @@ const route: RouteContent = {
   taxiContext: {
     heading: "Was ein Taxi vom Flughafen Frankfurt nach Mainz kostet",
     paragraphs: [
-      "Die Allgemeine Funktaxizentrale Mainz nennt für die Fahrt aus der Mainzer Altstadt oder Neustadt zum Terminal 1 einen Festpreis von {fact:festpreis-mainz}. TaxiTeilen rechnet {fixed_price} fürs ganze Taxi, in beide Richtungen; den Preis haben wir aus diesem Festpreis abgeleitet und abgerundet. Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu zweit {p2_rider}.",
-      "Ab Flughafen fährt ein Taxi vom Frankfurter Taxistand nach dem Frankfurter Tarif, {fact:tarif}. Auf {distance_km} Kilometern kann das deutlich mehr ergeben als unser Festpreis. Als Initiator bestellst du für die Fahrt ab Flughafen deshalb am besten vorher ein Taxi und fragst nach einem Festpreis.",
+      "Die Allgemeine Funktaxizentrale Mainz nennt für die Fahrt aus der Mainzer Altstadt oder Neustadt zum Terminal 1 einen Festpreis von {fact:festpreis-mainz}. TaxiTeilen nennt als Richtpreis {richtpreis_both}; zum Flughafen haben wir ihn aus diesem Festpreis abgeleitet. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
+      "Ab Flughafen fährt ein Taxi vom Frankfurter Taxistand nach dem Frankfurter Tarif, {fact:tarif}. Auf {distance_km} Kilometern kann das mehr ergeben als unser Richtpreis; den Mehrbetrag teilen sich dann alle. Als Initiator bestellst du für die Fahrt ab Flughafen am besten vorher ein Taxi und fragst nach einem Festpreis.",
     ],
     facts: [
       {
@@ -133,18 +133,18 @@ const route: RouteContent = {
     sourceIds: ["S1"],
   },
   localTips: [
-    "Die S8 hält in Mainz am Hauptbahnhof. Für Adressen weiter draußen bringt dich das geteilte Taxi bis vor die Tür, zu viert für {p4_rider} pro Person.",
+    "Die S8 hält in Mainz am Hauptbahnhof. Für Adressen weiter draußen bringt dich das geteilte Taxi bis vor die Tür, zu viert voraussichtlich für {p4_expected_from_hub} pro Person.",
     "Trag deine Flugnummer ein, damit die anderen wissen, wann du landest. Anlegen und Buchen geht bis 60 Minuten vor der Abfahrt.",
   ],
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Frankfurt nach Mainz?",
-      a: "Die Mainzer Funktaxizentrale nennt für die Fahrt aus der Altstadt oder Neustadt zum Terminal 1 einen Festpreis von {fact:festpreis-mainz}. Bei TaxiTeilen kostet die Strecke {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}, zu dritt {p3_rider}.",
+      a: "Die Mainzer Funktaxizentrale nennt für die Fahrt aus der Altstadt oder Neustadt zum Terminal 1 einen Festpreis von {fact:festpreis-mainz}. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_both}. Zu viert zahlst du zum Flughafen heute {p4_today}, am Ende voraussichtlich {p4_expected}, zu dritt voraussichtlich {p3_expected}.",
       sourceIds: ["S5"],
     },
     {
       q: "Gibt es einen Taxi-Festpreis von Mainz zum Flughafen Frankfurt?",
-      a: "Ja. Die Allgemeine Funktaxizentrale Mainz veröffentlicht Festpreise zum Flughafen, aus der Altstadt und Neustadt {fact:festpreis-mainz}. Bei TaxiTeilen gilt ein Festpreis von {fixed_price} fürs ganze Taxi, in beide Richtungen.",
+      a: "Ja. Die Allgemeine Funktaxizentrale Mainz veröffentlicht Festpreise zum Flughafen, aus der Altstadt und Neustadt {fact:festpreis-mainz}. Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_both}; abgerechnet wird der Beleg.",
       sourceIds: ["S5"],
     },
     {
@@ -154,7 +154,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich als Initiator auf der Strecke nach {city_name}?",
-      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat. Sind alle vier Plätze gebucht, trägst du netto {p4_initiator_net}; jeder freie Platz kommt dazu. Zahlst du dem Fahrer mehr als {fixed_price}, trägst du auch die Differenz. Frag deshalb bei der Bestellung nach einem Festpreis.",
+      a: "Du bezahlst den Fahrer und bekommst die Anteile der Mitfahrer frühestens 48 Stunden nach der Abfahrt ausgezahlt: Nach der Fahrt lädst du ein Foto vom Taxibeleg hoch, wir prüfen es, und die Mitfahrer können sich melden, wenn etwas nicht stimmt. Den echten Taxipreis laut Beleg teilen sich alle Plätze zu gleichen Teilen, auch deiner; einen freien Platz trägst du mit. Wird das Taxi teurer als {cap_to_hub}, teilen sich alle den Mehrbetrag, bis zum {topup_limit}n des Richtpreises. Fragst du bei der Bestellung nach einem Festpreis, wissen alle vorher, was das Taxi kostet.",
     },
   ],
   doNotClaim: ["bis zu 75", "Am Flughafen Frankfurt gibt es nachts keine Taxis.", "keine Taxis"],

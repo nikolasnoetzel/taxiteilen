@@ -47,7 +47,7 @@ const NOINDEX = '<meta name="robots" content="noindex" />';
 const SPA_NOSCRIPT = `<noscript><div style="max-width:36rem;margin:0 auto;padding:4rem 1.25rem;line-height:1.55">
       <h1 style="font-size:1.5rem;font-weight:800;margin:0 0 0.75rem">Diese Seite braucht JavaScript</h1>
       <p style="margin:0 0 1rem">Suche, Buchung und dein Konto laufen bei TaxiTeilen im Browser. Aktiviere JavaScript, um diese Seite zu nutzen.</p>
-      <p style="margin:0 0 0.5rem">Strecken, Festpreise und Antworten findest du auch ohne JavaScript:</p>
+      <p style="margin:0 0 0.5rem">Strecken, Richtpreise und Antworten findest du auch ohne JavaScript:</p>
       <ul style="margin:0;padding-left:1.25rem;list-style:disc">
         <li><a href="/" style="text-decoration:underline">Startseite</a></li>
         <li><a href="/flughafen" style="text-decoration:underline">Flughäfen und Strecken</a></li>

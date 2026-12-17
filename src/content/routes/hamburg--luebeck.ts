@@ -14,19 +14,19 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen Hamburg ↔ Lübeck: {p4_rider} pro Person",
+    title: "Taxi Flughafen Hamburg ↔ Lübeck: zu viert ca. {p4_expected} p. P.",
     description:
-      "Hamburg Airport nach Lübeck im geteilten Taxi: {fixed_price} Festpreis, zu viert {p4_rider} pro Mitfahrer. Keine Direktbahn: S1 zum Hauptbahnhof, dort umsteigen.",
+      "Hamburg Airport nach Lübeck im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Keine Direktbahn: S1 zum Hauptbahnhof, dort umsteigen.",
     h1: "Taxi teilen: Hamburg Airport ↔ Lübeck",
     primaryQueries: ["taxi flughafen hamburg nach lübeck", "taxi lübeck hamburg flughafen preise"],
   },
   intro: [
-    "TaxiTeilen rechnet die Taxifahrt von Hamburg Airport nach Lübeck mit {fixed_price} Festpreis, für {distance_km} Kilometer und etwa {duration_min} Minuten. Zu viert zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Eine direkte Bahn gibt es nicht: Du fährst mit der S1 zum Hamburger Hauptbahnhof und steigst dort in den Regionalexpress nach Lübeck um.",
+    "Für die Taxifahrt von Hamburg Airport nach Lübeck nennt TaxiTeilen einen Richtpreis von {richtpreis_from_hub}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Zu viert zahlst du heute {p4_today_from_hub} inklusive Servicegebühr und Puffer, am Ende voraussichtlich {p4_expected_from_hub}. Eine direkte Bahn gibt es nicht: Du fährst mit der S1 zum Hamburger Hauptbahnhof und steigst dort in den Regionalexpress nach Lübeck um.",
   ],
   facts: [
     {
       id: "preisbasis",
-      label: "Grundlage des Festpreises",
+      label: "Grundlage des Richtpreises",
       value: "Hamburger Taxenordnung, Fahrt Flughafen → Lübeck Hbf, abgerundet",
       stand: "2026-12-12",
       sourceIds: ["S4"],
@@ -85,7 +85,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi nach Lübeck kostet",
     paragraphs: [
       "Für Ziele außerhalb Hamburgs wie Lübeck kannst du laut Hamburg Airport mit dem Taxi einen Festpreis vereinbaren; über die Taxenvermittler fragst du ihn vorab an.",
-      "Den Festpreis von TaxiTeilen haben wir nach der Hamburger Taxenordnung für die Fahrt vom Flughafen zum Lübecker Hauptbahnhof berechnet und abgerundet. Er gilt in beide Richtungen. In der Gegenrichtung kann der Taxameter mehr anzeigen; der Initiator vereinbart den Preis deshalb bei der Bestellung und trägt eine Differenz selbst. Für die Fahrt von Lübeck zum Flughafen bestellt der Initiator bei einer der Lübecker Zentralen, die bei den Taxizentralen zuerst stehen.",
+      "Den Richtpreis von TaxiTeilen haben wir nach der Hamburger Taxenordnung für die Fahrt vom Flughafen zum Lübecker Hauptbahnhof berechnet und abgerundet; laut unserer Recherche kostet das Taxi etwa {fare_range_from_hub}. Abgerechnet wird der echte Preis laut Beleg, zu gleichen Teilen für alle. Vereinbart der Initiator bei der Bestellung einen Festpreis, wissen alle vorher, was das Taxi kostet. Für die Fahrt von Lübeck zum Flughafen bestellt der Initiator bei einer der Lübecker Zentralen, die bei den Taxizentralen zuerst stehen.",
     ],
     sourceIds: ["S3", "S4"],
   },
@@ -103,7 +103,7 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Hamburg nach Lübeck?",
-      a: "Bei TaxiTeilen {fixed_price} für das ganze Taxi, berechnet nach der Hamburger Taxenordnung. Zu viert zahlt jeder Mitfahrer {p4_rider}, zu dritt {p3_rider}.",
+      a: "Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_both}, berechnet nach der Hamburger Taxenordnung. Heute zahlst du zu viert {p4_today_from_hub}, darin {p4_buffer_from_hub} Puffer, der zurückkommt, soweit er nicht gebraucht wird. Zu viert zahlst du voraussichtlich {p4_expected}, zu dritt {p3_expected}.",
       sourceIds: ["S4"],
     },
     {
@@ -113,7 +113,7 @@ const route: RouteContent = {
     },
     {
       q: "Was kostet die Fahrt von Lübeck zum Flughafen Hamburg?",
-      a: "Derselbe Festpreis von {fixed_price}; die Strecke gilt in beide Richtungen. Der Initiator bestellt das Taxi bei einer der Lübecker Zentralen.",
+      a: "Derselbe Richtpreis von {richtpreis_to_hub}; die Strecke gilt in beide Richtungen. Der Initiator bestellt das Taxi bei einer der Lübecker Zentralen.",
     },
     {
       q: "Wann fährt die letzte S-Bahn vom Flughafen zum Hauptbahnhof?",

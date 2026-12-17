@@ -3,7 +3,7 @@ import { ArrowRight, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getSnapRoute } from "@/content/snapshot";
 import { fill, formatDate } from "@/content/template";
-import { formatEur, seatPrice } from "@/content/prices";
+import { formatEur, receiptSeatPrice } from "@/content/prices";
 import { NIGHT_GUIDE_PATH } from "@/content/catalog";
 import { TIMETABLE_DISCLAIMER } from "@/seo/markdown";
 import { STORY_PHOTOS, type StoryPhoto } from "./photos";
@@ -120,18 +120,18 @@ function StoryPicture({ photo }: { photo: StoryPhoto }) {
 }
 
 /**
- * What one person pays on this route: alone (our fixed price) vs. per rider
- * with 2, 3 or 4 seats, fee included. One series, direct labels, bars
+ * What one person pays on this route from the airport: alone (the Richtpreis)
+ * vs. per person with 2, 3 or 4 seats at that fare, fee included. One series, direct labels, bars
  * anchored at the left.
  */
 function PriceSplit() {
-  const fixed = ROUTE.fixedPriceCents;
+  const fixed = receiptSeatPrice(ROUTE.pricing, "from_hub", 4).richtpreisCents;
   const rows = [
     { label: "Allein im Taxi", cents: fixed, note: "ganzes Taxi", alone: true },
     ...[2, 3, 4].map((seats) => ({
       label: seats === 2 ? "Zu zweit" : seats === 3 ? "Zu dritt" : "Zu viert",
-      cents: seatPrice(fixed, seats).riderCents,
-      note: "pro Person",
+      cents: receiptSeatPrice(ROUTE.pricing, "from_hub", seats).expectedCents,
+      note: "ca. pro Person",
       alone: false,
     })),
   ];
@@ -164,7 +164,7 @@ function PriceSplit() {
       </ol>
       <p className="mt-6 border-t border-white/10 pt-4 text-sm leading-relaxed text-white/60">
         {t(
-          "Pro Person mit {fee_percent} Servicegebühr. Wer die Fahrt anlegt, zahlt das Taxi und bekommt die Anteile der anderen. Zu viert trägt er netto {p4_initiator_net}.",
+          "Pro Person mit {fee_percent} Servicegebühr, wenn das Taxi den Richtpreis kostet. Abgerechnet wird der Beleg. Wer die Fahrt anlegt, zahlt das Taxi, bekommt die Anteile der anderen und trägt seinen Platz wie alle anderen.",
         )}
       </p>
     </figure>

@@ -18,14 +18,14 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen München ↔ Augsburg: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen München ↔ Augsburg: zu viert ca. {p4_expected} p. P.",
     description:
-      "Flughafen München nach Augsburg im geteilten Taxi: {fixed_price} Festpreis, zu viert {p4_rider} pro Mitfahrer. Ohne Direktzug, nachts mit Umstieg in München.",
+      "Flughafen München nach Augsburg im geteilten Taxi: Richtpreis {richtpreis_from_hub}, zu viert voraussichtlich {p4_expected_from_hub} pro Mitfahrer. Ohne Direktzug, nachts mit Umstieg in München.",
     h1: "Taxi teilen: Flughafen München ↔ Augsburg",
     primaryQueries: ["taxi augsburg münchen flughafen preis", "taxi von augsburg nach münchen flughafen kosten"],
   },
   intro: [
-    "TaxiTeilen rechnet die Taxifahrt vom Flughafen München nach Augsburg mit {fixed_price} Festpreis, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr.",
+    "Für die Taxifahrt vom Flughafen München nach Augsburg nennt TaxiTeilen einen Richtpreis von {richtpreis_from_hub}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlst du heute {p4_today_from_hub} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected_from_hub}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle.",
     "Einen Direktzug nach Augsburg gibt es nicht. Du fährst mit der S-Bahn nach München-Pasing oder zum Hauptbahnhof und steigst dort um; nachts bleiben dafür nur wenige Verbindungen.",
   ],
   facts: [
@@ -40,7 +40,7 @@ const route: RouteContent = {
     },
     {
       id: "preisbasis",
-      label: "Grundlage des TaxiTeilen-Festpreises",
+      label: "Grundlage des TaxiTeilen-Richtpreises",
       value: "Taxitarif der Stadt Augsburg, Fahrt Augsburg → Flughafen, abgerundet",
       stand: "2026-12-12",
       sourceIds: ["S6"],
@@ -90,7 +90,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi nach Augsburg kostet",
     paragraphs: [
       "Für Augsburg gibt es ab Flughafen keinen amtlichen Festpreis. Laut Taxitarifordnung des Landkreises Freising ist der Preis für Fahrten über das Pflichtfahrgebiet hinaus, etwa nach Augsburg, vor Fahrtantritt frei zu vereinbaren; ohne Vereinbarung gilt der Tarif.",
-      "Unseren Festpreis von {fixed_price} haben wir nach dem Taxitarif der Stadt Augsburg für die Fahrt von Augsburg zum Flughafen berechnet und abgerundet. Ab Flughafen kann der Taxameter für die {distance_km} Kilometer deutlich mehr anzeigen. Der Initiator vereinbart den Preis deshalb vor dem Einsteigen mit dem Fahrer oder bestellt ein Taxi bei Taxi Augsburg vor.",
+      "Unseren Richtpreis von {richtpreis_to_hub} haben wir nach dem Taxitarif der Stadt Augsburg für die Fahrt von Augsburg zum Flughafen berechnet, ab Flughafen nennen wir {richtpreis_from_hub}. Vereinbart der Initiator den Preis vor dem Einsteigen mit dem Fahrer oder bestellt ein Taxi bei Taxi Augsburg vor, wissen alle vorher, was das Taxi kostet.",
     ],
     sourceIds: ["S5", "S6", "S7"],
   },
@@ -108,7 +108,7 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi von Augsburg zum Flughafen München?",
-      a: "Bei TaxiTeilen {fixed_price} für das ganze Taxi, in beide Richtungen, berechnet nach dem Augsburger Taxitarif. Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu viert {p4_rider}, jeweils inklusive {fee_percent} Servicegebühr.",
+      a: "Bei TaxiTeilen gilt ein Richtpreis von {richtpreis_both}, berechnet nach dem Augsburger Taxitarif. Ab Flughafen zahlst du zu dritt voraussichtlich {p3_expected_from_hub}, zu viert {p4_expected_from_hub}, jeweils inklusive {fee_percent} Servicegebühr.",
       sourceIds: ["S6"],
     },
     {
@@ -123,7 +123,7 @@ const route: RouteContent = {
     },
     {
       q: "Muss ich den Preis mit dem Taxifahrer absprechen?",
-      a: "Ja, das macht der Initiator vor dem Einsteigen. Ohne Absprache gilt der Tarif, und der kann ab Flughafen über dem Festpreis liegen.",
+      a: "Ja, das macht der Initiator vor dem Einsteigen. Ohne Absprache gilt der Tarif, und der kann ab Flughafen über unserem Richtpreis liegen; den Mehrbetrag teilen sich dann alle.",
       sourceIds: ["S5"],
     },
   ],

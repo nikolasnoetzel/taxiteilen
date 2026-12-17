@@ -14,13 +14,13 @@ const route: RouteContent = {
   stand: "2026-12-12",
   ownerDecisionPending: false,
   seo: {
-    title: "Taxi Flughafen BER ↔ Potsdam: {p4_rider} pro Person | TaxiTeilen",
+    title: "Taxi Flughafen BER ↔ Potsdam: zu viert ca. {p4_expected} p. P.",
     description:
-      "Taxi BER ↔ Potsdam teilen: {fixed_price} fürs Taxi, zu viert {p4_rider} pro Mitfahrer. Letzte RB22 {fact:rb22}, danach nur mit Umstiegen. Stand {stand}.",
+      "Taxi BER ↔ Potsdam teilen: Richtpreis {richtpreis_to_hub}, zu viert voraussichtlich {p4_expected} pro Mitfahrer. Letzte RB22 {fact:rb22}, danach nur mit Umstiegen. Stand {stand}.",
     primaryQueries: ["taxi flughafen ber nach potsdam", "taxi potsdam flughafen ber"],
   },
   intro: [
-    "Bei TaxiTeilen kostet die Taxifahrt zwischen dem Flughafen BER und Potsdam {fixed_price} fürs ganze Taxi, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi, zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Mit der Bahn fährt die letzte RB22 um {fact:rb22}; danach brauchst du in den Nächten Montag bis Donnerstag ein bis drei Umstiege über Berlin (Stand {stand}).",
+    "Für die Taxifahrt zwischen dem Flughafen BER und Potsdam nennt TaxiTeilen einen Richtpreis von {richtpreis_both}, für {distance_km} Kilometer und etwa {duration_min} Minuten. Teilen sich vier Leute das Taxi zum Flughafen, zahlst du heute {p4_today} inklusive Servicegebühr und Puffer und am Ende voraussichtlich {p4_expected}. Abgerechnet wird der echte Taxipreis laut Beleg, zu gleichen Teilen für alle. Mit der Bahn fährt die letzte RB22 um {fact:rb22}; danach brauchst du in den Nächten Montag bis Donnerstag ein bis drei Umstiege über Berlin (Stand {stand}).",
   ],
   facts: [
     {
@@ -108,7 +108,7 @@ const route: RouteContent = {
     heading: "Was ein Taxi vom BER nach Potsdam kostet",
     paragraphs: [
       "Für alle Fahrten ab BER gilt die Tarifstufe 3: {fact:tarifstufe-3}, dazu {fact:zuschlag-ber} Zuschlag. Einen eigenen Nachttarif gibt es nicht. Einen amtlichen Festpreis nach Potsdam haben wir nicht gefunden.",
-      "TaxiTeilen rechnet die Strecke mit {fixed_price} fürs ganze Taxi, in beide Richtungen. Den Preis haben wir nach dem Potsdamer Taxitarif für die günstigere Richtung Potsdam → BER berechnet und abgerundet. Ab BER kann der Taxameter mehr zeigen; die Differenz trägt der Initiator, deshalb fragt er bei der Bestellung am besten nach einem Festpreis. Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu zweit {p2_rider}.",
+      "TaxiTeilen nennt als Richtpreis {richtpreis_both}. Die Preise haben wir nach dem Potsdamer Taxitarif berechnet; laut unserer Recherche kostet das Taxi ab BER etwa {fare_range_from_hub}. Zeigt der Taxameter mehr, teilen sich alle den Mehrbetrag. Fragt der Initiator bei der Bestellung nach einem Festpreis, wissen alle vorher, was das Taxi kostet. Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}.",
     ],
     facts: [
       {
@@ -146,7 +146,7 @@ const route: RouteContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen BER nach Potsdam?",
-      a: "Einen amtlichen Festpreis haben wir nicht gefunden; das Taxi rechnet nach Tarifstufe 3 ({fact:tarifstufe-3}) plus {fact:zuschlag-ber} Zuschlag. Bei TaxiTeilen kostet die Strecke {fixed_price} fürs ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}.",
+      a: "Einen amtlichen Festpreis haben wir nicht gefunden; das Taxi rechnet nach Tarifstufe 3 ({fact:tarifstufe-3}) plus {fact:zuschlag-ber} Zuschlag. Bei TaxiTeilen liegt der Richtpreis bei {richtpreis_both}. Zu viert zahlst du zum Flughafen heute {p4_today} und am Ende voraussichtlich {p4_expected}.",
       sourceIds: ["S7", "S5"],
     },
     {
@@ -161,7 +161,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahle ich zu zweit oder zu dritt?",
-      a: "Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu zweit {p2_rider}, jeweils inklusive {fee_percent} Servicegebühr. Der Preis hängt an den Plätzen, die der Initiator anbietet; bleibt ein Platz frei, ändert sich dein Anteil nicht.",
+      a: "Zu dritt zahlst du voraussichtlich {p3_expected}, zu zweit {p2_expected}, jeweils inklusive {fee_percent} Servicegebühr. Der Preis hängt an den Plätzen, die der Initiator anbietet; bleibt ein Platz frei, ändert sich dein Anteil nicht.",
     },
   ],
   doNotClaim: ["ohne Bestellung warten", "bis zu 75"],

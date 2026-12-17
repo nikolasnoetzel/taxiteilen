@@ -13,7 +13,8 @@
  */
 import { SITE_NAME, SITE_URL, absoluteUrl } from "@/config/site";
 import { GERMAN_AIRPORTS } from "@/lib/german-airports";
-import { seatPrice, schemaPrice, formatEur, FEE_PERCENT } from "@/content/prices";
+import { receiptSeatPrice, schemaPrice, formatEur, FEE_PERCENT } from "@/content/prices";
+import { DEMOCRATIC_BUFFER_PCT } from "@/lib/settlement-v2";
 import type { SnapRoute } from "@/content/snapshot";
 
 export type JsonLdNode = Record<string, unknown>;
@@ -102,9 +103,13 @@ export function airportNode(code: string, name: string, path: string): JsonLdNod
   return node;
 }
 
-/** Service + Offer for one route. Offer.price = what one rider pays with 4 seats, incl. fee. */
+/**
+ * Service + Offer for one route. Offer.price = what one rider pays today with
+ * 4 seats from the airport (share + fee + buffer), the figure the booking card
+ * shows largest; the description names the expected final amount.
+ */
 export function routeServiceNode(r: SnapRoute): JsonLdNode {
-  const p4 = seatPrice(r.fixedPriceCents, 4);
+  const p4 = receiptSeatPrice(r.pricing, "from_hub", 4);
   return {
     "@type": "Service",
     "@id": serviceId(r.path),
@@ -116,11 +121,11 @@ export function routeServiceNode(r: SnapRoute): JsonLdNode {
     offers: {
       "@type": "Offer",
       priceCurrency: "EUR",
-      price: schemaPrice(p4.riderCents),
-      description: `Anteil pro Person bei 4 Plätzen inkl. ${FEE_PERCENT} % Servicegebühr; Taxi-Festpreis gesamt ${formatEur(r.fixedPriceCents).replace(" ", " ")}`,
+      price: schemaPrice(p4.todayCents),
+      description: `Vorab pro Person bei 4 Plätzen vom Flughafen inkl. ${FEE_PERCENT} % Servicegebühr und ${DEMOCRATIC_BUFFER_PCT} % Puffer; abgerechnet wird der Taxipreis laut Beleg, voraussichtlich ${formatEur(p4.expectedCents, "always")} pro Person bei einem Richtpreis von ${formatEur(p4.richtpreisCents)}`.replace(/\u00a0/g, " "),
       priceSpecification: {
         "@type": "UnitPriceSpecification",
-        price: schemaPrice(p4.riderCents),
+        price: schemaPrice(p4.todayCents),
         priceCurrency: "EUR",
         referenceQuantity: { "@type": "QuantitativeValue", value: 1, unitText: "Person" },
       },

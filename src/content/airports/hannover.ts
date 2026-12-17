@@ -20,7 +20,7 @@ const hannover: AirportContent = {
   seo: {
     title: "Taxi Flughafen Hannover: Kosten, Tarif, S-Bahn nachts",
     description:
-      "Taxi vom Flughafen Hannover in die Stadt: {fixed_price} Festpreis bei TaxiTeilen, zu viert {p4_rider} pro Mitfahrer. Taxis rund um die Uhr, die S5 fährt auch nachts.",
+      "Taxi vom Flughafen Hannover in die Stadt: Richtpreis {richtpreis_from_hub} bei TaxiTeilen, zu viert ca. {p4_expected_from_hub} pro Person. Taxis rund um die Uhr, die S5 fährt auch nachts.",
     h1: "Taxi vom Flughafen Hannover: Kosten, S-Bahn nachts und Taxi teilen",
     primaryQueries: [
       "taxi flughafen hannover kosten",
@@ -31,7 +31,7 @@ const hannover: AirportContent = {
     ],
   },
   intro: [
-    "Ein Taxi vom Flughafen Hannover zum Hauptbahnhof kostet bei TaxiTeilen {fixed_price} Festpreis für das ganze Taxi, berechnet nach dem Taxitarif der Stadt Hannover; zu viert zahlt jeder Mitfahrer {p4_rider} inklusive Servicegebühr. Nachts musst du hier nicht auf den Morgen warten: Laut Stadt Hannover stehen rund um die Uhr Taxis vor den Terminals, und die S5 fährt die ganze Nacht, mit einer längsten Pause von {fact:laengste-pause}.",
+    "Ein Taxi vom Flughafen Hannover zum Hauptbahnhof hat bei TaxiTeilen einen Richtpreis von {richtpreis_from_hub} für das ganze Taxi, berechnet nach dem Taxitarif der Stadt Hannover; zu viert zahlst du voraussichtlich {p4_expected_from_hub} inklusive Servicegebühr, abgerechnet nach dem Beleg. Nachts musst du hier nicht auf den Morgen warten: Laut Stadt Hannover stehen rund um die Uhr Taxis vor den Terminals, und die S5 fährt die ganze Nacht, mit einer längsten Pause von {fact:laengste-pause}.",
   ],
   facts: [
     {
@@ -67,7 +67,7 @@ const hannover: AirportContent = {
     paragraphs: [
       "Am Stand fährt das Taxi nach Taxameter. Der Taxitarif der Landeshauptstadt Hannover kennt keinen Nachtzuschlag: {fact:tarif}. Der Tarif der Region Hannover, zu der Langenhagen mit dem Flughafen gehört, hat dieselben Sätze.",
       "Bestellst du ein Taxi zum Festpreis, liegt dieser laut Tarif {fact:festpreis-korridor}.",
-      "TaxiTeilen rechnet die Strecke in die Stadt mit {fixed_price} für das ganze Taxi. Den Preis haben wir nach dem Tarif für die Fahrt zum Hauptbahnhof berechnet und abgerundet; gerechnet ist eine Fahrt mit normalem Verkehr, nachts auf leeren Straßen kann der Taxameter etwas darunter bleiben.",
+      "Der Richtpreis von TaxiTeilen für die Strecke in die Stadt liegt bei {richtpreis_from_hub} für das ganze Taxi. Wir haben ihn nach dem Tarif für die Fahrt zum Hauptbahnhof berechnet, mit normalem Verkehr; bleibt der Taxameter nachts darunter, bekommst du den Unterschied zurück.",
     ],
     facts: [
       {
@@ -170,7 +170,7 @@ const hannover: AirportContent = {
       {
         mode: "Taxi teilen mit TaxiTeilen",
         travelTime: "wie Taxi",
-        night: "{fixed_price} Festpreis bis zum Hauptbahnhof, geteilt durch die Plätze",
+        night: "Richtpreis {richtpreis_from_hub} bis zum Hauptbahnhof, abgerechnet wird der Beleg",
       },
     ],
     paragraphs: [
@@ -193,7 +193,7 @@ const hannover: AirportContent = {
   faq: [
     {
       q: "Was kostet ein Taxi vom Flughafen Hannover in die Innenstadt?",
-      a: "Nach dem Taxitarif der Stadt Hannover {fact:tarif}, ohne Nachtzuschlag. TaxiTeilen rechnet die Strecke zum Hauptbahnhof mit {fixed_price} für das ganze Taxi; zu viert zahlt jeder Mitfahrer {p4_rider}.",
+      a: "Nach dem Taxitarif der Stadt Hannover {fact:tarif}, ohne Nachtzuschlag. Bei TaxiTeilen liegt der Richtpreis zum Hauptbahnhof bei {richtpreis_from_hub} für das ganze Taxi; zu viert zahlst du voraussichtlich {p4_expected_from_hub}.",
       sourceIds: ["S5"],
     },
     {
@@ -213,7 +213,7 @@ const hannover: AirportContent = {
     },
     {
       q: "Kann ich mir am Flughafen Hannover ein Taxi teilen?",
-      a: "Ja, mit TaxiTeilen. Der Initiator legt die Fahrt an und bestellt das Taxi, die Mitfahrer buchen einen Platz und zahlen ihren Anteil vorab. Zu dritt zahlt jeder Mitfahrer {p3_rider}, zu viert {p4_rider}.",
+      a: "Ja, mit TaxiTeilen. Der Initiator legt die Fahrt an und bestellt das Taxi, die Mitfahrer buchen einen Platz und zahlen ihren Anteil mit Puffer vorab. Abgerechnet wird nach dem Beleg: zu dritt voraussichtlich {p3_expected_from_hub} pro Person, zu viert {p4_expected_from_hub}.",
     },
   ],
   doNotClaim: [
