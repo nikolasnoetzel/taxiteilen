@@ -37,7 +37,15 @@ import {
   stripeErrorCode,
   transferIdempotencyKey,
 } from "./money.ts";
-import { berlinDate, finalCharge, finalSeatShare, type SettlementRefundStatus } from "./settlement.ts";
+import {
+  berlinDate,
+  finalCharge,
+  finalSeatShare,
+  type RulesVersion,
+  rulesVersionOf,
+  type SettlementRefundStatus,
+  TOPUP_MIN_CENTS,
+} from "./settlement.ts";
 import { loadGroup, loadProfiles } from "./rides.ts";
 import {
   type Admin,
@@ -49,6 +57,8 @@ import {
   sendMoneyAlert,
   sendOnce,
 } from "./stripe-settlement-notify.ts";
+import { paidTopupTransfersCents, runTopupsForRide, sendInitiatorTopupPayout } from "./settlement-topup-cron.ts";
+import { endMandate } from "./stripe-topup.ts";
 
 /** Executing settlements per run (each costs a few Stripe calls per payment). */
 export const SETTLEMENT_EXEC_BATCH = 50;
@@ -76,6 +86,32 @@ export interface SettlementPaymentRow extends PaymentRow {
   settlement_refund_status: string | null;
   stripe_settlement_refund_id: string | null;
   settlement_refunded_at?: string | null;
+  /** v2: top-up of this booking (0 = none, null = v1 or not frozen) */
+  topup_cents?: number | null;
+  topup_share_cents?: number | null;
+  topup_fee_cents?: number | null;
+  topup_waived_cents?: number | null;
+  topup_notified_cents?: number | null;
+}
+
+/**
+ * Amendment 16, the one funding predicate: true when the base transfer of a
+ * frozen payment cannot use the booking's charge as source_transaction and
+ * must come from the platform balance. v2 (topup_cents set at the freeze):
+ * only when money was refunded by hand before the freeze (a waiver alone
+ * keeps the base inside the charge). v1: when the platform absorbed a part.
+ */
+export function needsPlatformFunding(
+  p: Pick<SettlementPaymentRow, "topup_cents" | "prior_refunded_cents" | "platform_absorbed_cents">,
+): boolean {
+  if (p.topup_cents != null) return (p.prior_refunded_cents ?? 0) > 0;
+  return (p.platform_absorbed_cents ?? 0) > 0;
+}
+
+/** v2: the base transfer of a frozen payment is its final share minus the top-up share (paid by the top-up). */
+export function baseShareCents(p: Pick<SettlementPaymentRow, "final_share_cents" | "topup_share_cents">): number {
+  if (p.final_share_cents == null) throw new Error("final_share_cents missing: payment not frozen");
+  return Math.max(0, p.final_share_cents - (p.topup_share_cents ?? 0));
 }
 
 /** The ride_settlements columns the money path reads. */
@@ -96,6 +132,15 @@ export interface ExecSettlement {
   refunds_done_at: string | null;
   transfers_done_at: string | null;
   escalation_reasons: string[] | null;
+  /** frozen rules version (1 = cap, 2 = top-up) */
+  rules_version?: number | null;
+  /** v2: R_max, the most that is split */
+  r_max_cents?: number | null;
+  /** c, the seat cap */
+  seat_cap_cents?: number | null;
+  topup_total_cents?: number | null;
+  topups_open_until?: string | null;
+  topups_done_at?: string | null;
 }
 
 interface RideRow {
@@ -105,6 +150,8 @@ interface RideRow {
   fee_pct: number;
   status: string;
   settlement_model: string;
+  settlement_rules_version?: number | null;
+  topup_min_cents?: number | null;
 }
 
 /** A row of ride_resale_allocation (A.6). */
@@ -169,16 +216,26 @@ export interface SettlementDeps {
  * money moves on a settlement that cannot be explained.
  */
 export function settlementAmounts(
-  s: Pick<ExecSettlement, "counted_amount_cents" | "approved_amount_cents" | "final_seat_share_cents" | "r_cap_cents" | "seats_total">,
+  s: Pick<ExecSettlement, "counted_amount_cents" | "approved_amount_cents" | "final_seat_share_cents" | "r_cap_cents" | "seats_total">
+    & Partial<Pick<ExecSettlement, "rules_version" | "r_max_cents">>,
 ): { countedCents: number; seatShareCents: number } | null {
+  const version = settlementVersion(s);
+  // v2 splits up to R_max (D2.A4), v1 up to R_cap.
+  const limit = version === 2 ? s.r_max_cents ?? null : s.r_cap_cents;
+  if (limit == null || !Number.isSafeInteger(limit) || limit < s.r_cap_cents) return null;
   const counted = s.counted_amount_cents ??
-    (s.approved_amount_cents != null ? Math.min(s.approved_amount_cents, s.r_cap_cents) : null);
-  if (counted == null || !Number.isSafeInteger(counted) || counted <= 0 || counted > s.r_cap_cents) return null;
+    (s.approved_amount_cents != null ? Math.min(s.approved_amount_cents, limit) : null);
+  if (counted == null || !Number.isSafeInteger(counted) || counted <= 0 || counted > limit) return null;
   if (!Number.isInteger(s.seats_total) || s.seats_total < 2) return null;
-  const expected = finalSeatShare(counted, s.seats_total);
+  const expected = finalSeatShare(counted, s.seats_total, version);
   const f = s.final_seat_share_cents ?? expected;
   if (f !== expected) return null;
   return { countedCents: counted, seatShareCents: f };
+}
+
+/** The frozen rules version of a settlement row (missing = 1, the rows before the democratic migration). */
+export function settlementVersion(s: { rules_version?: number | null }): RulesVersion {
+  return rulesVersionOf(s.rules_version ?? 1);
 }
 
 /** A.4 never profit: sum(final_share) <= f * K. */
@@ -223,7 +280,8 @@ export function settlementTransferCents(finalShareCents: number | null, nettedCe
 const SETTLEMENT_COLUMNS =
   "ride_group_id, status, version, richtpreis_cents, seats_total, r_cap_cents, approved_total_cents, " +
   "approved_amount_cents, counted_amount_cents, final_seat_share_cents, decision, settle_due_at, " +
-  "execution_started_at, refunds_done_at, transfers_done_at, escalation_reasons";
+  "execution_started_at, refunds_done_at, transfers_done_at, escalation_reasons, rules_version, r_max_cents, " +
+  "seat_cap_cents, topup_total_cents, topups_open_until, topups_done_at";
 
 async function readSettlement(admin: Admin, rideId: string): Promise<ExecSettlement | null> {
   const { data, error } = await admin.from("ride_settlements").select(SETTLEMENT_COLUMNS).eq("ride_group_id", rideId).maybeSingle();
@@ -234,7 +292,7 @@ async function readSettlement(admin: Admin, rideId: string): Promise<ExecSettlem
 async function readRide(admin: Admin, rideId: string): Promise<RideRow | null> {
   const { data, error } = await admin
     .from("ride_groups")
-    .select("id, initiator_id, seats_total, fee_pct, status, settlement_model")
+    .select("id, initiator_id, seats_total, fee_pct, status, settlement_model, settlement_rules_version, topup_min_cents")
     .eq("id", rideId)
     .maybeSingle();
   if (error) throw new Error(`ride_groups read failed (${rideId}): ${error.message}`);
@@ -527,16 +585,28 @@ export async function committedSettlementCents(admin: Admin): Promise<number> {
       .eq("settlement_refund_status", "pending")
       .is("stripe_settlement_refund_id", null);
   if (error) throw new Error(`pending settlement refunds lookup failed: ${error.message}`);
+  // Amendment 16: one funding predicate (needsPlatformFunding) for every
+  // base transfer that cannot use its charge as source_transaction.
   const { data: absorbed, error: absorbedError } = await admin
     .from("payments")
-    .select("final_share_cents")
-    .gt("platform_absorbed_cents", 0)
+    .select("final_share_cents, topup_cents, topup_share_cents, prior_refunded_cents, platform_absorbed_cents")
+    .not("final_share_cents", "is", null)
     .in("status", HELD_STATUSES);
   if (absorbedError) throw new Error(`absorbed transfers lookup failed: ${absorbedError.message}`);
+  // Advances and waivers of top-ups come from the platform balance too (C.5).
+  const { data: reserved, error: reservedError } = await admin
+    .from("settlement_topup_transfers")
+    .select("amount_cents")
+    .in("kind", ["advance", "waive"])
+    .eq("status", "pending");
+  if (reservedError) throw new Error(`top-up reservations lookup failed: ${reservedError.message}`);
   const sum = (rows: Array<Record<string, number | null>> | null, key: string) =>
     (rows ?? []).reduce((s, r) => s + (r[key] ?? 0), 0);
-  return sum(refunds as Array<Record<string, number | null>>, "settlement_refund_cents") +
-    sum(absorbed as Array<Record<string, number | null>>, "final_share_cents");
+  const funded = ((absorbed ?? []) as SettlementPaymentRow[])
+    .filter((p) => needsPlatformFunding(p))
+    .reduce((s, p) => s + baseShareCents(p), 0);
+  return sum(refunds as Array<Record<string, number | null>>, "settlement_refund_cents") + funded +
+    sum(reserved as Array<Record<string, number | null>>, "amount_cents");
 }
 
 /** balance_low at most once per Europe/Berlin day (marker on the first ride that waits). */
@@ -685,8 +755,10 @@ export async function transferSettlementShare(
     return "skipped";
   }
 
-  const netted = await netReceivables(admin, current, initiatorId, current.final_share_cents);
-  const amount = settlementTransferCents(current.final_share_cents, netted);
+  // v2: the top-up share is paid by the top-up charge (stripe-topup.ts), not here.
+  const base = baseShareCents(current);
+  const netted = await netReceivables(admin, current, initiatorId, base);
+  const amount = settlementTransferCents(base, netted);
 
   if (amount === 0) {
     // Fully netted (or k = p): nothing moves, the payment is done.
@@ -708,7 +780,7 @@ export async function transferSettlementShare(
     return "zero";
   }
 
-  const absorbed = (current.platform_absorbed_cents ?? 0) > 0;
+  const absorbed = needsPlatformFunding(current);
   const transfer = await stripe.transfers.create(
     {
       amount,
@@ -862,12 +934,20 @@ export async function runReceiptSettlements(
   }
 }
 
+/** v2 inputs of finalCharge (frozen per ride). */
+export interface ChargeTerms {
+  rulesVersion: RulesVersion;
+  seatCapCents: number | null;
+  topupMinCents: number;
+}
+
 /** Frozen amounts of a booking with X = 0 (preview for the capacity check and the balance guard). */
 function previewBookings(
   allocation: AllocationRow[],
   amounts: Map<string, number>,
   seatShareCents: number,
   feePct: number,
+  terms: ChargeTerms,
 ): { finalShares: number[]; refunds: number } {
   const finalShares: number[] = [];
   let refunds = 0;
@@ -881,6 +961,9 @@ function previewBookings(
       persons: a.num_persons,
       resoldPersons: a.resold_persons,
       feePct,
+      rulesVersion: terms.rulesVersion,
+      ...(terms.seatCapCents != null ? { seatCapCents: terms.seatCapCents } : {}),
+      topupMinCents: terms.topupMinCents,
     });
     finalShares.push(fc.final_share_cents);
     refunds += fc.settlement_refund_cents;
@@ -926,7 +1009,7 @@ async function startSettlement(
     for (const p of (data ?? []) as Array<{ id: string; amount_cents: number }>) amountById.set(p.id, p.amount_cents);
   }
   const capacity = allocation[0]?.capacity ?? Math.max(0, ride.seats_total - 1);
-  const preview = previewBookings(allocation, amountById, amounts.seatShareCents, ride.fee_pct);
+  const preview = previewBookings(allocation, amountById, amounts.seatShareCents, ride.fee_pct, chargeTermsOf(s, ride));
   if (allocation.some((a) => a.unassigned_excess > 0) || !withinCapacity(preview.finalShares, amounts.seatShareCents, capacity)) {
     const escalated = await transition(admin, rideId, ["approved"], "escalated", { add_escalation_reasons: ["capacity_invariant"] }, s.version);
     results.settlement_errors++;
@@ -962,6 +1045,18 @@ async function startSettlement(
   return await readSettlement(admin, rideId);
 }
 
+/** The frozen finalCharge inputs of a ride (rules version, seat cap c, top-up minimum). */
+export function chargeTermsOf(
+  s: Pick<ExecSettlement, "rules_version" | "seat_cap_cents">,
+  ride: Pick<RideRow, "topup_min_cents">,
+): ChargeTerms {
+  return {
+    rulesVersion: settlementVersion(s),
+    seatCapCents: s.seat_cap_cents ?? null,
+    topupMinCents: ride.topup_min_cents ?? TOPUP_MIN_CENTS,
+  };
+}
+
 interface PaymentPlanEntry {
   payment: SettlementPaymentRow;
   membership: MembershipRow | undefined;
@@ -995,6 +1090,8 @@ async function executeSettlement(
     return;
   }
   const f = amounts.seatShareCents;
+  const chargeTerms = chargeTermsOf(s, ride);
+  const v2 = chargeTerms.rulesVersion === 2;
 
   // Disputes (P8) and open objections pause both halves (C.2).
   if ((await countOpen(admin, "disputes", rideId)) > 0 || (await countOpen(admin, "receipt_objections", rideId)) > 0) {
@@ -1059,7 +1156,7 @@ async function executeSettlement(
   for (const entry of settle) {
     const p = entry.payment;
     if (p.final_share_cents != null || !HELD_STATUSES.includes(p.status)) continue;
-    const frozen = await freezePayment(admin, stripe, rideId, p, entry.membership, allocationById.get(p.id), f, ride.fee_pct);
+    const frozen = await freezePayment(admin, stripe, rideId, p, entry.membership, allocationById.get(p.id), f, ride.fee_pct, chargeTerms);
     // Not frozen: it left the settlement (refunded by hand, chargeback lost) or
     // changed. Use the row as it is now, so a refunded payment does not hold up
     // refunds_done_at until the next run.
@@ -1077,6 +1174,22 @@ async function executeSettlement(
       detail: `Nach dem Einfrieren: Summe der Anteile über ${f} x ${capacity}. Kein Geld bewegt, bitte von Hand klären.`,
     }, { marker: "alert:capacity:executing" });
     return;
+  }
+
+  // ---- 1b. Top-up rows (v2): one per payment with a Nachbelastung ---------
+  if (v2) {
+    const frozen = settle.map((e) => e.payment).filter((p) => p.final_share_cents != null);
+    await ensureTopupRows(admin, rideId, frozen);
+    const allFrozen = settle.every((e) => e.payment.status === "refunded" || e.payment.final_share_cents != null);
+    const fresh = (await readSettlement(admin, rideId)) ?? s;
+    if (allFrozen && fresh.topup_total_cents == null) {
+      const total = frozen.filter((p) => p.status !== "refunded").reduce((sum, p) => sum + (p.topup_cents ?? 0), 0);
+      const res = await transition(admin, rideId, ["executing"], "executing", {
+        topup_total_cents: total,
+        ...(total === 0 ? { topups_done_at: new Date().toISOString() } : {}),
+      }, fresh.version);
+      if (!res.applied) console.warn("topup_total_cents not set this run", { ride: rideId, reason: res.reason ?? null });
+    }
   }
 
   // ---- 2. Refund half ----------------------------------------------------
@@ -1102,6 +1215,25 @@ async function executeSettlement(
       console.error("Settlement refund step failed: retried next run (lookup first)", {
         ride: rideId, payment: p.id, error: (err as Error).message,
       });
+    }
+  }
+
+  // ---- 2b. Top-up half (v2): off-session charges, links, defaults --------
+  // Charged only after the objection window (the ride is executing) and
+  // never while the booking's own charge has an open chargeback.
+  let topupsResolved = false;
+  if (v2) {
+    const blocked = new Set(settle.filter((e) => e.payment.settlement_refund_status === "blocked_chargeback").map((e) => e.payment.id));
+    const { routeName, emailCtx } = await loadGroup(admin, rideId);
+    try {
+      topupsResolved = (await runTopupsForRide(admin, stripe, rideId, {
+        now: deps.now?.() ?? new Date(),
+        blockedPayments: blocked,
+        charge: { descriptionLabel: `${routeName}, Fahrt am ${emailCtx.departureLabel}` },
+      })).resolved;
+    } catch (err) {
+      results.settlement_errors++;
+      console.error("Top-up half failed: retried next run", { ride: rideId, error: (err as Error).message });
     }
   }
 
@@ -1132,8 +1264,24 @@ async function executeSettlement(
     if (!(await sendPayoutSent(admin, ride, current, f))) mailsOwed = true;
   }
 
+  // ---- 3b. Top-ups done (v2): every top-up resolved for the initiator -----
+  if (v2 && current.topup_total_cents != null && !current.topups_done_at) {
+    if (topupsResolved) {
+      const res = await transition(admin, rideId, ["executing"], "executing", { topups_done_at: new Date().toISOString() }, current.version);
+      if (!res.applied) console.warn("topups_done_at not set this run", { ride: rideId, reason: res.reason ?? null });
+      current = (await readSettlement(admin, rideId)) ?? current;
+    }
+  }
+  if (v2 && current.topups_done_at && (current.topup_total_cents ?? 0) > 0) {
+    const paid = await paidTopupTransfersCents(admin, rideId);
+    if (paid > 0 && !(await sendInitiatorTopupPayout(admin, rideId, paid, "topup_payout_initiator"))) {
+      if ((await markersWithPrefix(admin, rideId, "topup_payout_initiator")).size === 0) mailsOwed = true;
+    }
+  }
+
   // ---- 4. Completion (transition 15) -------------------------------------
   if (!current.refunds_done_at || !current.transfers_done_at || refundPending > 0) return;
+  if (v2 && !current.topups_done_at) return;
   // A result or payout mail could not be queued (enqueue_email failed): stay
   // in 'executing' so the next cron-payout run (every 15 min) sends it. Only
   // 'executing' settlements are ever re-run, so settling now would lose the
@@ -1164,7 +1312,33 @@ async function executeSettlement(
     }
   }
   const settled = await transition(admin, rideId, ["executing"], "settled", {}, null);
-  if (settled.applied) results.settled++;
+  if (settled.applied) {
+    results.settled++;
+    // Amendment 15: the consent "für diese Fahrt" ends with the settlement
+    // (a top-up still unpaid keeps its mandate until it is paid or waived).
+    if (v2) await endRideMandates(admin, stripe, rideId);
+  }
+}
+
+/** End the mandates of a settled ride whose top-up is resolved (or that had none). */
+export async function endRideMandates(admin: Admin, stripe: Stripe | null, rideId: string): Promise<void> {
+  const { data, error } = await admin.from("payment_mandates").select("payment_id").is("ended_at", null)
+    .in("payment_id", (await admin.from("payments").select("id").eq("ride_group_id", rideId)).data?.map((p: { id: string }) => p.id) ?? []);
+  if (error) {
+    console.error("payment_mandates lookup failed", { ride: rideId, error: error.message });
+    return;
+  }
+  const { data: topups } = await admin.from("settlement_topups").select("payment_id, status").eq("ride_group_id", rideId);
+  const open = new Set(((topups ?? []) as Array<{ payment_id: string; status: string }>)
+    .filter((t) => ["scheduled", "processing", "action_required", "defaulted"].includes(t.status)).map((t) => t.payment_id));
+  for (const m of (data ?? []) as Array<{ payment_id: string }>) {
+    if (open.has(m.payment_id)) continue;
+    try {
+      await endMandate(admin, stripe, m.payment_id);
+    } catch (err) {
+      console.warn("Mandate not ended (retried by the top-up tick)", { payment: m.payment_id, error: (err as Error).message });
+    }
+  }
 }
 
 /**
@@ -1180,6 +1354,7 @@ async function freezePayment(
   allocation: AllocationRow | undefined,
   seatShareCents: number,
   feePct: number,
+  terms: ChargeTerms,
 ): Promise<SettlementPaymentRow | null> {
   const chargeId = await chargeIdOf(stripe, payment);
   if (!chargeId) throw new Error(`payment ${payment.id} has no charge: cannot be settled`);
@@ -1197,6 +1372,15 @@ async function freezePayment(
   const persons = allocation?.num_persons ?? membership?.num_persons;
   if (!persons) throw new Error(`payment ${payment.id}: number of persons unknown`);
   if (!allocation) console.warn("Payable payment missing in the resale allocation: k = 0", { ride: rideId, payment: payment.id });
+  const v2 = terms.rulesVersion === 2;
+  // Amendment 8: never more than the rider was told (amount notice) and
+  // consented to (Checkout maximum). No notice: the link mail is the notice.
+  let topupCapCents: number | null = null;
+  if (v2) {
+    const mandate = await readMandateMax(admin, payment.id);
+    const caps = [payment.topup_notified_cents ?? null, mandate].filter((v): v is number => v != null);
+    topupCapCents = caps.length > 0 ? Math.min(...caps) : null;
+  }
   const fc = finalCharge({
     amountCents: payment.amount_cents,
     seatShareCents,
@@ -1204,7 +1388,17 @@ async function freezePayment(
     resoldPersons: allocation?.resold_persons ?? 0,
     feePct,
     priorRefundedCents: charge.amount_refunded,
+    rulesVersion: terms.rulesVersion,
+    ...(terms.seatCapCents != null ? { seatCapCents: terms.seatCapCents } : {}),
+    topupMinCents: terms.topupMinCents,
+    topupCapCents,
   });
+  if (v2 && topupCapCents != null && (fc.topup_waived_cents ?? 0) > 0 && (fc.topup_cents ?? 0) === topupCapCents) {
+    await sendMoneyAlert(admin, "topup_capped", {
+      rideId, paymentId: payment.id,
+      detail: `Nachbelastung auf ${topupCapCents} Cent begrenzt (angekündigt oder eingewilligt), ${fc.topup_waived_cents} Cent trägt die Plattform.`,
+    }, { marker: `alert:topup_capped:${payment.id}` });
+  }
   const refundStatus: SettlementRefundStatus = dispute === "open"
     ? "blocked_chargeback"
     : fc.settlement_refund_cents > 0 ? "pending" : "none";
@@ -1219,6 +1413,14 @@ async function freezePayment(
       platform_absorbed_cents: fc.platform_absorbed_cents,
       resold_persons: allocation?.resold_persons ?? 0,
       settlement_refund_status: refundStatus,
+      ...(v2
+        ? {
+          topup_cents: fc.topup_cents ?? 0,
+          topup_share_cents: fc.topup_share_cents ?? 0,
+          topup_fee_cents: fc.topup_fee_cents ?? 0,
+          topup_waived_cents: fc.topup_waived_cents ?? 0,
+        }
+        : {}),
       ...(payment.stripe_charge_id ? {} : { stripe_charge_id: chargeId }),
     })
     .eq("id", payment.id)
@@ -1231,6 +1433,35 @@ async function freezePayment(
   // Frozen by a concurrent run, or moved on (refunded): use what is there now.
   const fresh = await readPaymentRow(admin, payment.id);
   return fresh && fresh.final_share_cents != null ? fresh : null;
+}
+
+/** payment_mandates.max_topup_cents of a booking, or null without a mandate. */
+async function readMandateMax(admin: Admin, paymentId: string): Promise<number | null> {
+  const { data, error } = await admin.from("payment_mandates").select("max_topup_cents").eq("payment_id", paymentId).maybeSingle();
+  if (error) throw new Error(`payment_mandates read failed (${paymentId}): ${error.message}`);
+  return (data as { max_topup_cents: number } | null)?.max_topup_cents ?? null;
+}
+
+/**
+ * D2.D2 step 1: one settlement_topups row per frozen payment with a top-up
+ * (status scheduled, attempt 1). Idempotent (ON CONFLICT on payment_id);
+ * also heals a crash between the freeze and the insert.
+ */
+export async function ensureTopupRows(admin: Admin, rideId: string, payments: SettlementPaymentRow[]): Promise<number> {
+  const due = payments.filter((p) => (p.topup_cents ?? 0) > 0 && p.status !== "refunded");
+  if (due.length === 0) return 0;
+  const { error } = await admin.from("settlement_topups").upsert(due.map((p) => ({
+    payment_id: p.id,
+    ride_group_id: rideId,
+    user_id: p.user_id,
+    amount_cents: p.topup_cents,
+    share_cents: p.topup_share_cents ?? 0,
+    fee_cents: p.topup_fee_cents ?? 0,
+    status: "scheduled",
+    offsession_attempts: 1,
+  })), { onConflict: "payment_id", ignoreDuplicates: true });
+  if (error) throw new Error(`settlement_topups insert failed (${rideId}): ${error.message}`);
+  return due.length;
 }
 
 /** C.2 steps 4 to 7 (and the blocked_chargeback re-check, the webhook's fallback). */
@@ -1380,9 +1611,21 @@ export const MAIL_RETRY_HOURS = 6;
  * the marker was released): the caller keeps the settlement executing.
  */
 async function sendRiderResults(admin: Admin, rideId: string, s: ExecSettlement, payments: SettlementPaymentRow[]): Promise<boolean> {
+  const v2 = settlementVersion(s) === 2;
+  // v2: a booking with a top-up gets its result once the top-up is charged
+  // off-session ("nachgebucht"); a link payment gets topup_paid_rider instead.
+  const offSessionPaid = new Map<string, boolean>();
+  if (v2 && payments.some((p) => (p.topup_cents ?? 0) > 0)) {
+    const { data, error } = await admin.from("settlement_topups").select("payment_id, status, paid_via").eq("ride_group_id", rideId);
+    if (error) throw new Error(`settlement_topups read failed (${rideId}): ${error.message}`);
+    for (const t of (data ?? []) as Array<{ payment_id: string; status: string; paid_via: string | null }>) {
+      offSessionPaid.set(t.payment_id, t.status === "succeeded" && t.paid_via === "off_session");
+    }
+  }
   const mailable = payments.filter((p) =>
     p.status !== "refunded" && p.final_share_cents != null &&
-    ["none", "pending", "succeeded", "manual_paid"].includes(p.settlement_refund_status ?? "")
+    ["none", "pending", "succeeded", "manual_paid"].includes(p.settlement_refund_status ?? "") &&
+    ((p.topup_cents ?? 0) === 0 || offSessionPaid.get(p.id) === true)
   );
   if (mailable.length === 0) return true;
   const sent = await markersWithPrefix(admin, rideId, "settlement_result_rider:");
@@ -1390,7 +1633,7 @@ async function sendRiderResults(admin: Admin, rideId: string, s: ExecSettlement,
   if (todo.length === 0) return true;
   const profiles = await loadProfiles(admin, [...new Set(todo.map((p) => p.user_id))]);
   const { emailCtx } = await loadGroup(admin, rideId);
-  const counted = s.counted_amount_cents ?? Math.min(s.approved_amount_cents ?? 0, s.r_cap_cents);
+  const counted = s.counted_amount_cents ?? Math.min(s.approved_amount_cents ?? 0, v2 ? s.r_max_cents ?? s.r_cap_cents : s.r_cap_cents);
   let unsent = 0;
   for (const p of todo) {
     const to = profiles.get(p.user_id)?.email;
@@ -1405,6 +1648,12 @@ async function sendRiderResults(admin: Admin, rideId: string, s: ExecSettlement,
       refundCents: p.settlement_refund_cents ?? 0,
       resold: (p.resold_persons ?? 0) > 0,
       basis: s.decision === "settle_no_receipt" ? "no_receipt" : "receipt",
+      rulesVersion: v2 ? 2 : 1,
+      topupCents: p.topup_cents ?? 0,
+      topupShareCents: p.topup_share_cents ?? 0,
+      topupFeeCents: p.topup_fee_cents ?? 0,
+      upfrontCents: p.amount_cents,
+      rMaxCents: s.r_max_cents ?? null,
     }]);
     if (!queued) unsent++;
   }

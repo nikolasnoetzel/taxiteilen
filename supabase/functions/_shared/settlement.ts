@@ -16,6 +16,15 @@
 // settlement_upfront, settlement_final_charge, route_richtpreis,
 // settlement_transition_allowed, settlement_refund_transition_allowed and the
 // settlement_config defaults. The SQL harness compares them on random inputs.
+//
+// Rules version 2 ("demokratische Abrechnung", owner decisions 17.12.2026,
+// design D2): 20 % buffer, seat amounts rounded UP to the cent, and a fare
+// above the cap is split equally over all seats up to R_max = 1,5 x R; every
+// booking pays its extra share as a top-up (Nachbelastung). SQL mirrors in
+// migration 20261217100000_democratic_settlement.sql: settlement_ceil_div,
+// settlement_terms_v2, settlement_fare_range, settlement_final_charge_v2,
+// topup_transition_allowed. Version 1 (the capped model) stays for rides
+// frozen with it.
 import { PLATFORM_FEE_PERCENT } from "./pricing.ts";
 
 // ===========================================================================
@@ -25,7 +34,30 @@ import { PLATFORM_FEE_PERCENT } from "./pricing.ts";
 /** Platform fee on the share (frozen per ride as ride_groups.fee_pct). */
 export const SETTLEMENT_FEE_PCT = PLATFORM_FEE_PERCENT;
 /** Buffer on new receipt rides (frozen per ride as ride_groups.buffer_pct). */
-export const SETTLEMENT_BUFFER_PCT = 10;
+export const SETTLEMENT_BUFFER_PCT = 20;
+/**
+ * Settlement rules of a ride (ride_groups.settlement_rules_version, frozen at
+ * create-ride). 1 = capped model (the initiator carries a fare above the cap),
+ * 2 = democratic model (Nachbelastung above the cap, D2.A).
+ */
+export type RulesVersion = 1 | 2;
+/** Rules version of new receipt rides. */
+export const SETTLEMENT_RULES_VERSION: RulesVersion = 2;
+/** D2.A2: the highest fare split at all, in % of R (frozen as ride_groups.topup_max_pct). */
+export const TOPUP_MAX_PCT = 150;
+/** Upper bound of topup_max_pct (ride_groups_topup_terms). */
+export const TOPUP_MAX_PCT_LIMIT = 300;
+/** D2.A4: smaller top-ups are not charged; the platform carries them (Stripe minimum charge). */
+export const TOPUP_MIN_CENTS = 50;
+/** D2.C2: deadline of the payment link after a failed off-session charge. */
+export const TOPUP_PAYMENT_DAYS = 7;
+/** Version of the off-session consent text in Checkout (payment_mandates.consent_version). */
+export const OFFSESSION_CONSENT_VERSION = "topup-1";
+
+/** Rules version from a database value (column default 1). */
+export function rulesVersionOf(value: unknown): RulesVersion {
+  return Number(value) === 2 ? 2 : 1;
+}
 /** From this many offered seats a ride uses the large-vehicle Richtpreis (A.2). */
 export const LARGE_VEHICLE_MIN_SEATS = 5;
 /** G.2 initiator_velocity: this many receipts in 30 days is a soft signal. */
@@ -104,8 +136,24 @@ export const SETTLEMENT_CONFIG_DEFAULTS = {
   ai_provider: null as string | null,
   image_retention_days: 180,
   rule_set_version: "2026-12-r2",
-  /** TERMS_VERSION_RECEIPT (H.3): the AGB version that introduces § 5 Abrechnung nach Beleg. */
-  terms_version_receipt: "receipt-1",
+  /** TERMS_VERSION_RECEIPT (H.3): the AGB version with § 5 Abrechnung nach Beleg (receipt-2: Nachbelastung). */
+  terms_version_receipt: "receipt-2",
+  /** D2: rules version of new receipt rides (frozen per ride). */
+  settlement_rules_version: SETTLEMENT_RULES_VERSION as number,
+  /** D2.A2: highest fare split, % of R (frozen per ride). */
+  topup_max_pct: TOPUP_MAX_PCT,
+  /** D2.A4: smaller top-ups are waived (frozen per ride as ride_groups.topup_min_cents). */
+  topup_min_cents: TOPUP_MIN_CENTS,
+  /** D2.C2: days to pay through the link after a failed off-session charge. */
+  topup_payment_days: TOPUP_PAYMENT_DAYS,
+  /** D2.D2: reminders this many days after the failed charge. */
+  topup_reminder_days: [2, 6] as number[],
+  /** D2.F Q1: after the deadline the platform advances the open share to the initiator (up to the ride's fees). */
+  topup_default_advance_enabled: true,
+  /** D2.F Q5: strike topup_unpaid after the deadline. */
+  topup_default_strike: true,
+  /** Version of the off-session consent text in Checkout. */
+  offsession_consent_version: OFFSESSION_CONSENT_VERSION,
 };
 
 export type SettlementConfig = typeof SETTLEMENT_CONFIG_DEFAULTS;
@@ -250,6 +298,13 @@ export function routeSeedRange(route: RoutePricing, direction: RideDirection, ve
   return { lowCents: low + add, highCents: high + add };
 }
 
+/** D2.A1: a/b rounded up, for a >= 0, b > 0 (v2 seat amounts). SQL: settlement_ceil_div. */
+export function ceilDiv(a: number, b: number): number {
+  assertInt("ceilDiv numerator", a, 0);
+  assertInt("ceilDiv denominator", b, 1);
+  return Math.floor((a + b - 1) / b);
+}
+
 export interface SettlementTerms {
   /** R, frozen on the ride */
   richtpreisCents: number;
@@ -257,29 +312,71 @@ export interface SettlementTerms {
   seats: number;
   feePct: number;
   bufferPct: number;
-  /** s = divRound(R, N): seat share at Richtpreis (= seat_price_cents) */
+  /** s: seat share at Richtpreis (= seat_price_cents); v1 divRound(R, N), v2 ceilDiv(R, N) */
   seatShareCents: number;
-  /** R_cap = floor(R * (100 + buffer) / 100): highest fare that is split */
+  /** R_cap = floor(R * (100 + buffer) / 100): the fare the upfront payment covers */
   rCapCents: number;
-  /** c = divRound(R_cap, N): seat cap (ride_groups.seat_cap_cents) */
+  /** c: seat cap (ride_groups.seat_cap_cents); v1 divRound(R_cap, N), v2 ceilDiv(R_cap, N) */
   seatCapCents: number;
+  /** rules version (D2.0 #1) */
+  rulesVersion: RulesVersion;
+  /** v2: mu, % of R (>= 100 + buffer); null in v1 */
+  topupMaxPct: number | null;
+  /** v2: R_max = floor(R * mu / 100), the highest fare split at all; null in v1 */
+  rMaxCents: number | null;
+  /** v2: top-ups below this are waived (frozen per ride); 0 in v1 */
+  topupMinCents: number;
 }
 
-/** A.2: ride-level terms, frozen at create-ride. */
+export interface SettlementTermsOptions {
+  rulesVersion?: RulesVersion;
+  /** v2 only; raised to 100 + buffer when below (D2 amendment 23) */
+  topupMaxPct?: number;
+  /** v2 only */
+  topupMinCents?: number;
+}
+
+/**
+ * A.2 / D2.A2: ride-level terms, frozen at create-ride. Without options these
+ * are the terms of a NEW ride (rules version 2, buffer 20 %, mu 150 %).
+ */
 export function settlementTerms(
   richtpreisCents: number,
   seats: number,
   feePct: number = SETTLEMENT_FEE_PCT,
   bufferPct: number = SETTLEMENT_BUFFER_PCT,
+  opts: SettlementTermsOptions = {},
 ): SettlementTerms {
   assertInt("Richtpreis", richtpreisCents, 1);
   if (!Number.isInteger(seats) || seats < 2 || seats > 8) throw new Error("seats must be 2..8");
   assertInt("fee_pct", feePct, 0);
   assertInt("buffer_pct", bufferPct, 0);
-  const seatShareCents = divRound(richtpreisCents, seats);
+  const rulesVersion = opts.rulesVersion ?? SETTLEMENT_RULES_VERSION;
   const rCapCents = Math.floor((richtpreisCents * (100 + bufferPct)) / 100);
-  const seatCapCents = divRound(rCapCents, seats);
-  return { richtpreisCents, seats, feePct, bufferPct, seatShareCents, rCapCents, seatCapCents };
+  if (rulesVersion === 1) {
+    return {
+      richtpreisCents, seats, feePct, bufferPct,
+      seatShareCents: divRound(richtpreisCents, seats),
+      rCapCents,
+      seatCapCents: divRound(rCapCents, seats),
+      rulesVersion: 1, topupMaxPct: null, rMaxCents: null, topupMinCents: 0,
+    };
+  }
+  const topupMaxPct = Math.max(opts.topupMaxPct ?? TOPUP_MAX_PCT, 100 + bufferPct);
+  assertInt("topup_max_pct", topupMaxPct, 100);
+  if (topupMaxPct > TOPUP_MAX_PCT_LIMIT) throw new Error(`topup_max_pct must be <= ${TOPUP_MAX_PCT_LIMIT}`);
+  const topupMinCents = opts.topupMinCents ?? TOPUP_MIN_CENTS;
+  assertInt("topup_min_cents", topupMinCents, 0);
+  return {
+    richtpreisCents, seats, feePct, bufferPct,
+    seatShareCents: ceilDiv(richtpreisCents, seats),
+    rCapCents,
+    seatCapCents: ceilDiv(rCapCents, seats),
+    rulesVersion: 2,
+    topupMaxPct,
+    rMaxCents: Math.floor((richtpreisCents * topupMaxPct) / 100),
+    topupMinCents,
+  };
 }
 
 export interface UpfrontCharge {
@@ -294,8 +391,9 @@ export interface UpfrontCharge {
 }
 
 /**
- * A.3: upfront amount of a booking of p persons. amount = cap_total, so the
- * upfront amount is the highest final amount possible (refund >= 0 always).
+ * A.3: upfront amount of a booking of p persons. amount = cap_total: the cost
+ * of the booking at fare R_cap (v1: the highest final amount; v2: a higher
+ * fare is charged as a top-up, D2.A4).
  */
 export function upfrontCharge(terms: Pick<SettlementTerms, "seatShareCents" | "seatCapCents" | "feePct">, persons: number): UpfrontCharge {
   if (!Number.isInteger(persons) || persons < 1 || persons > 7) throw new Error("num_persons must be 1..7");
@@ -318,23 +416,33 @@ export function sharedFare(totalCents: number, tipCents = 0, privateExtraCents =
   return totalCents - tipCents - privateExtraCents;
 }
 
+type CountTerms = Pick<SettlementTerms, "richtpreisCents" | "rCapCents"> &
+  Partial<Pick<SettlementTerms, "rulesVersion" | "rMaxCents">>;
+
+/** The highest fare split: v1 R_cap, v2 R_max. */
+export function splitLimitCents(terms: CountTerms): number {
+  return (terms.rulesVersion ?? SETTLEMENT_RULES_VERSION) === 2 && terms.rMaxCents != null
+    ? terms.rMaxCents
+    : terms.rCapCents;
+}
+
 /**
- * A.4 F_eff: the counted fare. min(F, R_cap); a late receipt approved out of
- * no_receipt_hold counts at most R (A.9).
+ * A.4 / D2.A4 F_eff: the counted fare. v1 min(F, R_cap), v2 min(F, R_max);
+ * a late receipt approved out of no_receipt_hold counts at most R (A.9).
  */
 export function countedFare(
   sharedFareCents: number,
-  terms: Pick<SettlementTerms, "richtpreisCents" | "rCapCents">,
+  terms: CountTerms,
   opts: { lateFromHold?: boolean } = {},
 ): number {
   assertInt("shared fare", sharedFareCents, 1);
-  const limit = opts.lateFromHold ? Math.min(terms.richtpreisCents, terms.rCapCents) : terms.rCapCents;
-  return Math.min(sharedFareCents, limit);
+  const limit = splitLimitCents(terms);
+  return Math.min(sharedFareCents, opts.lateFromHold ? Math.min(terms.richtpreisCents, limit) : limit);
 }
 
-/** A.4 f = divRound(F_eff, N): final seat share. */
-export function finalSeatShare(countedFareCents: number, seats: number): number {
-  return divRound(countedFareCents, seats);
+/** A.4 f: final seat share; v1 divRound(F_eff, N), v2 ceilDiv(F_eff, N) (D2.0 #3). */
+export function finalSeatShare(countedFareCents: number, seats: number, rulesVersion: RulesVersion = SETTLEMENT_RULES_VERSION): number {
+  return rulesVersion === 2 ? ceilDiv(countedFareCents, seats) : divRound(countedFareCents, seats);
 }
 
 export interface FinalChargeInput {
@@ -349,6 +457,18 @@ export interface FinalChargeInput {
   feePct: number;
   /** X: refunded by hand before the freeze (A.7) */
   priorRefundedCents?: number;
+  /** rules version of the ride (default: the current one, 2) */
+  rulesVersion?: RulesVersion;
+  /** v2: c, the seat cap (needed when the fare is above the cap) */
+  seatCapCents?: number;
+  /** v2: top-ups below this are waived (ride_groups.topup_min_cents) */
+  topupMinCents?: number;
+  /**
+   * v2 (D2 amendment 8): the most this booking may be charged as a top-up
+   * (min of the amount in the rider's notice and the Checkout consent). The
+   * rest is waived (absorbed by the platform). null/undefined: no cap.
+   */
+  topupCapCents?: number | null;
 }
 
 export interface FinalCharge {
@@ -356,16 +476,28 @@ export interface FinalCharge {
   final_fee_cents: number;
   settlement_refund_cents: number;
   platform_absorbed_cents: number;
+  /** v2 only (undefined in v1): the top-up charged after the ride */
+  topup_cents?: number;
+  /** v2: share part of the top-up (goes to the initiator) */
+  topup_share_cents?: number;
+  /** v2: fee part of the top-up */
+  topup_fee_cents?: number;
+  /** v2: top-up not charged (below the minimum or above the consent cap), carried by the platform */
+  topup_waived_cents?: number;
 }
 
 /**
- * A.4 per booking. Throws when the final amount would exceed the upfront
- * amount: riders are never charged more, there is no second charge.
- * Invariant: share + fee + refund + X = amount + absorbed, all terms >= 0.
+ * A.4 / D2.A4 per booking.
+ * v1: throws when the final amount would exceed the upfront amount.
+ * v2: the difference is a top-up (Nachbelastung), split into a share part (to
+ * the initiator) and a fee part; below topupMinCents (or above topupCapCents)
+ * it is waived and absorbed by the platform.
+ * Invariant: share + fee + refund + X = amount + absorbed + topup, all >= 0.
  */
 export function finalCharge(input: FinalChargeInput): FinalCharge {
   const k = input.resoldPersons ?? 0;
   const x = input.priorRefundedCents ?? 0;
+  const version = input.rulesVersion ?? SETTLEMENT_RULES_VERSION;
   assertInt("amount_cents", input.amountCents, 0);
   assertInt("final seat share", input.seatShareCents, 0);
   assertInt("persons", input.persons, 1);
@@ -376,10 +508,49 @@ export function finalCharge(input: FinalChargeInput): FinalCharge {
   const final_share_cents = input.seatShareCents * (input.persons - k);
   const final_fee_cents = divRound(input.seatShareCents * input.persons * input.feePct, 100);
   const gap = input.amountCents - final_share_cents - final_fee_cents;
-  if (gap < 0) throw new Error("never_charge_more: final amount exceeds the upfront amount");
-  const settlement_refund_cents = Math.max(0, gap - x);
-  const platform_absorbed_cents = Math.max(0, x - gap);
-  return { final_share_cents, final_fee_cents, settlement_refund_cents, platform_absorbed_cents };
+  if (version === 1) {
+    if (gap < 0) throw new Error("never_charge_more: final amount exceeds the upfront amount");
+    return {
+      final_share_cents, final_fee_cents,
+      settlement_refund_cents: Math.max(0, gap - x),
+      platform_absorbed_cents: Math.max(0, x - gap),
+    };
+  }
+  if (gap >= 0) {
+    return {
+      final_share_cents, final_fee_cents,
+      settlement_refund_cents: Math.max(0, gap - x),
+      platform_absorbed_cents: Math.max(0, x - gap),
+      topup_cents: 0, topup_share_cents: 0, topup_fee_cents: 0, topup_waived_cents: 0,
+    };
+  }
+  if (input.seatCapCents == null) throw new Error("seatCapCents is required for a fare above the cap");
+  assertInt("seat cap", input.seatCapCents, 0);
+  const min = input.topupMinCents ?? TOPUP_MIN_CENTS;
+  assertInt("topup_min_cents", min, 0);
+  const due = -gap;
+  const capFee = divRound(input.seatCapCents * input.persons * input.feePct, 100);
+  const feeDue = Math.min(due, Math.max(0, final_fee_cents - capFee));
+  const shareDue = due - feeDue;
+  let topup = due < min ? 0 : due;
+  const cap = input.topupCapCents;
+  if (cap != null) {
+    assertInt("topup cap", cap, 0);
+    if (topup > cap) topup = cap < min ? 0 : cap;
+  }
+  // A reduced top-up gives up the platform fee first: the initiator's share
+  // part is charged before the fee part.
+  const topupShare = Math.min(topup, shareDue);
+  const waived = due - topup;
+  return {
+    final_share_cents, final_fee_cents,
+    settlement_refund_cents: 0,
+    platform_absorbed_cents: x + waived,
+    topup_cents: topup,
+    topup_share_cents: topupShare,
+    topup_fee_cents: topup - topupShare,
+    topup_waived_cents: waived,
+  };
 }
 
 /** Booking kinds that hold a seat for the settlement (A.6). */
@@ -440,6 +611,8 @@ export function allocateResoldPersons(bookings: HeldBooking[], capacity: number)
 export interface SettlementBooking extends HeldBooking {
   amountCents: number;
   priorRefundedCents?: number;
+  /** v2 (amendment 8): top-up cap of this booking, see FinalChargeInput.topupCapCents */
+  topupCapCents?: number | null;
 }
 
 export interface RideSettlementPlan {
@@ -455,25 +628,33 @@ export interface RideSettlementPlan {
   feeTotalCents: number;
   refundTotalCents: number;
   absorbedTotalCents: number;
+  /** v2: sum of the top-ups charged after the ride (0 in v1) */
+  topupTotalCents: number;
+  /** v2: sum of the top-ups waived (0 in v1) */
+  waivedTotalCents: number;
 }
+
+type PlanTerms = Pick<SettlementTerms, "richtpreisCents" | "rCapCents" | "seats" | "feePct"> &
+  Partial<Pick<SettlementTerms, "rulesVersion" | "rMaxCents" | "seatCapCents" | "topupMinCents">>;
 
 /**
  * A.4 to A.6 for a whole ride: freeze amounts for every held booking. Used by
  * cron-payout's freeze step and by the tests' conservation checks.
  */
 export function planRideSettlement(input: {
-  terms: Pick<SettlementTerms, "richtpreisCents" | "rCapCents" | "seats" | "feePct">;
+  terms: PlanTerms;
   initiatorPersons: number;
   sharedFareCents: number;
   lateFromHold?: boolean;
   bookings: SettlementBooking[];
 }): RideSettlementPlan {
   const { terms } = input;
+  const version = terms.rulesVersion ?? SETTLEMENT_RULES_VERSION;
   assertInt("initiator persons", input.initiatorPersons, 1);
   if (input.initiatorPersons >= terms.seats) throw new Error("initiator persons must leave room for riders");
   const capacity = terms.seats - input.initiatorPersons;
-  const countedFareCents = countedFare(input.sharedFareCents, terms, { lateFromHold: input.lateFromHold });
-  const seatShareCents = finalSeatShare(countedFareCents, terms.seats);
+  const countedFareCents = countedFare(input.sharedFareCents, { ...terms, rulesVersion: version }, { lateFromHold: input.lateFromHold });
+  const seatShareCents = finalSeatShare(countedFareCents, terms.seats, version);
   const allocation = allocateResoldPersons(input.bookings, capacity);
   const bookings = input.bookings.map((b) => {
     const k = allocation.resold[b.id] ?? 0;
@@ -484,6 +665,10 @@ export function planRideSettlement(input: {
       resoldPersons: k,
       feePct: terms.feePct,
       priorRefundedCents: b.priorRefundedCents ?? 0,
+      rulesVersion: version,
+      seatCapCents: terms.seatCapCents,
+      topupMinCents: terms.topupMinCents,
+      topupCapCents: b.topupCapCents,
     });
     return { id: b.id, resold_persons: k, ...charge };
   });
@@ -502,7 +687,140 @@ export function planRideSettlement(input: {
     feeTotalCents: sum((b) => b.final_fee_cents),
     refundTotalCents: sum((b) => b.settlement_refund_cents),
     absorbedTotalCents: sum((b) => b.platform_absorbed_cents),
+    topupTotalCents: sum((b) => b.topup_cents ?? 0),
+    waivedTotalCents: sum((b) => b.topup_waived_cents ?? 0),
   };
+}
+
+// ---------------------------------------------------------------------------
+// D2.A Price display helpers (single source for checkout, UI, docs and tests)
+// ---------------------------------------------------------------------------
+
+/** The fare range of a ride (frozen as ride_groups.fare_range_low/high_cents). */
+export interface FareRange {
+  lowCents: number;
+  highCents: number;
+}
+
+/**
+ * D2.A2 price range: L = min(R, fare_low + surcharge), else
+ * floor(R * (200 - buffer) / 200); H = clamp(fare_high + surcharge, R, R_max),
+ * else R_cap. v1 rides clamp H to R_cap. SQL: settlement_fare_range.
+ */
+export function fareRange(
+  route: RoutePricing,
+  direction: RideDirection,
+  seats: number,
+  terms: Pick<SettlementTerms, "richtpreisCents" | "rCapCents" | "bufferPct"> & Partial<Pick<SettlementTerms, "rMaxCents">>,
+): FareRange {
+  const R = terms.richtpreisCents;
+  const add = vehicleClassFor(seats) === "large" ? route.large_vehicle_surcharge_cents ?? 0 : 0;
+  const low = routeFareLow(route, direction);
+  const high = (direction === "to_hub" ? route.fare_high_to_hub_cents : route.fare_high_from_hub_cents) ?? null;
+  const upper = terms.rMaxCents ?? terms.rCapCents;
+  const lowCents = low != null ? Math.min(R, low + add) : Math.floor((R * (200 - terms.bufferPct)) / 200);
+  const highCents = high != null ? Math.min(Math.max(high + add, R), upper) : terms.rCapCents;
+  return { lowCents: Math.max(1, lowCents), highCents };
+}
+
+/** What one booking pays in the end at a given fare (X = 0, no resale). */
+export interface FareOutcome {
+  fareCents: number;
+  countedCents: number;
+  seatShareCents: number;
+  shareCents: number;
+  feeCents: number;
+  /** share + fee: what the booking costs in the end */
+  totalCents: number;
+  /** the upfront amount ("Heute zahlst du") */
+  amountCents: number;
+  refundCents: number;
+  topupCents: number;
+  topupShareCents: number;
+  topupFeeCents: number;
+  waivedCents: number;
+  /** v2: the fare is above R_max, only R_max is split */
+  aboveLimit: boolean;
+}
+
+/** D2.A4: the outcome of a booking of `persons` at fare F (shown in examples and the checkout). */
+export function outcomeAt(terms: SettlementTerms, persons: number, fareCents: number): FareOutcome {
+  const amountCents = upfrontCharge(terms, persons).amount_cents;
+  const countedCents = countedFare(fareCents, terms);
+  const f = finalSeatShare(countedCents, terms.seats, terms.rulesVersion);
+  const c = finalCharge({
+    amountCents, seatShareCents: f, persons, feePct: terms.feePct,
+    rulesVersion: terms.rulesVersion, seatCapCents: terms.seatCapCents, topupMinCents: terms.topupMinCents,
+  });
+  return {
+    fareCents,
+    countedCents,
+    seatShareCents: f,
+    shareCents: c.final_share_cents,
+    feeCents: c.final_fee_cents,
+    // What the rider is out of pocket: upfront + top-up - refund (a waived
+    // top-up is not charged).
+    totalCents: amountCents + (c.topup_cents ?? 0) - c.settlement_refund_cents,
+    amountCents,
+    refundCents: c.settlement_refund_cents,
+    topupCents: c.topup_cents ?? 0,
+    topupShareCents: c.topup_share_cents ?? 0,
+    topupFeeCents: c.topup_fee_cents ?? 0,
+    waivedCents: c.topup_waived_cents ?? 0,
+    aboveLimit: terms.rMaxCents != null && fareCents > terms.rMaxCents,
+  };
+}
+
+/** D2.A4 invariant 8: the most a booking can cost in the end (v2: at R_max; v1: the upfront amount). */
+export function maxTotal(terms: SettlementTerms, persons: number): number {
+  if (terms.rulesVersion !== 2 || terms.rMaxCents == null) return upfrontCharge(terms, persons).amount_cents;
+  const share = ceilDiv(terms.rMaxCents, terms.seats) * persons;
+  return share + divRound(share * terms.feePct, 100);
+}
+
+/** D2.A4 invariant 8: the highest possible top-up of a booking (named in the Checkout consent). */
+export function maxTopup(terms: SettlementTerms, persons: number): number {
+  return Math.max(0, maxTotal(terms, persons) - upfrontCharge(terms, persons).amount_cents);
+}
+
+/** Per-person cost range for a fare range: what one person pays in the end at L and at H. */
+export function priceRange(terms: SettlementTerms, range: FareRange, persons = 1): FareRange {
+  return {
+    lowCents: outcomeAt(terms, persons, range.lowCents).totalCents,
+    highCents: outcomeAt(terms, persons, range.highCents).totalCents,
+  };
+}
+
+/**
+ * D2.E1: the above-cap example fare: 1,3 x R rounded up to 10 EUR (R >= 100 EUR),
+ * 5 EUR (R >= 30 EUR) or 1 EUR steps, kept inside (R_cap, R_max]. null in v1.
+ * Kiel (R 160 EUR): 210 EUR.
+ */
+export function aboveCapExampleFare(terms: SettlementTerms): number | null {
+  if (terms.rulesVersion !== 2 || terms.rMaxCents == null || terms.rMaxCents <= terms.rCapCents) return null;
+  const R = terms.richtpreisCents;
+  const step = R >= 10_000 ? 1_000 : R >= 3_000 ? 500 : 100;
+  let fare = Math.ceil(Math.ceil((R * 13) / 10) / step) * step;
+  if (fare <= terms.rCapCents) fare = Math.ceil((terms.rCapCents + 1) / step) * step;
+  return Math.min(fare, terms.rMaxCents);
+}
+
+export type ExampleRowKind = "below" | "richtpreis" | "cap" | "above_cap";
+
+/**
+ * D2.D7 example table "So rechnen wir ab": fares 0,75 R, R, R_cap and (v2)
+ * the above-cap example. Labels stay in the frontend.
+ */
+export function exampleRows(terms: SettlementTerms, persons = 1): Array<FareOutcome & { kind: ExampleRowKind }> {
+  const R = terms.richtpreisCents;
+  const rows: Array<FareOutcome & { kind: ExampleRowKind }> = [
+    { kind: "below", ...outcomeAt(terms, persons, Math.max(1, Math.floor((R * 75) / 100))) },
+    { kind: "richtpreis", ...outcomeAt(terms, persons, R) },
+    { kind: "cap", ...outcomeAt(terms, persons, terms.rCapCents) },
+  ];
+  const above = aboveCapExampleFare(terms);
+  if (above != null) rows.push({ kind: "above_cap", ...outcomeAt(terms, persons, above) });
+  return rows;
 }
 
 /**
@@ -668,6 +986,128 @@ export function nextRefundStatus(
   if (current === to) return "unchanged";
   if (STICKY_REFUND_STATUSES.includes(current) && (to === "succeeded" || to === "pending")) return "ignored_sticky";
   return REFUND_TRANSITIONS[current].includes(to) ? "applied" : "not_allowed";
+}
+
+// ---------------------------------------------------------------------------
+// D2.D1 Top-up (Nachbelastung) states. SQL mirror: topup_transition_allowed,
+// set_topup_status (migration 20261217100000).
+// ---------------------------------------------------------------------------
+
+export const TOPUP_STATUSES = [
+  "scheduled", "processing", "succeeded", "action_required", "defaulted", "waived", "canceled",
+] as const;
+export type TopupStatus = (typeof TOPUP_STATUSES)[number];
+/** Open claims: block account deletion (all) and bookings (action_required, defaulted; amendment 14). */
+export const OPEN_TOPUP_STATUSES: readonly TopupStatus[] = ["scheduled", "processing", "action_required", "defaulted"];
+/** The rider must act (link payment): these block new bookings, rides and takeovers. */
+export const RIDER_OWED_TOPUP_STATUSES: readonly TopupStatus[] = ["action_required", "defaulted"];
+/** Never left on a stale or late event. */
+export const TERMINAL_TOPUP_STATUSES: readonly TopupStatus[] = ["succeeded", "waived", "canceled"];
+
+export const TOPUP_TRANSITIONS: Readonly<Record<TopupStatus, readonly TopupStatus[]>> = {
+  scheduled: ["processing", "succeeded", "action_required", "canceled"],
+  processing: ["succeeded", "action_required"],
+  // -> scheduled: only an admin (retry_off_session, D2.D4)
+  action_required: ["succeeded", "defaulted", "waived", "canceled", "scheduled"],
+  defaulted: ["succeeded", "waived"],
+  succeeded: [],
+  waived: [],
+  canceled: [],
+};
+/** Edges only an admin may take. */
+export const ADMIN_ONLY_TOPUP_TRANSITIONS: ReadonlyArray<readonly [TopupStatus, TopupStatus]> = [["action_required", "scheduled"]];
+
+export type TopupActorKind = "admin" | "cron" | "system" | "webhook";
+
+export function canTopupTransition(from: TopupStatus, to: TopupStatus, actorKind: TopupActorKind = "system"): boolean {
+  if (!TOPUP_TRANSITIONS[from]?.includes(to)) return false;
+  if (ADMIN_ONLY_TOPUP_TRANSITIONS.some(([a, b]) => a === from && b === to)) return actorKind === "admin";
+  return true;
+}
+
+export type TopupStatusOutcome = "applied" | "unchanged" | "ignored_stale" | "ignored_sticky" | "not_allowed";
+
+/**
+ * D2.D1 / amendment 7: the top-up status machine (mirror of set_topup_status).
+ * Terminal states never move. An event older than the last applied one is
+ * ignored, except a transition into 'succeeded' (money arrived: stickiness is
+ * enough). Cron and admin calls pass no event time.
+ */
+export function nextTopupStatus(
+  current: TopupStatus,
+  to: TopupStatus,
+  opts: { actorKind?: TopupActorKind; eventCreatedAt?: string | Date | null; lastEventAt?: string | Date | null } = {},
+): TopupStatusOutcome {
+  if (current === to) return "unchanged";
+  if (TERMINAL_TOPUP_STATUSES.includes(current)) return "ignored_sticky";
+  const created = toMs(opts.eventCreatedAt);
+  const last = toMs(opts.lastEventAt);
+  if (to !== "succeeded" && created !== null && last !== null && created <= last) return "ignored_stale";
+  return canTopupTransition(current, to, opts.actorKind ?? "system") ? "applied" : "not_allowed";
+}
+
+export type TopupTransferKind = "share" | "advance" | "waive";
+
+export interface TopupTransferRow {
+  kind: TopupTransferKind;
+  amount_cents: number;
+  status: "pending" | "paid" | "failed" | "reversed";
+}
+
+/** Cents of the top-up share already with the initiator, or reserved for a transfer in flight (amendment 3). */
+export function topupTransferredCents(rows: readonly TopupTransferRow[], opts: { includePending?: boolean } = {}): number {
+  return rows
+    .filter((r) => r.status === "paid" || (opts.includePending !== false && r.status === "pending"))
+    .reduce((s, r) => s + r.amount_cents, 0);
+}
+
+/**
+ * D2.D1 "resolved for the initiator": the top-up no longer holds up the
+ * settlement. succeeded (no open dispute) or waived: the share is fully
+ * transferred; defaulted (or a lost dispute): the advance was made, or the
+ * advance is switched off; canceled: always.
+ */
+export function topupResolvedForInitiator(
+  topup: { status: TopupStatus; share_cents: number; dispute_status?: string | null },
+  transfers: readonly TopupTransferRow[],
+  opts: { advanceEnabled?: boolean } = {},
+): boolean {
+  const paid = topupTransferredCents(transfers, { includePending: false });
+  const advanceDone = transfers.some((t) => t.kind === "advance" && t.status === "paid");
+  const advanceEnabled = opts.advanceEnabled ?? true;
+  switch (topup.status) {
+    case "canceled":
+      return true;
+    case "succeeded":
+      if (topup.dispute_status === "open") return false;
+      if (paid >= topup.share_cents) return true;
+      return topup.dispute_status === "lost" && (advanceDone || !advanceEnabled);
+    case "waived":
+      return paid >= topup.share_cents;
+    case "defaulted":
+      return paid >= topup.share_cents || advanceDone || !advanceEnabled;
+    default:
+      return false;
+  }
+}
+
+/**
+ * D2.A5 advance budget of a ride: the platform fees it keeps (final fees minus
+ * fees of top-ups not collected, absorbed amounts and earlier advances).
+ * SQL: topup_advance_budget.
+ */
+export function advanceBudget(input: {
+  finalFeesCents: number;
+  uncollectedTopupFeesCents: number;
+  absorbedCents: number;
+  advancesCents: number;
+}): number {
+  return Math.max(0, input.finalFeesCents - input.uncollectedTopupFeesCents - input.absorbedCents - input.advancesCents);
+}
+
+/** D2.C5: the advance of one defaulted top-up: min(share still owed, budget). */
+export function advanceAmount(shareOwedCents: number, budgetCents: number): number {
+  return Math.max(0, Math.min(shareOwedCents, budgetCents));
 }
 
 function toMs(value: string | Date | null | undefined): number | null {
@@ -870,7 +1310,8 @@ export const CHECK_DEFS = {
   duplicate_exact: { severity: "hard", label: "Gleiche Datei schon bei anderer Fahrt" },
   duplicate_content: { severity: "hard", label: "Gleicher Beleg schon bei anderer Fahrt" },
   duplicate_near: { severity: "soft", label: "Ähnliches Bild bei anderer Fahrt (Hinweis)" },
-  amount_within_cap: { severity: "hard", label: "Höchstens Richtpreis + 10 %" },
+  amount_within_cap: { severity: "hard", label: "Höchstens Obergrenze (Richtpreis + Puffer), darüber nur mit Admin" },
+  amount_within_topup_limit: { severity: "hard", label: "Höchstens 1,5-facher Richtpreis" },
   amount_within_quote: { severity: "hard", label: "Höchstens zugesagter Preis + 5 %" },
   amount_plausible: { severity: "hard", label: "Passt zu echten Fahrten dieser Strecke" },
   amount_low: { severity: "soft", label: "Deutlich unter dem Richtpreis" },
@@ -925,6 +1366,8 @@ export interface CheckInput {
   ride: {
     richtpreisCents: number;
     rCapCents: number;
+    /** v2: R_max (amount_within_topup_limit); null/absent in v1 */
+    rMaxCents?: number | null;
     durationMin: number;
     effectiveDepartureAt: string | Date;
     quotedFareCents?: number | null;
@@ -1056,6 +1499,8 @@ export function runChecks(input: CheckInput, config: CheckConfig = SETTLEMENT_CO
 
   // Amount (layers 1, 2, 5)
   results.push(check("amount_within_cap", passFail(F <= ride.rCapCents), "declared", F, ride.rCapCents));
+  results.push(check("amount_within_topup_limit",
+    ride.rMaxCents == null ? "skipped" : passFail(F <= ride.rMaxCents), "declared", F, ride.rMaxCents ?? null));
   const quote = ride.quotedFareCents ?? null;
   results.push(check("amount_within_quote",
     quote == null ? "skipped" : passFail(F * 100 <= quote * (100 + config.quote_tolerance_pct)),
@@ -1191,9 +1636,17 @@ export function autoEligible(
  * severity (no other hard fail, no auto-blocking fail, no soft hint).
  * 'unverified' does not count as a failure, so this works without a read.
  */
-export function autoCapEligible(checks: CheckResult[]): boolean {
+export function autoCapEligible(checks: CheckResult[], rulesVersion: RulesVersion = 1): boolean {
+  // D2.0 #5: in rules version 2 a receipt above the cap always goes to an admin.
+  if (rulesVersion === 2) return false;
   const failed = failedChecks(checks);
   return failed.length === 1 && failed[0] === "amount_within_cap";
+}
+
+/** D2: the only hard failures are the amount limits (v2 above-cap receipts that are otherwise clean). */
+function onlyAmountLimitsFailed(checks: CheckResult[]): boolean {
+  const hard = failedChecks(checks, "hard");
+  return hard.length > 0 && hard.every((c) => c === "amount_within_cap" || c === "amount_within_topup_limit");
 }
 
 export interface ReceiptRouting {
@@ -1217,14 +1670,15 @@ export function routeReceipt(input: {
   mode: ReviewMode;
   checks: CheckResult[];
   sharedFareCents: number;
-  terms: Pick<SettlementTerms, "richtpreisCents" | "rCapCents">;
+  terms: Pick<SettlementTerms, "richtpreisCents" | "rCapCents"> & Partial<Pick<SettlementTerms, "rulesVersion">>;
   rideId: string;
   sampledPct?: number;
   legalGateMet?: boolean;
   readSource?: "blind_read" | "ai" | null;
 }): ReceiptRouting {
   const { checks, sharedFareCents: F, terms } = input;
-  if (autoCapEligible(checks) && F > terms.rCapCents) {
+  const version = terms.rulesVersion ?? SETTLEMENT_RULES_VERSION;
+  if (autoCapEligible(checks, version) && F > terms.rCapCents) {
     return {
       status: "approved",
       escalationReasons: [],
@@ -1242,6 +1696,10 @@ export function routeReceipt(input: {
     sharedFareCents: F, richtpreisCents: terms.richtpreisCents, sampled, legalGateMet: input.legalGateMet,
   });
   if (!auto.eligible) return { status: "in_review", escalationReasons: [], autoBlockers: auto.blockers };
+  // D2.0 #5 belt and braces: rules and AI never approve a fare above the cap in v2.
+  if (version === 2 && F > terms.rCapCents) {
+    return { status: "in_review", escalationReasons: [], autoBlockers: ["topup_needs_admin"] };
+  }
   return {
     status: "approved",
     escalationReasons: [],
@@ -1252,7 +1710,8 @@ export function routeReceipt(input: {
   };
 }
 
-export type RecommendedDecision = "approve" | "adjust" | "approve_capped" | "settle_no_receipt" | "resubmit" | "dissolve" | "escalate";
+export type RecommendedDecision =
+  | "approve" | "adjust" | "approve_capped" | "approve_at_limit" | "settle_no_receipt" | "resubmit" | "dissolve" | "escalate";
 
 export interface Recommendation {
   decision: RecommendedDecision;
@@ -1268,7 +1727,7 @@ export interface Recommendation {
 export function recommend(input: {
   checks: CheckResult[];
   sharedFareCents: number;
-  terms: Pick<SettlementTerms, "rCapCents">;
+  terms: Pick<SettlementTerms, "rCapCents"> & Partial<Pick<SettlementTerms, "rulesVersion" | "rMaxCents">>;
   declaredKind: DeclaredReceiptKind;
   routeMedianCents?: number | null;
   ruleSetVersion?: string;
@@ -1284,15 +1743,25 @@ export function recommend(input: {
   if (failed.includes("duplicate_exact") || failed.includes("duplicate_content")) {
     return make("escalate", null, hard);
   }
-  if (autoCapEligible(input.checks) && F > input.terms.rCapCents) {
+  const version = input.terms.rulesVersion ?? SETTLEMENT_RULES_VERSION;
+  if (autoCapEligible(input.checks, version) && F > input.terms.rCapCents) {
     return make("approve_capped", input.terms.rCapCents, ["amount_within_cap"]);
   }
-  if (hard.length) return make("escalate", null, hard);
   const witnessConfirmed = outcome(input.checks, "witness_confirmed_unlinked") === "pass";
-  if (input.declaredKind === "handwritten_or_stamped" && !witnessConfirmed && input.routeMedianCents != null && input.routeMedianCents < F) {
-    return make("adjust", input.routeMedianCents, ["handwritten_unconfirmed_above_median"]);
+  const handwrittenHigh = input.declaredKind === "handwritten_or_stamped" && !witnessConfirmed &&
+    input.routeMedianCents != null && input.routeMedianCents < F;
+  if (version === 2 && F > input.terms.rCapCents && onlyAmountLimitsFailed(input.checks)) {
+    // D2.D3: an admin decides; the recommendation names the Nachbelastung.
+    if (handwrittenHigh) return make("adjust", input.routeMedianCents as number, ["handwritten_unconfirmed_above_median"]);
+    const rMax = input.terms.rMaxCents;
+    if (rMax != null && F > rMax) return make("approve_at_limit", rMax, ["topup_over_limit"]);
+    return make("approve", F, ["topup_required"]);
   }
-  return make("approve", Math.min(F, input.terms.rCapCents), []);
+  if (hard.length) return make("escalate", null, hard);
+  if (handwrittenHigh) {
+    return make("adjust", input.routeMedianCents as number, ["handwritten_unconfirmed_above_median"]);
+  }
+  return make("approve", Math.min(F, version === 2 && input.terms.rMaxCents != null ? input.terms.rMaxCents : input.terms.rCapCents), []);
 }
 
 /** Evidence of the receipt itself, for G.5. */

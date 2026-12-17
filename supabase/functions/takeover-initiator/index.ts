@@ -23,6 +23,7 @@ import { CANCEL_CUTOFF_HOURS, hoursToDeparture } from "../_shared/policy.ts";
 import { refundPayment, type PaymentRow } from "../_shared/money.ts";
 import { loadGroup, loadProfile } from "../_shared/rides.ts";
 import { isReceiptRide, loadSettlement, loadSettlementConfig, requireReceiptTerms } from "../_shared/settlement-io.ts";
+import { requireNoOpenTopup } from "../_shared/topup-blocks.ts";
 
 /** Where the taker's own payment stands after the takeover. */
 type OwnRefund = "refunded" | "pending" | "none";
@@ -60,6 +61,8 @@ serve(handler(async (req) => {
 
   const profile = await loadProfile(admin, user.id);
   if (profile.blocked_at) throw new ApiError("account_blocked", 403);
+  // D2.D5: an open Nachzahlung (link sent or deadline passed) blocks new rides.
+  await requireNoOpenTopup(admin, user.id);
   const receipt = isReceiptRide(group as { settlement_model?: string | null });
   if (receipt) {
     await requireReceiptTerms(admin, user.id, await loadSettlementConfig(admin), body, "takeover");

@@ -6,10 +6,13 @@
 // - fixed:   exactly today's single line item (share + fee). Nothing else is
 //            added, so fixed-price checkouts look and behave as before.
 // - receipt: spec C.1. Two line items (share + fee at the Richtpreis, and the
-//            10 % buffer), custom_text.submit with the amount charged today as
+//            buffer), custom_text.submit with the amount charged today as
 //            the main figure (PAngV, owner decision N.1), AGB consent with a
 //            link to § 5, German locale. Only reachable for rides created
 //            while settlement_config.receipt_model_enabled was on.
+//            Rules version 2 (democratic settlement, D2.C1): the payment
+//            method is saved for this ride (setup_future_usage off_session)
+//            with the consent to a top-up up to a stated maximum.
 import { formatEuro } from "./pricing.ts";
 
 export type SettlementModel = "fixed" | "receipt";
@@ -32,6 +35,14 @@ export interface CheckoutContentInput {
   freeCancellation: boolean;
   /** Public site origin for the AGB link (config SITE_URL, no trailing slash). */
   siteUrl: string;
+  /** receipt rides: frozen rules version (absent = 1, the cap model) */
+  rulesVersion?: 1 | 2;
+  /** v2: R_cap of the ride (above it everybody shares the excess) */
+  capFareCents?: number;
+  /** v2: the most this booking can be charged as a top-up (maxTopup) */
+  maxTopupCents?: number;
+  /** v2: settlement_config.offsession_consent_version */
+  consentVersion?: string;
 }
 
 export interface CheckoutLineItem {
@@ -56,6 +67,12 @@ export interface CheckoutContent {
   locale?: "de";
   /** Added to the session and PaymentIntent metadata (receipt rides only). */
   extraMetadata: Record<string, string>;
+  /**
+   * v2: merged into payment_intent_data (setup_future_usage off_session on the
+   * existing customer). join-ride must then NOT send saved_payment_method_options
+   * (the "save" checkbox conflicts with it).
+   */
+  paymentIntentDataExtra?: { setup_future_usage: "off_session" };
 }
 
 function personsLabel(persons: number): string {
@@ -94,6 +111,32 @@ export function receiptSubmitMessage(amountCents: number, bufferCents: number, i
 
 export function receiptTermsMessage(siteUrl: string): string {
   return `Ich akzeptiere die [AGB](${siteUrl.replace(/\/+$/, "")}/agb), insbesondere § 5 (Abrechnung nach Beleg).`;
+}
+
+/** D2.C1 submit message (v2): today's amount first, the top-up rule with its maximum, the expected amount. */
+export function receiptSubmitMessageV2(
+  amountCents: number,
+  bufferCents: number,
+  indicativeCents: number,
+  capFareCents: number,
+  maxTopupCents: number,
+): string {
+  const parts = [`Heute zahlst du ${formatEuro(amountCents)}.`];
+  if (bufferCents > 0) parts.push(`Darin sind ${formatEuro(bufferCents)} Puffer.`);
+  parts.push("Nach der Fahrt rechnen wir mit dem Taxibeleg ab und erstatten automatisch, was du nicht brauchst.");
+  if (maxTopupCents > 0) {
+    parts.push(`Kostet das Taxi mehr als ${formatEuro(capFareCents)}, teilen sich alle den Mehrbetrag zu gleichen Teilen, auch der Initiator.`);
+    parts.push(`Deinen Teil buchen wir dann nach, höchstens ${formatEuro(maxTopupCents)}.`);
+  }
+  parts.push(`Kostet das Taxi den Richtpreis, zahlst du am Ende ${formatEuro(indicativeCents)}.`);
+  return parts.join(" ");
+}
+
+/** D2.C1 consent (v2): AGB § 5 plus saving the payment method and the top-up up to the maximum, announced by mail. */
+export function receiptTermsMessageV2(siteUrl: string, maxTopupCents: number): string {
+  return `${receiptTermsMessage(siteUrl)} Ich bin einverstanden, dass TaxiTeilen meine Zahlungsart für diese Fahrt speichert ` +
+    `und Mehrkosten laut geprüftem Taxibeleg bis höchstens ${formatEuro(maxTopupCents)} nachbucht. ` +
+    "Vorher bekomme ich eine E-Mail mit Betrag und Datum.";
 }
 
 /**
@@ -164,6 +207,28 @@ export function checkoutContent(input: CheckoutContentInput): CheckoutContent {
       },
       quantity: 1,
     });
+  }
+  if (input.rulesVersion === 2) {
+    const maxTopup = input.maxTopupCents;
+    const cap = input.capFareCents;
+    if (maxTopup == null || !Number.isSafeInteger(maxTopup) || maxTopup < 0) throw new Error("checkout: maxTopupCents required for v2");
+    if (cap == null || !Number.isSafeInteger(cap) || cap <= 0) throw new Error("checkout: capFareCents required for v2");
+    return {
+      line_items,
+      custom_text: {
+        submit: { message: receiptSubmitMessageV2(input.amountCents, input.bufferCents, indicative, cap, maxTopup) },
+        terms_of_service_acceptance: { message: receiptTermsMessageV2(input.siteUrl, maxTopup) },
+      },
+      consent_collection: { terms_of_service: "required" },
+      locale: "de",
+      extraMetadata: {
+        settlement_model: "receipt",
+        rules_version: "2",
+        consent_version: input.consentVersion ?? "topup-1",
+        max_topup_cents: String(maxTopup),
+      },
+      paymentIntentDataExtra: { setup_future_usage: "off_session" },
+    };
   }
   return {
     line_items,

@@ -37,6 +37,12 @@ export const PLATFORM_EVENTS = [
   "refund.failed",
   "charge.dispute.closed",
   "charge.dispute.funds_reinstated",
+  // Nachbelastung (top-up, rules version 2): the off-session PaymentIntent of
+  // a top-up (metadata.kind = settlement_topup); booking PIs are ignored there.
+  "payment_intent.succeeded",
+  "payment_intent.payment_failed",
+  "payment_intent.requires_action",
+  "payment_intent.processing",
 ];
 
 export const ENDPOINTS = [

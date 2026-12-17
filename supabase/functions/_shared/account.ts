@@ -148,6 +148,16 @@ export const TRANSACTIONAL_MAIL_LABELS = [
   "settlement_correction_rider",
   "payout_sent_receipt",
   "admin_settlement_digest",
+  // Nachbelastung (rules version 2): an extra charge above the cap
+  /** review-receipt: the initiator learns that the excess is shared by everybody */
+  "settlement_topup_initiator",
+  /** off-session charge failed or needs the rider: pay link with deadline */
+  "topup_payment_required",
+  /** cron-settlement: reminders 1 and 2 before the deadline of the open top-up */
+  "topup_reminder",
+  "topup_paid_rider",
+  "topup_defaulted_rider",
+  "topup_payout_initiator",
 ] as const;
 
 /**
@@ -157,10 +167,12 @@ export const TRANSACTIONAL_MAIL_LABELS = [
  *   stripe-settlement-notify) and admin_settlement_digest
  * - receipt_reminder_${n}: cron-settlement's receipt reminders 1 and 2 (deadline
  *   for the receipt, the payout depends on it)
+ * - topup_…: every mail about a Nachbelastung (money owed, deadline, result)
  */
 export const TRANSACTIONAL_MAIL_LABEL_PATTERNS: readonly RegExp[] = [
   /^admin_[a-z0-9_]+$/,
   /^receipt_reminder_[a-z0-9_]+$/,
+  /^topup_[a-z0-9_]+$/,
 ];
 
 export type OptionalMailLabel = typeof OPTIONAL_MAIL_LABELS[number];
@@ -209,6 +221,8 @@ export type DeletionBlocker =
   | "unsettled_payout"
   | "refund_pending"
   | "settlement_pending"
+  | "topup_open"
+  | "topup_owed"
   | "open_dispute";
 
 /**
@@ -252,6 +266,17 @@ export interface DeletionInput {
    * raised or that concern a ride they are still part of. Missing = 0.
    */
   openObjections?: number;
+  /**
+   * The user's own top-ups (Nachbelastung) that are not resolved yet, in any
+   * open state (scheduled, processing, action_required, defaulted): deleting
+   * the Stripe customer would end the saved payment method. Missing = 0.
+   */
+  openTopups?: number;
+  /**
+   * Top-ups of rides the user initiated that are still open, so a share of
+   * the taxi fare is still owed to the user (an admin can waive them). Missing = 0.
+   */
+  owedTopups?: number;
 }
 
 const isLiveRide = (status: string) => (LIVE_RIDE_STATUSES as readonly string[]).includes(status);
@@ -309,6 +334,8 @@ export function refundStillDue(p: DeletionInput["ownPayments"][number]): boolean
  *  - settlement_pending: a receipt ride the user is part of is not settled
  *    yet, or an objection to its receipt is open (the rider can still object
  *    and gets the result mail; the initiator still owes or defends the receipt)
+ *  - topup_open: an own top-up (Nachbelastung) is not resolved yet
+ *  - topup_owed: a top-up of a ride the user initiated is still open
  *  - open_dispute: a reported problem that is not decided yet
  */
 export function deletionBlockers(input: DeletionInput, now: Date = new Date()): DeletionBlocker[] {
@@ -339,6 +366,8 @@ export function deletionBlockers(input: DeletionInput, now: Date = new Date()): 
   if (input.ownPayments.some(refundStillDue)) blockers.add("refund_pending");
   if ((input.openSettlements ?? 0) > 0 || (input.openObjections ?? 0) > 0) blockers.add("settlement_pending");
   if (input.openDisputes > 0) blockers.add("open_dispute");
+  if ((input.openTopups ?? 0) > 0) blockers.add("topup_open");
+  if ((input.owedTopups ?? 0) > 0) blockers.add("topup_owed");
 
   const order: DeletionBlocker[] = [
     "upcoming_ride",
@@ -347,6 +376,8 @@ export function deletionBlockers(input: DeletionInput, now: Date = new Date()): 
     "unsettled_payout",
     "refund_pending",
     "settlement_pending",
+    "topup_open",
+    "topup_owed",
     "open_dispute",
   ];
   return order.filter((b) => blockers.has(b));
@@ -391,6 +422,10 @@ export const DELETION_BLOCKER_MESSAGES: Record<DeletionBlocker, string> = {
     "Eine Erstattung an dich ist noch nicht abgeschlossen. Danach kannst du dein Konto löschen.",
   settlement_pending:
     "Eine deiner Fahrten wird noch nach dem Taxibeleg abgerechnet. Sobald die Abrechnung abgeschlossen ist, kannst du dein Konto löschen.",
+  topup_open:
+    "Für eine Fahrt ist noch eine Nachzahlung offen. Du kannst dein Konto löschen, sobald sie bezahlt ist.",
+  topup_owed:
+    "Für eine deiner angebotenen Fahrten steht noch eine Nachzahlung einer Mitfahrerin oder eines Mitfahrers aus. Sobald sie geklärt ist, kannst du dein Konto löschen.",
   open_dispute:
     "Zu einer deiner Fahrten ist noch ein gemeldetes Problem offen. Wir melden uns, sobald es geklärt ist.",
 };

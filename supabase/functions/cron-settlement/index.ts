@@ -29,6 +29,8 @@ import {
 } from "../_shared/settlement-io.ts";
 import { alertVoidOnLiveRide, initiatorSignals, noReceiptCents, runBackstop, startHold } from "../_shared/settlement-flow.ts";
 import { digestSlot, nightlySlot, planTick, type TickAction } from "../_shared/settlement-cron.ts";
+import { runTopupTick } from "../_shared/settlement-topup-cron.ts";
+import { reconcileRecentTopups } from "../_shared/reconcile-settlement.ts";
 
 const BATCH = 2000;
 const CHARGEBACK_ALERT_DAYS = 7;
@@ -47,6 +49,12 @@ interface Counters {
   extraction_dispatched: number;
   reconciliation_mismatches: number;
   errors: number;
+  /** democratic settlement: open top-ups (reminders, defaults, late payments) */
+  topups_checked: number;
+  topup_reminders: number;
+  topup_defaults: number;
+  topup_transfers: number;
+  topup_errors: number;
 }
 
 serve(handler(async (req) => {
@@ -57,6 +65,7 @@ serve(handler(async (req) => {
   const counters: Counters = {
     activated: 0, nudged: 0, witness_prompted: 0, reminded_1: 0, reminded_2: 0, held: 0, backstop_decided: 0,
     resubmit_expired: 0, alerts: 0, extraction_dispatched: 0, reconciliation_mismatches: 0, errors: 0,
+    topups_checked: 0, topup_reminders: 0, topup_defaults: 0, topup_transfers: 0, topup_errors: 0,
   };
 
   const { data, error } = await admin.from("ride_settlements").select("*")
@@ -74,10 +83,17 @@ serve(handler(async (req) => {
     }
   }
 
+  // D2.D2: reminders, defaults (+ advance) and late payments of top-ups.
+  try {
+    Object.assign(counters, await runTopupTick(admin, lazyStripe, now));
+  } catch (err) {
+    counters.errors++;
+    console.error("cron-settlement: top-up tick failed", { error: (err as Error).message });
+  }
   await refundAlerts(admin, counters).catch((err) => console.error("cron-settlement: refund alerts failed", err));
   await voidOnLiveRides(admin, now, counters).catch((err) => console.error("cron-settlement: void sweep failed", err));
   await digest(admin, now, config).catch((err) => console.error("cron-settlement: digest failed", err));
-  await nightly(admin, now, counters).catch((err) => console.error("cron-settlement: nightly failed", err));
+  await nightly(admin, now, counters, lazyStripe).catch((err) => console.error("cron-settlement: nightly failed", err));
   if (config.ai_extraction_enabled && config.ai_provider) {
     counters.extraction_dispatched = await dispatchExtraction(admin, req.headers.get("x-cron-secret") ?? "")
       .catch(() => 0);
@@ -121,6 +137,7 @@ async function tick(
     holdBackstopAt: first.hold_backstop_at,
     settleDueAt: first.settle_due_at,
     executionStartedAt: first.execution_started_at,
+    topupsOpenUntil: first.topups_open_until ?? null,
     flightEstimates,
     heldRiders: held.length,
   }, now, config);
@@ -345,7 +362,7 @@ async function digest(admin: SupabaseClient, now: Date, config: SettlementConfig
 }
 
 /** 03:xx Europe/Berlin: route statistics and a reconciliation sample (D.6). */
-async function nightly(admin: SupabaseClient, now: Date, counters: Counters): Promise<void> {
+async function nightly(admin: SupabaseClient, now: Date, counters: Counters, getStripe: () => Promise<Stripe>): Promise<void> {
   const slot = nightlySlot(now);
   if (!slot) return;
   const { data: claimed, error } = await admin.rpc("settlement_claim_slot", { p_key: "settlement_nightly", p_slot: slot });
@@ -369,6 +386,18 @@ async function nightly(admin: SupabaseClient, now: Date, counters: Counters): Pr
       ], r.ride_group_id);
       counters.alerts++;
     }
+  }
+
+  // D.9: top-ups touched in the last 7 days against Stripe (PI, refunds) and
+  // their transfers; the report alerts on drift itself.
+  try {
+    const { count } = await admin.from("settlement_topups").select("id", { count: "exact", head: true });
+    if ((count ?? 0) > 0) {
+      const report = await reconcileRecentTopups(admin, await getStripe(), { now });
+      counters.reconciliation_mismatches += report.mismatches.length;
+    }
+  } catch (err) {
+    console.error("cron-settlement: top-up reconciliation failed", { error: (err as Error).message });
   }
 }
 

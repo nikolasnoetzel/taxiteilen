@@ -30,6 +30,10 @@ describe("required events", () => {
       expect(PLATFORM_EVENTS).toContain(e);
     }
     for (const e of OLD_PLATFORM_EVENTS) expect(PLATFORM_EVENTS).toContain(e);
+    // Nachbelastung: the off-session PaymentIntent of a top-up (D2)
+    for (const e of ["payment_intent.succeeded", "payment_intent.payment_failed", "payment_intent.requires_action", "payment_intent.processing"]) {
+      expect(PLATFORM_EVENTS).toContain(e);
+    }
     expect(connect.events).toEqual(["account.updated"]);
     expect(URL).toBe("https://projectref.supabase.co/functions/v1/stripe-webhook");
   });
@@ -50,7 +54,10 @@ describe("planEndpoint: never recreate an existing endpoint", () => {
     const plan = planEndpoint(platform, [endpoint({ enabled_events: OLD_PLATFORM_EVENTS })], URL);
     expect(plan.action).toBe("update");
     expect(plan.endpoint!.id).toBe("we_1");
-    expect(plan.missing).toEqual(["refund.created", "refund.updated", "refund.failed", "charge.dispute.closed", "charge.dispute.funds_reinstated"]);
+    expect(plan.missing).toEqual([
+      "refund.created", "refund.updated", "refund.failed", "charge.dispute.closed", "charge.dispute.funds_reinstated",
+      "payment_intent.succeeded", "payment_intent.payment_failed", "payment_intent.requires_action", "payment_intent.processing",
+    ]);
     expect(plan.events!.slice(0, OLD_PLATFORM_EVENTS.length)).toEqual(OLD_PLATFORM_EVENTS);
     expect(new Set(plan.events)).toEqual(new Set(PLATFORM_EVENTS));
   });

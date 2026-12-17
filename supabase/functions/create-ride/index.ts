@@ -13,6 +13,7 @@ import { MIN_LEAD_TIME_MINUTES, payoutDueAt } from "../_shared/policy.ts";
 import { loadProfile } from "../_shared/rides.ts";
 import { stripeClient, syncConnectStatus } from "../_shared/stripe.ts";
 import { loadSettlementConfig, requireReceiptTerms } from "../_shared/settlement-io.ts";
+import { requireNoOpenTopup } from "../_shared/topup-blocks.ts";
 
 const MAX_ADVANCE_DAYS = 90;
 
@@ -40,6 +41,8 @@ serve(handler(async (req) => {
 
   const profile = await loadProfile(admin, user.id);
   if (profile.blocked_at) throw new ApiError("account_blocked", 403);
+  // D2.D5: an open Nachzahlung (link sent or deadline passed) blocks new rides.
+  await requireNoOpenTopup(admin, user.id);
   // Ask Stripe, not the cached flag: the initiator is the payee of every share.
   const { ready } = await syncConnectStatus(
     admin, await stripeClient(), user.id,

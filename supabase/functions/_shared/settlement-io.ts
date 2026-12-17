@@ -24,6 +24,7 @@ import {
   type SettlementStatus,
   type SettlementTerms,
   settlementTerms,
+  rulesVersionOf,
   VOIDABLE_STATUSES,
 } from "./settlement.ts";
 import type { GroupContext } from "./rides.ts";
@@ -69,6 +70,12 @@ export interface SettlementRow {
   seats_total: number;
   seat_cap_cents: number;
   r_cap_cents: number;
+  /** democratic settlement: rules version frozen per ride (1 = cap, 2 = top-up); absent on old rows = 1 */
+  rules_version?: number | null;
+  r_max_cents?: number | null;
+  topup_total_cents?: number | null;
+  topups_open_until?: string | null;
+  topups_done_at?: string | null;
   fare_low_cents: number | null;
   quoted_fare_cents: number | null;
   effective_departure_at: string;
@@ -119,6 +126,12 @@ export interface ReceiptGroupFields {
   vehicle_class: "standard" | "large";
   quoted_fare_cents: number | null;
   quoted_at: string | null;
+  /** democratic settlement (frozen per ride; absent = version 1) */
+  settlement_rules_version?: number | null;
+  topup_max_pct?: number | null;
+  topup_min_cents?: number | null;
+  fare_range_low_cents?: number | null;
+  fare_range_high_cents?: number | null;
 }
 
 export type ReceiptGroup = GroupContext["group"] & ReceiptGroupFields;
@@ -141,10 +154,25 @@ export async function loadSettlement(admin: SupabaseClient, rideId: string): Pro
 }
 
 /** Terms frozen on the ride (A.2), from the settlement row and the ride. */
-export function termsOf(settlement: SettlementRow, group: ReceiptGroupFields): SettlementTerms {
-  const terms = settlementTerms(settlement.richtpreis_cents, settlement.seats_total, group.fee_pct, group.buffer_pct);
+export function termsOf(
+  settlement: SettlementRow,
+  group: Pick<ReceiptGroupFields, "fee_pct" | "buffer_pct"> & Partial<ReceiptGroupFields>,
+): SettlementTerms {
+  // The version is frozen on the settlement row (and the ride); rows from before
+  // the democratic settlement have none and are version 1.
+  const rulesVersion = rulesVersionOf(settlement.rules_version ?? group.settlement_rules_version);
+  const terms = settlementTerms(settlement.richtpreis_cents, settlement.seats_total, group.fee_pct, group.buffer_pct, {
+    rulesVersion,
+    topupMaxPct: group.topup_max_pct ?? undefined,
+    topupMinCents: group.topup_min_cents ?? undefined,
+  });
   // The frozen values win over a recomputation (they are what riders paid against).
-  return { ...terms, rCapCents: settlement.r_cap_cents, seatCapCents: settlement.seat_cap_cents };
+  return {
+    ...terms,
+    rCapCents: settlement.r_cap_cents,
+    seatCapCents: settlement.seat_cap_cents,
+    rMaxCents: rulesVersion === 2 ? settlement.r_max_cents ?? terms.rMaxCents : null,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -494,6 +522,11 @@ export async function notifyRidersFigures(
     asNotice?: boolean;
     /** ride_settlements.notice_generation the figures belong to */
     generation?: number | null;
+    /** v2: rules version, buffer, R_max and the earliest charge date of top-ups */
+    rulesVersion?: 1 | 2;
+    bufferPct?: number;
+    rMaxCents?: number | null;
+    chargeDateLabel?: string | null;
   },
 ): Promise<number> {
   const held = input.bookings.filter((b) => HELD_PAYMENT_STATUSES.includes(b.payment_status));
@@ -514,10 +547,23 @@ export async function notifyRidersFigures(
       deadlineLabel: deadlineLabel(input.objectionDeadline),
       witness: b.kind === "active",
       basis: input.basis,
+      rulesVersion: input.rulesVersion,
+      bufferPct: input.bufferPct,
+      topupCents: amounts.topup_cents ?? 0,
+      topupShareCents: amounts.topup_share_cents ?? 0,
+      topupFeeCents: amounts.topup_fee_cents ?? 0,
+      upfrontCents: b.amount_cents,
+      rMaxCents: input.rMaxCents ?? null,
+      chargeDateLabel: input.chargeDateLabel ?? null,
     });
+    const v2 = input.rulesVersion === 2;
     await enqueueEmail(admin, to, mail, "receipt_submitted_rider", input.asNotice === false ? {} : {
       ttlMinutes: SETTLEMENT_NOTICE_TTL_MINUTES,
-      notice: { ride_group_id: rideId, kind: input.kind, shown_amount_cents: plan.countedFareCents, generation: input.generation ?? null },
+      notice: {
+        ride_group_id: rideId, kind: input.kind, shown_amount_cents: plan.countedFareCents, generation: input.generation ?? null,
+        // amendment 8: the top-up THIS rider was told (process-email-queue -> mark_topup_notice_sent)
+        ...(v2 ? { payment_id: b.payment_id, topup_cents: amounts.topup_cents ?? 0 } : {}),
+      },
     });
     sent++;
   }

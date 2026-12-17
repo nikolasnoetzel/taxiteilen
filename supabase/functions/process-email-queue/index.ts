@@ -28,6 +28,15 @@ async function reportNotice(supabase: any, queue: string, payload: Record<string
     p_generation: notice.generation ?? null,
   })
   if (error) console.error('mark_settlement_notice_sent failed', { ride: notice.ride_group_id, error })
+  // Amendment 8: this rider was told this top-up (the most that may be charged off-session).
+  if (notice.payment_id && notice.topup_cents != null) {
+    const { error: topupError } = await supabase.rpc('mark_topup_notice_sent', {
+      p_payment: notice.payment_id,
+      p_topup_cents: notice.topup_cents,
+      p_generation: notice.generation ?? null,
+    })
+    if (topupError) console.error('mark_topup_notice_sent failed', { ride: notice.ride_group_id, error: topupError })
+  }
 }
 
 const jsonResponse = (body: unknown, status = 200) =>

@@ -16,7 +16,8 @@ export function json(body: unknown, status = 200): Response {
 
 /** Client errors carry a stable code the frontend can translate. */
 export class ApiError extends Error {
-  constructor(public code: string, public status = 400, message?: string) {
+  /** Optional structured data for the client (never internal details). */
+  constructor(public code: string, public status = 400, message?: string, public details?: Record<string, unknown>) {
     super(message ?? code);
   }
 }
@@ -59,7 +60,7 @@ export function handler(fn: (req: Request) => Promise<Response>) {
       return await fn(req);
     } catch (err) {
       if (err instanceof ApiError) {
-        return json({ error: err.code, message: err.message }, err.status);
+        return json({ error: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) }, err.status);
       }
       // Internal details (DB, Stripe, Resend responses) stay in the logs; the
       // client only gets a stable code and a generic German message.

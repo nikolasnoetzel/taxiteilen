@@ -29,6 +29,7 @@ import {
   heldBookings,
   initiatorPersons,
   loadSettlement,
+  loadSettlementConfig,
   markOnce,
   notifyRidersFigures,
   previewPlan,
@@ -78,7 +79,7 @@ export function noReceiptCents(settlement: SettlementRow, signals: InitiatorSign
 // Approve an amount (B.3 #10, also N.2 by rules and the backstop)
 // ---------------------------------------------------------------------------
 
-export type ApprovalDecision = "approve" | "adjust" | "approve_capped" | "settle_no_receipt";
+export type ApprovalDecision = "approve" | "adjust" | "approve_capped" | "approve_at_limit" | "settle_no_receipt";
 
 export interface ApprovalInput {
   ctx: GroupContext;
@@ -122,7 +123,22 @@ export async function applyApproval(admin: SupabaseClient, p: ApprovalInput): Pr
   const counted = p.decision === "settle_no_receipt"
     ? Math.min(p.sharedCents, terms.richtpreisCents)
     : countedFare(p.sharedCents, terms, { lateFromHold: p.lateFromHold });
-  const seatShare = finalSeatShare(counted, terms.seats);
+  const v2 = terms.rulesVersion === 2;
+  const seatShare = finalSeatShare(counted, terms.seats, terms.rulesVersion);
+  // D2.D3 / amendment 20: a fare above the cap (a Nachbelastung) is only ever
+  // approved by an admin, whatever the review mode. The SQL guard agrees.
+  if (v2 && p.decision !== "settle_no_receipt" && counted > terms.rCapCents && p.decidedByKind !== "admin") {
+    return {
+      result: { applied: false, reason: "topup_needs_admin" },
+      countedCents: counted, seatShareCents: seatShare, newWindow: false, settleDueAt: null,
+    };
+  }
+  if (v2 && p.decision === "approve_capped") {
+    return {
+      result: { applied: false, reason: "decision_not_allowed" },
+      countedCents: counted, seatShareCents: seatShare, newWindow: false, settleDueAt: null,
+    };
+  }
   const patch: Record<string, unknown> = {
     approved_tip_cents: p.tipCents,
     approved_private_extra_cents: p.privateExtraCents,
@@ -161,6 +177,10 @@ export async function applyApproval(admin: SupabaseClient, p: ApprovalInput): Pr
           basis: p.decision === "settle_no_receipt" ? "no_receipt" : "receipt",
           asNotice: raise,
           generation: result.notice_generation ?? p.settlement.notice_generation ?? null,
+          rulesVersion: terms.rulesVersion,
+          bufferPct: terms.bufferPct,
+          rMaxCents: terms.rMaxCents ?? null,
+          chargeDateLabel: v2 && plan.topupTotalCents > 0 ? await chargeDateLabel(admin, p.group) : null,
         });
       }
     }
@@ -177,6 +197,18 @@ export async function applyApproval(admin: SupabaseClient, p: ApprovalInput): Pr
     newWindow,
     settleDueAt: (due as { settle_due_at?: string | null } | null)?.settle_due_at ?? null,
   };
+}
+
+/**
+ * D2.D3 the earliest charge date of a top-up, for the rider notice:
+ * max(now + objection window, payout_due_at), as a Berlin date.
+ */
+async function chargeDateLabel(admin: SupabaseClient, group: ReceiptGroup): Promise<string> {
+  const config = await loadSettlementConfig(admin);
+  const windowEnd = Date.now() + config.objection_window_hours * 3_600_000;
+  const payoutDue = Date.parse((group as { payout_due_at?: string | null }).payout_due_at ?? "") || 0;
+  return new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric" })
+    .format(new Date(Math.max(windowEnd, payoutDue)));
 }
 
 // ---------------------------------------------------------------------------

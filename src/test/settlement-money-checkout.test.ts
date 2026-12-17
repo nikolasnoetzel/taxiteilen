@@ -37,8 +37,9 @@ function legacyLineItem(routeName: string, productPersons: number, amountCents: 
   };
 }
 
+// Rules version 1 rides (10 % buffer, cap): Checkout as it was built.
 function receiptInput(persons: number, free = true) {
-  const terms = settlementTerms(15000, 4);
+  const terms = settlementTerms(15000, 4, 15, 10, { rulesVersion: 1 });
   const c = upfrontCharge(terms, persons);
   return {
     model: "receipt" as const, routeName: ROUTE, persons, amountCents: c.amount_cents, shareCents: c.share_cents,

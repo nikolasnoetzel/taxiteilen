@@ -30,6 +30,9 @@ export interface SettlementNotice {
   shown_amount_cents: number | null;
   /** ride_settlements.notice_generation when queued (absent: queued before the field existed, not checked) */
   generation?: number;
+  /** v2 (amendment 8): the booking this rider notice is for and its announced top-up (0 = none) */
+  payment_id?: string;
+  topup_cents?: number;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -46,8 +49,14 @@ export function settlementNotice(payload: { notice?: unknown } | null | undefine
   if (generation !== null && generation !== undefined && !(typeof generation === "number" && Number.isSafeInteger(generation) && generation >= 0)) {
     return null;
   }
+  // Optional per-booking top-up figure: both or neither, else ignored (not the whole notice).
+  const topup = typeof n.payment_id === "string" && UUID.test(n.payment_id) &&
+      typeof n.topup_cents === "number" && Number.isSafeInteger(n.topup_cents) && n.topup_cents >= 0
+    ? { payment_id: n.payment_id, topup_cents: n.topup_cents }
+    : {};
   return {
     ride_group_id: n.ride_group_id, kind: n.kind, shown_amount_cents: (shown as number | null | undefined) ?? null,
     ...(typeof generation === "number" ? { generation } : {}),
+    ...topup,
   };
 }

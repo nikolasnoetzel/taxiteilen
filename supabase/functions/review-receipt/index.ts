@@ -18,6 +18,7 @@ import { stripeClient } from "../_shared/stripe.ts";
 import { HELD_STATUSES, isChargeDisputedError, type PaymentRow, refundPayment } from "../_shared/money.ts";
 import { sha256Hex } from "../_shared/receipt-image.ts";
 import {
+  countedFare,
   effectiveReviewMode,
   RECEIPT_TOTAL_MAX_CENTS,
   RECEIPT_TOTAL_MIN_CENTS,
@@ -63,7 +64,8 @@ import {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DECISIONS = [
-  "approve", "adjust", "approve_capped", "settle_no_receipt", "resubmit", "dissolve", "reopen", "refund_rider", "reclassify_no_show",
+  "approve", "adjust", "approve_capped", "approve_at_limit", "settle_no_receipt", "resubmit", "dissolve", "reopen", "refund_rider",
+  "reclassify_no_show",
 ] as const;
 type Decision = typeof DECISIONS[number];
 const REASON_CODES = [
@@ -75,7 +77,9 @@ const STRIKING_LABELS = ["inflated", "reused", "other_trip", "edited_image"];
 const RESUBMIT_REASONS: ResubmitReason[] = ["unreadable", "wrong_date", "cut_off", "other"];
 const KINDS = ["meter_print_tse", "meter_print", "handwritten_or_stamped", "app_ereceipt", "alt_proof"];
 /** Decisions that move the settlement to approved (B.3 #10). */
-const APPROVALS: Decision[] = ["approve", "adjust", "approve_capped", "settle_no_receipt"];
+const APPROVALS: Decision[] = ["approve", "adjust", "approve_capped", "approve_at_limit", "settle_no_receipt"];
+/** Amendment 20: the second above-cap approval of one initiator within this many days alerts. */
+const TOPUP_PATTERN_DAYS = 180;
 /** From where an amount may be decided; 'approved' = change an approved amount before execution. */
 const DECIDABLE: SettlementStatus[] = ["in_review", "escalated", "no_receipt_hold", "approved"];
 const OBJECTION_SUSPEND_DAYS = 180;
@@ -279,6 +283,8 @@ interface DecideResult {
   approved_amount_cents: number | null;
   settle_due_at: string | null;
   new_objection_window: boolean;
+  /** v2: the top-up per booking (preview for the confirmation dialog, or what was approved) */
+  topups?: Array<{ payment_id: string; persons: number; amount_cents: number }>;
 }
 
 async function decide(
@@ -311,7 +317,8 @@ async function decide(
   const receipts = await activeReceipts(admin, group.id);
   const reads = await blindReads(admin, group.id, receipts.map((r) => r.id));
   const mode = effectiveReviewMode(config.review_mode, config.legal_gate_version, config.required_legal_gate).mode;
-  const receiptDecision = decision === "approve" || decision === "adjust" || decision === "approve_capped";
+  const receiptDecision = decision === "approve" || decision === "adjust" || decision === "approve_capped" ||
+    decision === "approve_at_limit";
   if (receiptDecision && mode === "manual" && !blindReadDone(receipts, reads)) {
     throw new ApiError("blind_read_required", 409, "Bitte lies zuerst den Beleg ab.");
   }
@@ -414,6 +421,31 @@ async function approveDecision(
     shared = total - tip - extra;
     if (decision === "approve_capped" && shared <= terms.rCapCents) throw amountInvalid();
   }
+  const v2 = terms.rulesVersion === 2;
+  // D2.D4: v2 settles above the cap with a top-up (approve / adjust), never capped.
+  if (v2 && decision === "approve_capped") {
+    throw new ApiError("decision_not_allowed", 422, "Bei dieser Fahrt teilen alle den Mehrbetrag. Bitte normal freigeben.");
+  }
+  if (!v2 && decision === "approve_at_limit") throw new ApiError("decision_not_allowed", 422, "Das geht nur bei Fahrten mit Nachbelastung.");
+  if (decision === "approve_at_limit" && (terms.rMaxCents == null || shared <= terms.rMaxCents)) throw amountInvalid();
+  const lateFromHold = settlement.hold_started_at != null;
+  let topups: DecideResult["topups"];
+  if (v2 && decision !== "settle_no_receipt" && countedFare(shared, terms, { lateFromHold }) > terms.rCapCents) {
+    const bookings = await heldBookings(admin, group.id);
+    const persons = await initiatorPersons(admin, group.id, group.initiator_id);
+    const plan = previewPlan(terms, persons, shared, bookings, lateFromHold);
+    topups = plan.bookings.filter((b) => (b.topup_cents ?? 0) > 0).map((b) => ({
+      payment_id: b.id,
+      persons: bookings.find((x) => x.payment_id === b.id)?.num_persons ?? 0,
+      amount_cents: b.topup_cents ?? 0,
+    }));
+    // Amendment 20: explicit confirmation with the checklist item.
+    if (body.confirm_topup !== true || body.trip_matches !== true) {
+      throw new ApiError("topup_confirmation_required", 422,
+        "Bitte bestätige die Nachbelastung und prüfe, ob Datum, Uhrzeit, Start und Ziel auf dem Beleg zur Fahrt passen.",
+        { topups, counted_amount_cents: plan.countedFareCents, r_cap_cents: terms.rCapCents, r_max_cents: terms.rMaxCents ?? null });
+    }
+  }
 
   // Every open objection is decided in the same call (B.3 #10).
   const { data: open } = await admin.from("receipt_objections").select("id, user_id")
@@ -441,10 +473,11 @@ async function approveDecision(
     tipCents: tip,
     privateExtraCents: extra,
     sharedCents: shared,
-    lateFromHold: settlement.hold_started_at != null,
+    lateFromHold,
     decidedByKind: "admin",
     decidedBy: adminId,
-    reasonCode: known.reasonCode ?? (decision === "settle_no_receipt" ? "no_receipt" : decision === "approve_capped" ? "above_cap" : "as_read"),
+    reasonCode: known.reasonCode ??
+      (decision === "settle_no_receipt" ? "no_receipt" : decision === "approve_capped" || topups ? "above_cap" : "as_read"),
     note: known.note,
     expectedVersion: settlement.version,
     actor: { kind: "admin", id: adminId },
@@ -471,6 +504,20 @@ async function approveDecision(
     if (initiator?.email && decision === "approve_capped") {
       await enqueueEmail(admin, initiator.email, settlementTemplates.settlement_capped_initiator(ctx.emailCtx, group.id, terms.rCapCents),
         "settlement_capped_initiator");
+    } else if (initiator?.email && topups) {
+      // v2 with a Nachbelastung: what comes now, and per seat once the top-ups are paid.
+      const bookings = await heldBookings(admin, group.id);
+      const persons = await initiatorPersons(admin, group.id, group.initiator_id);
+      const plan = previewPlan(terms, persons, shared, bookings, lateFromHold);
+      const collectedNow = plan.bookings.reduce((sum, b) => sum + b.final_share_cents - (b.topup_share_cents ?? 0), 0);
+      await enqueueEmail(admin, initiator.email, settlementTemplates.settlement_topup_initiator(ctx.emailCtx, group.id, {
+        collectedNowCents: collectedNow,
+        topupShareCents: Math.max(0, plan.seatShareCents - (terms.seatCapCents ?? plan.seatShareCents)),
+        riders: topups.length,
+        atLimit: decision === "approve_at_limit",
+        rMaxCents: terms.rMaxCents ?? null,
+        advanceEnabled: await topupAdvanceEnabled(admin),
+      }), "settlement_topup_initiator");
     } else if (initiator?.email && decision !== "settle_no_receipt" && settlement.status !== "approved") {
       const bookings = await heldBookings(admin, group.id);
       const persons = await initiatorPersons(admin, group.id, group.initiator_id);
@@ -483,13 +530,44 @@ async function approveDecision(
   } catch (err) {
     console.error("review-receipt: initiator mail failed", { ride: group.id, error: (err as Error).message });
   }
+  if (topups) await alertTopupPattern(admin, group);
   return {
     settlement_status: "approved",
     version: approval.result.version ?? null,
     approved_amount_cents: shared,
     settle_due_at: approval.settleDueAt,
     new_objection_window: approval.newWindow,
+    ...(topups ? { topups } : {}),
   };
+}
+
+/** settlement_config.topup_default_advance_enabled (default on). */
+async function topupAdvanceEnabled(admin: SupabaseClient): Promise<boolean> {
+  const { data } = await admin.from("settlement_config").select("value").eq("key", "topup_default_advance_enabled").maybeSingle();
+  const value = (data as { value?: unknown } | null)?.value;
+  return value !== false && value !== "false";
+}
+
+/** Amendment 20: the 2nd above-cap approval of one initiator within 180 days alerts the admins. */
+async function alertTopupPattern(admin: SupabaseClient, group: ReceiptGroup): Promise<void> {
+  try {
+    const since = new Date(Date.now() - TOPUP_PATTERN_DAYS * 86_400_000).toISOString();
+    const { data: rides } = await admin.from("ride_groups").select("id").eq("initiator_id", group.initiator_id);
+    const ids = ((rides ?? []) as Array<{ id: string }>).map((r) => r.id);
+    if (ids.length < 2) return;
+    const { data } = await admin.from("ride_settlements").select("ride_group_id, counted_amount_cents, r_cap_cents")
+      .in("ride_group_id", ids).gte("decided_at", since);
+    const above = ((data ?? []) as Array<{ counted_amount_cents: number | null; r_cap_cents: number }>)
+      .filter((r) => (r.counted_amount_cents ?? 0) > r.r_cap_cents).length;
+    if (above >= 2) {
+      await adminAlert(admin, "topup_initiator_pattern", [
+        `Die Initiator:in dieser Fahrt hat in ${TOPUP_PATTERN_DAYS} Tagen ${above} Belege über der Obergrenze eingereicht.`,
+        "Belege und Fahrten gemeinsam prüfen (Missbrauch, Amendment 20).",
+      ], group.id);
+    }
+  } catch (err) {
+    console.error("review-receipt: topup pattern check failed", { ride: group.id, error: (err as Error).message });
+  }
 }
 
 /** B.3 #11: ask for a new photo (unreadable, cut off, wrong date). */

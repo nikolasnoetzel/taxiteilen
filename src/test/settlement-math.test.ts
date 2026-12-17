@@ -36,8 +36,14 @@ function prng(seed: number) {
   return { next, int };
 }
 
+// Rules version 1 (cap, the initiator carries the excess) with the buffer of
+// 10 % it was built with: rides created before the democratic settlement keep
+// these terms (frozen per ride). Version 2 is in settlement-topup-math.test.ts.
+const V1 = { rulesVersion: 1 as const };
+const V1_BUFFER_PCT = 10;
+
 // Kiel <-> Hamburg Airport (A.10): R = 150 €, 4 seats, initiator 1 seat.
-const KIEL = settlementTerms(15000, 4);
+const KIEL = settlementTerms(15000, 4, SETTLEMENT_FEE_PCT, V1_BUFFER_PCT, V1);
 
 describe("divRound (A.1)", () => {
   it("equals Math.round on the domain a >= 0, b > 0", () => {
@@ -71,7 +77,7 @@ describe("fixed-price model is unchanged", () => {
       const R = r.int(1000, 40000);
       const N = r.int(2, 8);
       const p = r.int(1, N - 1);
-      const terms = settlementTerms(R, N, SETTLEMENT_FEE_PCT, 0);
+      const terms = settlementTerms(R, N, SETTLEMENT_FEE_PCT, 0, V1);
       expect(terms.seatShareCents).toBe(seatPriceCents(R, N));
       const up = upfrontCharge(terms, p);
       const fixed = riderCharge(seatPriceCents(R, N), p);
@@ -83,7 +89,8 @@ describe("fixed-price model is unchanged", () => {
 describe("Kiel worked examples (A.10)", () => {
   it("ride terms: s 37,50 €, cap 165,00 €, seat cap 41,25 €", () => {
     expect(SETTLEMENT_FEE_PCT).toBe(15);
-    expect(SETTLEMENT_BUFFER_PCT).toBe(10);
+    expect(V1_BUFFER_PCT).toBe(10);
+    expect(SETTLEMENT_BUFFER_PCT).toBe(20); // new rides (rules version 2)
     expect(KIEL).toMatchObject({ richtpreisCents: 15000, seats: 4, seatShareCents: 3750, rCapCents: 16500, seatCapCents: 4125 });
   });
 
@@ -102,9 +109,9 @@ describe("Kiel worked examples (A.10)", () => {
 
   it.each(table)("shared fare $F: refund $refund per rider", (row) => {
     const counted = countedFare(row.F, KIEL);
-    const f = finalSeatShare(counted, KIEL.seats);
+    const f = finalSeatShare(counted, KIEL.seats, 1);
     expect(f).toBe(row.f);
-    const charge = finalCharge({ amountCents: 4744, seatShareCents: f, persons: 1, feePct: 15 });
+    const charge = finalCharge({ amountCents: 4744, seatShareCents: f, persons: 1, feePct: 15, rulesVersion: 1 });
     expect(charge).toEqual({ final_share_cents: row.f, final_fee_cents: row.fee, settlement_refund_cents: row.refund, platform_absorbed_cents: 0 });
 
     const plan = planRideSettlement({
@@ -138,7 +145,7 @@ describe("Kiel worked examples (A.10)", () => {
 
   it("two-person booking", () => {
     const at = (F: number) =>
-      finalCharge({ amountCents: 9488, seatShareCents: finalSeatShare(countedFare(F, KIEL), 4), persons: 2, feePct: 15 });
+      finalCharge({ amountCents: 9488, seatShareCents: finalSeatShare(countedFare(F, KIEL), 4, 1), persons: 2, feePct: 15, rulesVersion: 1 });
     expect(at(12000)).toEqual({ final_share_cents: 6000, final_fee_cents: 900, settlement_refund_cents: 2588, platform_absorbed_cents: 0 });
     expect(at(15000)).toEqual({ final_share_cents: 7500, final_fee_cents: 1125, settlement_refund_cents: 863, platform_absorbed_cents: 0 });
     expect(at(16300)).toEqual({ final_share_cents: 8150, final_fee_cents: 1223, settlement_refund_cents: 115, platform_absorbed_cents: 0 });
@@ -164,15 +171,15 @@ describe("Kiel worked examples (A.10)", () => {
   });
 
   it("prior manual refund: X = 10 € > gap 4,31 € -> no settlement refund, platform absorbs 5,69 €", () => {
-    const c = finalCharge({ amountCents: 4744, seatShareCents: 3750, persons: 1, feePct: 15, priorRefundedCents: 1000 });
+    const c = finalCharge({ amountCents: 4744, seatShareCents: 3750, persons: 1, feePct: 15, rulesVersion: 1, priorRefundedCents: 1000 });
     expect(c).toEqual({ final_share_cents: 3750, final_fee_cents: 563, settlement_refund_cents: 0, platform_absorbed_cents: 569 });
   });
 });
 
 describe("caps and guards", () => {
   it("never charges more than the upfront amount", () => {
-    expect(() => finalCharge({ amountCents: 4744, seatShareCents: 4200, persons: 1, feePct: 15 })).toThrow(/never_charge_more/);
-    expect(() => finalCharge({ amountCents: 4744, seatShareCents: 3750, persons: 1, resoldPersons: 2, feePct: 15 })).toThrow();
+    expect(() => finalCharge({ amountCents: 4744, seatShareCents: 4200, persons: 1, feePct: 15, rulesVersion: 1 })).toThrow(/never_charge_more/);
+    expect(() => finalCharge({ amountCents: 4744, seatShareCents: 3750, persons: 1, resoldPersons: 2, feePct: 15, rulesVersion: 1 })).toThrow();
   });
 
   it("countedFare: min(F, R_cap); a late receipt from the hold counts at most R", () => {
@@ -217,7 +224,7 @@ describe("Richtpreis per direction and large vehicles (A.2)", () => {
     const large = routeRichtpreis(muenchen, "from_hub", 6);
     expect(large).toEqual({ richtpreisCents: 10600, baseCents: 9600, surchargeCents: 1000, vehicleClass: "large" });
     // 96 € + 10 € = 106 €: the cap 116,60 € covers the 106 € large-taxi fare (a cap of 105,60 € would not).
-    expect(settlementTerms(large.richtpreisCents, 6).rCapCents).toBe(11660);
+    expect(settlementTerms(large.richtpreisCents, 6, SETTLEMENT_FEE_PCT, V1_BUFFER_PCT, V1).rCapCents).toBe(11660);
     expect(Math.floor((9600 * 110) / 100)).toBeLessThan(10600);
   });
 
@@ -332,7 +339,7 @@ describe("properties over random rides (J.1)", () => {
       const R = r.int(1000, 40000);
       const N = r.int(2, 8);
       const I = r.int(1, N - 1);
-      const terms = settlementTerms(R, N);
+      const terms = settlementTerms(R, N, SETTLEMENT_FEE_PCT, V1_BUFFER_PCT, V1);
       const bookings = simulateRide(r, N, I, (p) => upfrontCharge(terms, p).amount_cents);
       if (bookings.length === 0) continue;
       const F = r.int(1, 2 * R);
@@ -387,12 +394,12 @@ describe("properties over random rides (J.1)", () => {
       const R = r.int(1000, 40000);
       const N = r.int(2, 8);
       const p = r.int(1, N - 1);
-      const terms = settlementTerms(R, N);
+      const terms = settlementTerms(R, N, SETTLEMENT_FEE_PCT, V1_BUFFER_PCT, V1);
       const up = upfrontCharge(terms, p);
       expect(up.amount_cents).toBe(up.share_cents + up.fee_cents + up.buffer_cents);
       expect(up.amount_cents).toBeGreaterThanOrEqual(riderCharge(terms.seatShareCents, p).amount_cents);
       // the highest possible final amount (fare at or above the cap, nothing resold) equals the upfront amount
-      const atCap = finalCharge({ amountCents: up.amount_cents, seatShareCents: finalSeatShare(countedFare(2 * R, terms), N), persons: p, feePct: 15 });
+      const atCap = finalCharge({ amountCents: up.amount_cents, seatShareCents: finalSeatShare(countedFare(2 * R, terms), N, 1), persons: p, feePct: 15, rulesVersion: 1 });
       expect(atCap.settlement_refund_cents).toBe(0);
     }
   });

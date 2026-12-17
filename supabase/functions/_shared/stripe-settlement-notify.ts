@@ -152,7 +152,15 @@ export type MoneyAlertKind =
   | "chargeback_lost_after_transfer"
   | "correction_refund_failed"
   | "fixed_resale_capacity"
-  | "reconciliation_mismatch";
+  | "reconciliation_mismatch"
+  | "topup_failed"
+  | "topup_defaulted"
+  | "topup_advance_short"
+  | "topup_disputed"
+  | "topup_duplicate_refunded"
+  | "topup_error"
+  | "topup_capped"
+  | "topup_mandate_missing";
 
 export interface MoneyAlertInfo {
   rideId?: string | null;
@@ -173,6 +181,14 @@ export const MONEY_ALERT_TITLES: Record<MoneyAlertKind, string> = {
   correction_refund_failed: "Korrektur-Erstattung fehlgeschlagen",
   fixed_resale_capacity: "Festpreis-Fahrt: mehr Plätze gehalten als angeboten",
   reconciliation_mismatch: "Abgleich mit Stripe passt nicht",
+  topup_failed: "Nachbelastung fehlgeschlagen (Zahlungslink verschickt)",
+  topup_defaulted: "Nachzahlung nach Frist offen",
+  topup_advance_short: "Vorschuss reicht nicht für den offenen Anteil",
+  topup_disputed: "Rückbuchung einer Nachbelastung",
+  topup_duplicate_refunded: "Doppelte Nachzahlung erstattet",
+  topup_error: "Nachbelastung hängt",
+  topup_capped: "Nachbelastung gekürzt (Mitteilung oder Einwilligung)",
+  topup_mandate_missing: "Zahlungsart für Nachbelastung nicht gespeichert",
 };
 
 /** Kind of the lifecycle template (SettlementAlertKind in emails.ts) for a money alert. */
@@ -188,6 +204,14 @@ const TEMPLATE_KIND: Record<MoneyAlertKind, string> = {
   correction_refund_failed: "refund_failed",
   fixed_resale_capacity: "other",
   reconciliation_mismatch: "other",
+  topup_failed: "topup_failed",
+  topup_defaulted: "topup_defaulted",
+  topup_advance_short: "topup_advance_short",
+  topup_disputed: "topup_disputed",
+  topup_duplicate_refunded: "topup_duplicate_refunded",
+  topup_error: "topup_error",
+  topup_capped: "topup_capped",
+  topup_mandate_missing: "other",
 };
 
 export function moneyAlertLines(kind: MoneyAlertKind, info: MoneyAlertInfo): string[] {

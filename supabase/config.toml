@@ -39,3 +39,10 @@ verify_jwt = false
 verify_jwt = false
 [functions.cron-receipt-retention]
 verify_jwt = false
+
+# Nachbelastung (top-up): the gateway checks the JWT; topup-checkout acts only
+# on the caller's own top-up, admin-topup-action checks the admin role.
+[functions.topup-checkout]
+verify_jwt = true
+[functions.admin-topup-action]
+verify_jwt = true

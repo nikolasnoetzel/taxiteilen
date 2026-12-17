@@ -878,6 +878,25 @@ export interface RiderAmounts {
   feeCents: number;
   /** expected (or done) settlement refund */
   refundCents: number;
+  /** democratic settlement: rules version of the ride (absent = 1, cap model) */
+  rulesVersion?: 1 | 2;
+  /** buffer of the ride in % (v1 cap text) */
+  bufferPct?: number;
+  /** v2: Nachbelastung of this booking (0 = none) */
+  topupCents?: number;
+  topupShareCents?: number;
+  topupFeeCents?: number;
+  /** v2: what the rider paid today (upfront amount) */
+  upfrontCents?: number;
+  /** v2: R_max, shown when the receipt was above it */
+  rMaxCents?: number | null;
+  /** v2: earliest charge date of the top-up ("frühestens am ...") */
+  chargeDateLabel?: string | null;
+}
+
+/** Link to the top-up payment page (login required). */
+export function topupUrl(topupId: string): string {
+  return `${siteUrl()}/nachzahlung/${encodeURIComponent(topupId)}`;
 }
 
 /** Reasons for "Bitte lade den Beleg noch einmal hoch" (fixed text per reason, E.4). */
@@ -901,6 +920,15 @@ export type SettlementAlertKind =
   | "hold_started"
   | "duplicate_found"
   | "post_settlement_complaint"
+  | "topup_over_limit"
+  | "topup_failed"
+  | "topup_defaulted"
+  | "topup_advance_short"
+  | "topup_disputed"
+  | "topup_duplicate_refunded"
+  | "topup_error"
+  | "topup_capped"
+  | "topup_initiator_pattern"
   | "other";
 const ALERT_LABEL: Record<SettlementAlertKind, string> = {
   deadline_soon: "Frist läuft bald ab",
@@ -913,6 +941,15 @@ const ALERT_LABEL: Record<SettlementAlertKind, string> = {
   hold_started: "Beleg fehlt",
   duplicate_found: "Beleg doppelt verwendet",
   post_settlement_complaint: "Beschwerde nach der Abrechnung",
+  topup_over_limit: "Beleg über dem 1,5-fachen Richtpreis",
+  topup_failed: "Nachbelastung fehlgeschlagen",
+  topup_defaulted: "Nachzahlung nach Frist offen",
+  topup_advance_short: "Vorschuss reicht nicht für den offenen Anteil",
+  topup_disputed: "Rückbuchung einer Nachbelastung",
+  topup_duplicate_refunded: "Doppelte Nachzahlung erstattet",
+  topup_error: "Nachbelastung hängt",
+  topup_capped: "Nachbelastung gekürzt (Mitteilung oder Einwilligung)",
+  topup_initiator_pattern: "Initiator: wiederholt Belege über der Obergrenze",
   other: "Hinweis",
 };
 
@@ -1031,19 +1068,29 @@ export const settlementTemplates = {
     const shared = formatEuro(a.countedCents);
     const refund = formatEuro(a.refundCents);
     const noReceipt = a.basis === "no_receipt";
-    const capped = !noReceipt && a.sharedCents > a.rCapCents;
+    const v2 = a.rulesVersion === 2;
+    const topup = v2 ? a.topupCents ?? 0 : 0;
+    const capped = !v2 && !noReceipt && a.sharedCents > a.rCapCents;
     const facts: Fact[] = [];
     if (!noReceipt && a.totalCents != null) facts.push({ label: "Laut Beleg", value: formatEuro(a.totalCents) });
     facts.push({ label: "Verteilt", value: shared });
     facts.push({ label: "Dein Anteil", value: `${formatEuro(a.shareCents)} + ${formatEuro(a.feeCents)} Gebühr`, wide: true });
-    facts.push({ label: "Zurück an dich (voraussichtlich)", value: refund, wide: true, big: true });
+    if (topup > 0) facts.push({ label: "Nachbelastung", value: formatEuro(topup), wide: true, big: true });
+    else facts.push({ label: "Zurück an dich (voraussichtlich)", value: refund, wide: true, big: true });
+    const topupText = topup > 0
+      ? t`Das Taxi hat laut Beleg ${strong(formatEuro(a.totalCents ?? a.sharedCents))} gekostet, mehr als die Obergrenze von ${formatEuro(a.rCapCents)}. Den Mehrbetrag teilen sich alle Plätze gleich, auch der Initiator. Dein Anteil: ${formatEuro(a.shareCents)} plus ${formatEuro(a.feeCents)} Servicegebühr. Bezahlt hast du ${formatEuro(a.upfrontCents ?? 0)}, wir buchen also ${strong(formatEuro(topup))} von deiner hinterlegten Zahlungsart nach${a.chargeDateLabel ? `, frühestens am ${a.chargeDateLabel}` : ""}.`
+      : null;
     const blocks: Block[] = [
-      noReceipt
+      topupText ? para(topupText) : noReceipt
         ? para(t`Für eure Fahrt gibt es keinen Taxibeleg. Ein Mitfahrer hat bestätigt, dass die Fahrt stattgefunden hat. Wir rechnen deshalb mit ${strong(shared)} ab. Dein Anteil: ${formatEuro(a.shareCents)} plus ${formatEuro(a.feeCents)} Servicegebühr. Du bekommst voraussichtlich ${strong(refund)} zurück.`)
         : para(t`Das Taxi hat laut Beleg ${strong(formatEuro(a.totalCents ?? a.sharedCents))} gekostet, verteilt werden ${strong(shared)}. Dein Anteil: ${formatEuro(a.shareCents)} plus ${formatEuro(a.feeCents)} Servicegebühr. Du bekommst voraussichtlich ${strong(refund)} zurück.`),
       trip(ctx, facts),
     ];
-    if (capped) blocks.push(note(t`Verteilt werden höchstens ${strong(formatEuro(a.rCapCents))} (Richtpreis plus 10 %).`));
+    if (capped) blocks.push(note(t`Verteilt werden höchstens ${strong(formatEuro(a.rCapCents))} (Richtpreis plus ${String(a.bufferPct ?? 10)} %).`));
+    if (v2 && a.rMaxCents != null && a.sharedCents > a.rMaxCents) {
+      blocks.push(note(t`Verteilt werden höchstens ${strong(formatEuro(a.rMaxCents))}. Den Teil darüber trägt der Initiator.`));
+    }
+    if (topup > 0) blocks.push(note(t`Schau dir den Beleg an. Stimmt etwas nicht, melde dich vor der Abbuchung über "Stimmt nicht". Dann buchen wir nichts ab, bis wir es geprüft haben.`));
     if (!noReceipt) {
       blocks.push(para(t`Passt der Beleg zu eurer Fahrt?`));
       blocks.push(button("Ja, passt", settlementUrl(groupId, { antwort: "passt" })));
@@ -1056,8 +1103,10 @@ export const settlementTemplates = {
     }
     if (a.deadlineLabel) blocks.push(fine(t`Melden kannst du dich bis ${a.deadlineLabel}. Bis dahin wird nichts abgerechnet.`));
     return renderMail({
-      subject: noReceipt ? "Abrechnung deiner Fahrt ohne Beleg" : "Der Taxibeleg für deine Fahrt ist da",
-      preheader: `Du bekommst voraussichtlich ${refund} zurück.`,
+      subject: topup > 0 ? `Das Taxi war teurer: wir buchen ${formatEuro(topup)} nach`
+        : noReceipt ? "Abrechnung deiner Fahrt ohne Beleg" : "Der Taxibeleg für deine Fahrt ist da",
+      preheader: topup > 0 ? `Dein Anteil am Mehrbetrag: ${formatEuro(topup)}. Stimmt etwas nicht? Melde dich vorher.`
+        : `Du bekommst voraussichtlich ${refund} zurück.`,
       kicker: { label: noReceipt ? "Ohne Beleg" : "Beleg da", tone: "neutral" },
       headline: noReceipt ? "So rechnen wir ab" : "Der Taxibeleg ist da",
       blocks,
@@ -1174,7 +1223,9 @@ export const settlementTemplates = {
     a: RiderAmounts & { resold?: boolean; basis?: "receipt" | "no_receipt" },
   ): Rendered {
     const refund = formatEuro(a.refundCents);
-    const capped = a.basis !== "no_receipt" && a.sharedCents > a.rCapCents;
+    const v2 = a.rulesVersion === 2;
+    const topup = v2 ? a.topupCents ?? 0 : 0;
+    const capped = !v2 && a.basis !== "no_receipt" && a.sharedCents > a.rCapCents;
     const blocks: Block[] = [
       para(a.basis === "no_receipt"
         ? t`Abgerechnet ohne Beleg: verteilt ${strong(formatEuro(a.countedCents))}. Dein Anteil: ${formatEuro(a.shareCents)} plus ${formatEuro(a.feeCents)} Servicegebühr.`
@@ -1182,19 +1233,26 @@ export const settlementTemplates = {
       trip(ctx, [
         { label: "Dein Anteil", value: formatEuro(a.shareCents) },
         { label: "Servicegebühr", value: formatEuro(a.feeCents) },
-        { label: "Erstattet", value: refund, wide: true, big: true },
+        topup > 0
+          ? { label: "Nachgebucht", value: formatEuro(topup), wide: true, big: true }
+          : { label: "Erstattet", value: refund, wide: true, big: true },
       ]),
     ];
+    if (topup > 0) {
+      blocks.push(para(t`Das Taxi war teurer als die Obergrenze. Alle teilen den Mehrbetrag zu gleichen Teilen. Wir haben ${strong(formatEuro(topup))} von deiner hinterlegten Zahlungsart nachgebucht.`));
+    }
     if (a.refundCents > 0) {
       blocks.push(para(t`Wir haben ${strong(refund)} auf deine Karte erstattet. Je nach Bank siehst du es nach 5 bis 10 Werktagen.`));
     }
-    if (capped) blocks.push(note(t`Der Beleg lag über dem Richtpreis plus 10 %. Mehr als den Puffer zahlst du nie.`));
+    if (capped) blocks.push(note(t`Der Beleg lag über dem Richtpreis plus ${String(a.bufferPct ?? 10)} %. Mehr als den Puffer zahlst du nie.`));
     if (a.resold) blocks.push(note(t`Dein Platz wurde neu gebucht, deshalb bekommst du deinen Anteil zurück. Die Servicegebühr bleibt.`));
     blocks.push(button("Zur Fahrt", settlementUrl(groupId)));
     blocks.push(fine(t`Stimmt etwas nicht? ${writeUs()}`));
     return renderMail({
-      subject: a.refundCents > 0 ? `Deine Fahrt ist abgerechnet: ${refund} kommen zurück` : "Deine Fahrt ist abgerechnet",
-      preheader: a.refundCents > 0 ? `${refund} sind auf dem Weg zurück auf deine Karte.` : "Hier ist deine Abrechnung.",
+      subject: topup > 0 ? `Deine Fahrt ist abgerechnet: ${formatEuro(topup)} nachgebucht`
+        : a.refundCents > 0 ? `Deine Fahrt ist abgerechnet: ${refund} kommen zurück` : "Deine Fahrt ist abgerechnet",
+      preheader: topup > 0 ? `Wir haben ${formatEuro(topup)} für die Mehrkosten nachgebucht.`
+        : a.refundCents > 0 ? `${refund} sind auf dem Weg zurück auf deine Karte.` : "Hier ist deine Abrechnung.",
       kicker: { label: "Abgerechnet", tone: "success" },
       headline: "Deine Fahrt ist abgerechnet",
       blocks,
@@ -1245,6 +1303,129 @@ export const settlementTemplates = {
         button("Zur Fahrt", settlementUrl(groupId)),
       ],
       reason: WHY.initiator,
+    });
+  },
+
+  /** v2 approval with a top-up (D.6), initiator. Never promises money not yet collected. */
+  settlement_topup_initiator(
+    ctx: RideEmailContext,
+    groupId: string,
+    a: { collectedNowCents: number; topupShareCents: number; riders: number; atLimit: boolean; rMaxCents: number | null;
+         advanceEnabled: boolean },
+  ): Rendered {
+    const now = formatEuro(a.collectedNowCents);
+    const per = formatEuro(a.topupShareCents);
+    const blocks: Block[] = [
+      para(t`Dein Beleg lag über der Obergrenze. Alle zahlen den Mehrbetrag zu gleichen Teilen, auch du für deinen Platz.`),
+      trip(ctx, [{ label: "Kommt mit der Abrechnung", value: now, wide: true, big: true }]),
+      para(a.riders > 0 && a.topupShareCents > 0
+        ? t`Du bekommst ${strong(now)} mit der Abrechnung und dazu je ${strong(per)}, sobald die Nachzahlungen der Mitfahrer da sind.`
+        : t`Du bekommst ${strong(now)} mit der Abrechnung.`),
+    ];
+    if (a.atLimit && a.rMaxCents != null) {
+      blocks.push(note(t`Verteilt werden höchstens ${strong(formatEuro(a.rMaxCents))} (das 1,5-fache des Richtpreises). Den Teil darüber trägst du.`));
+    }
+    if (a.advanceEnabled) {
+      blocks.push(fine(t`Zahlt jemand nicht rechtzeitig, zahlen wir dir den offenen Betrag bis zu einer Grenze vor.`));
+    }
+    blocks.push(button("Zur Fahrt", settlementUrl(groupId)));
+    return renderMail({
+      subject: "Dein Beleg lag über der Obergrenze",
+      preheader: "Alle teilen den Mehrbetrag zu gleichen Teilen.",
+      kicker: { label: "Nachbelastung", tone: "neutral" },
+      headline: "Alle teilen den Mehrbetrag",
+      blocks,
+      reason: WHY.initiator,
+    });
+  },
+
+  /** Off-session charge failed: payment link with deadline (C.2, marker topup_link:<id>). */
+  topup_payment_required(ctx: RideEmailContext, topupId: string, amountCents: number, dueLabel: string): Rendered {
+    const amount = formatEuro(amountCents);
+    return renderMail({
+      subject: `Bitte zahl ${amount} für deine Fahrt nach`,
+      preheader: `Die Nachbuchung hat nicht geklappt. Bitte zahl bis ${dueLabel}.`,
+      kicker: { label: "Nachzahlung", tone: "warning" },
+      headline: "Bitte zahl deinen Anteil nach",
+      blocks: [
+        para(t`Das Taxi war teurer als die Obergrenze, alle teilen den Mehrbetrag. Die Nachbuchung von deiner Zahlungsart hat nicht geklappt. Bitte zahl ${strong(amount)} bis ${strong(dueLabel)} über diesen Link.`),
+        trip(ctx, [{ label: "Offen", value: amount, wide: true, big: true }]),
+        button("Jetzt bezahlen", topupUrl(topupId)),
+        fine(t`Bis die Nachzahlung da ist, kannst du keine neuen Fahrten buchen oder anlegen.`),
+      ],
+      reason: WHY.rider,
+    });
+  },
+
+  /** Reminders 1 and 2 before the deadline. */
+  topup_reminder(ctx: RideEmailContext, topupId: string, n: 1 | 2, amountCents: number, dueLabel: string): Rendered {
+    const amount = formatEuro(amountCents);
+    return renderMail({
+      subject: n === 1 ? `Erinnerung: ${amount} Nachzahlung offen` : `Letzte Erinnerung: ${amount} bis ${dueLabel}`,
+      preheader: `Bitte zahl ${amount} bis ${dueLabel}.`,
+      kicker: { label: "Nachzahlung", tone: "warning" },
+      headline: n === 1 ? "Deine Nachzahlung ist noch offen" : "Letzte Erinnerung",
+      blocks: [
+        para(t`Für deine Fahrt ist noch eine Nachzahlung über ${strong(amount)} offen. Bitte zahl bis ${strong(dueLabel)}.`),
+        trip(ctx, [{ label: "Offen", value: amount, wide: true, big: true }]),
+        button("Jetzt bezahlen", topupUrl(topupId)),
+      ],
+      reason: WHY.rider,
+    });
+  },
+
+  /** Paid via the link or out of band. */
+  topup_paid_rider(ctx: RideEmailContext, groupId: string, amountCents: number): Rendered {
+    const amount = formatEuro(amountCents);
+    return renderMail({
+      subject: "Danke, deine Nachzahlung ist da",
+      preheader: `Deine Nachzahlung über ${amount} ist eingegangen.`,
+      kicker: { label: "Bezahlt", tone: "success" },
+      headline: "Danke, deine Nachzahlung ist da",
+      blocks: [
+        para(t`Deine Nachzahlung über ${strong(amount)} ist da. Deine Abrechnung ist damit erledigt.`),
+        trip(ctx),
+        button("Zur Fahrt", settlementUrl(groupId)),
+      ],
+      reason: WHY.rider,
+    });
+  },
+
+  /** After the deadline: open claim, bookings blocked (D.6). */
+  topup_defaulted_rider(ctx: RideEmailContext, topupId: string, amountCents: number, strike: boolean): Rendered {
+    const amount = formatEuro(amountCents);
+    const blocks: Block[] = [
+      para(t`Deine Nachzahlung über ${strong(amount)} ist noch offen. Bis sie bezahlt ist, kannst du keine Fahrten buchen oder anlegen. Du kannst sie weiter über den Link bezahlen.`),
+      trip(ctx, [{ label: "Offen", value: amount, wide: true, big: true }]),
+      button("Jetzt bezahlen", topupUrl(topupId)),
+    ];
+    if (strike) blocks.push(note(t`Für die nicht bezahlte Nachzahlung haben wir dir einen Strike eingetragen. Nach ${String(STRIKES_UNTIL_BLOCKED)} Strikes sperren wir das Konto.`));
+    blocks.push(fine(t`Stimmt etwas nicht? ${writeUs()}`));
+    return renderMail({
+      subject: `Deine Nachzahlung über ${amount} ist noch offen`,
+      preheader: "Bis sie bezahlt ist, kannst du keine Fahrten buchen.",
+      kicker: { label: "Offen", tone: "warning" },
+      headline: "Deine Nachzahlung ist noch offen",
+      blocks,
+      reason: WHY.rider,
+    });
+  },
+
+  /** Top-up shares and advances transferred to the initiator. */
+  topup_payout_initiator(ctx: RideEmailContext, groupId: string, amountCents: number): Rendered {
+    const amount = formatEuro(amountCents);
+    return renderMail({
+      subject: "Weitere Auszahlung für deine Fahrt",
+      preheader: `Wir haben ${amount} für die Mehrkosten laut Beleg überwiesen.`,
+      kicker: { label: "Auszahlung", tone: "success" },
+      headline: "Weitere Auszahlung für deine Fahrt",
+      blocks: [
+        para(t`Wir haben dir ${strong(amount)} für die Mehrkosten laut Beleg überwiesen.`),
+        trip(ctx, [{ label: "Überwiesen", value: amount, wide: true, big: true }]),
+        para(t`Die Gutschrift erfolgt je nach Bank innerhalb weniger Werktage.`),
+        button("Zur Fahrt", settlementUrl(groupId)),
+      ],
+      reason: WHY.payout,
     });
   },
 

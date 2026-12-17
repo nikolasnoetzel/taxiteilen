@@ -43,6 +43,21 @@ const all = (): [string, Rendered][] => [
   ["reminder_initiator_receipt", s.reminder_initiator_receipt(ctx, ID)],
   ["no_show_marked_receipt", s.no_show_marked_receipt(ctx, ID, 4744)],
   ["settlement_correction_rider", s.settlement_correction_rider(ctx, ID, 500)],
+  // Nachbelastung (rules version 2): Kiel, Richtpreis 160 EUR, 4 seats, buffer 20 %, receipt 210 EUR
+  ["receipt_submitted_rider_topup", s.receipt_submitted_rider(ctx, ID, {
+    totalCents: 21000, sharedCents: 21000, countedCents: 21000, rCapCents: 19200, shareCents: 5250, feeCents: 788,
+    refundCents: 0, rulesVersion: 2, bufferPct: 20, topupCents: 518, topupShareCents: 450, topupFeeCents: 68,
+    upfrontCents: 5520, rMaxCents: 24000, chargeDateLabel: "Mi., 16. Dez.", deadlineLabel: "Mi., 16. Dez. um 08:56 Uhr", witness: false,
+  })],
+  ["settlement_topup_initiator", s.settlement_topup_initiator(ctx, ID, {
+    collectedNowCents: 14400, topupShareCents: 450, riders: 3, atLimit: false, rMaxCents: 24000, advanceEnabled: true,
+  })],
+  ["topup_payment_required", s.topup_payment_required(ctx, ID, 518, "Mi., 23. Dez.")],
+  ["topup_reminder_1", s.topup_reminder(ctx, ID, 1, 518, "Mi., 23. Dez.")],
+  ["topup_reminder_2", s.topup_reminder(ctx, ID, 2, 518, "Mi., 23. Dez.")],
+  ["topup_paid_rider", s.topup_paid_rider(ctx, ID, 518)],
+  ["topup_defaulted_rider", s.topup_defaulted_rider(ctx, ID, 518, true)],
+  ["topup_payout_initiator", s.topup_payout_initiator(ctx, ID, 1350)],
   ["admin_settlement_digest", s.admin_settlement_digest({ escalated: 2, in_review: 1 }, [{ label: "Fahrt 6f1c2a9e", status: "escalated", due: "Mi., 16. Dez." }], "https://taxi-teilen.de/admin?tab=belege")],
   ["admin_settlement_urgent", s.admin_settlement_urgent("deadline_soon", ["Frist bald"], "https://taxi-teilen.de/admin?tab=belege")],
 ];
@@ -51,7 +66,7 @@ const RIDER_AND_INITIATOR = (name: string) => !name.startsWith("admin_");
 
 describe("settlement templates", () => {
   it("cover every settlement template", () => {
-    const names = new Set(all().map(([n]) => n.replace(/_(1|2|capped|resold)$/, "")));
+    const names = new Set(all().map(([n]) => n.replace(/_(1|2|capped|resold|topup)$/, "")));
     expect([...names].sort()).toEqual(Object.keys(s).sort());
   });
 

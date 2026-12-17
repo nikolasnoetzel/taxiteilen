@@ -417,15 +417,17 @@ describe("deletion preconditions", () => {
   });
 });
 
-describe("anonymize_account after the receipt settlement (20261215130000_account_settlement.sql)", () => {
+describe("anonymize_account after the receipt settlement (20261215130000) and the top-ups (20261217100000)", () => {
   const migrations = readdirSync(join(ROOT, "supabase/migrations")).filter((f) => f.endsWith(".sql")).sort();
   const defining = migrations.filter((f) =>
     /CREATE OR REPLACE FUNCTION public\.anonymize_account\(/.test(readFileSync(join(ROOT, "supabase/migrations", f), "utf8")));
   const latest = readFileSync(join(ROOT, "supabase/migrations", defining[defining.length - 1]), "utf8");
-  const body = latest.slice(latest.indexOf("FUNCTION public.anonymize_account"), latest.indexOf("$$;"));
+  const fromFn = latest.slice(latest.indexOf("FUNCTION public.anonymize_account"));
+  const body = fromFn.slice(0, fromFn.indexOf("$$;"));
 
   it("is the last definition and keeps everything the account migration did", () => {
-    expect(defining[defining.length - 1]).toBe("20261215130000_account_settlement.sql");
+    expect(defining[defining.length - 1]).toBe("20261217100000_democratic_settlement.sql");
+    expect(defining).toContain("20261215130000_account_settlement.sql");
     const old = MIGRATION.slice(MIGRATION.indexOf("FUNCTION public.anonymize_account"));
     const oldBody = old.slice(0, old.indexOf("$$;"));
     for (const stmt of [
@@ -439,6 +441,11 @@ describe("anonymize_account after the receipt settlement (20261215130000_account
     expect(body).toContain("'geloescht-' || lower(p_user::text) || '@taxi-teilen.de'");
     expect(latest).toMatch(/SECURITY DEFINER\s+SET search_path = ''/);
     expect(latest).toMatch(/REVOKE EXECUTE ON FUNCTION public\.anonymize_account\(uuid\) FROM PUBLIC, anon, authenticated;/);
+  });
+
+  it("scrubs the saved payment method of top-up mandates, keeps the top-ups (financial record)", () => {
+    expect(body).toMatch(/UPDATE public\.payment_mandates\s+SET stripe_payment_method_id = NULL, card_last4 = NULL, card_brand = NULL/);
+    expect(body).not.toMatch(/DELETE FROM public\.settlement_topups/);
   });
 
   it("clears the user's objection texts and their answers as initiator", () => {

@@ -594,7 +594,9 @@ function seedReceiptRide(opts: {
 } = {}) {
   const R = opts.richtpreis ?? 15000;
   const N = opts.seats ?? 4;
-  const terms = settlementTerms(R, N);
+  // Rules version 1 rides (cap, 10 % buffer): the rows carry no rules version,
+  // which the code reads as 1 (rides created before the democratic settlement).
+  const terms = settlementTerms(R, N, 15, 10, { rulesVersion: 1 });
   const approved = opts.approved === undefined ? R : opts.approved;
   const counted = approved == null ? null : Math.min(approved, terms.rCapCents);
   db.table("profiles").push({
@@ -1390,7 +1392,7 @@ describe("property: random settlements keep the money identities", () => {
         riders.push(late ? { persons: p, status: "cancelled_late", paymentStatus: "retained", cancelledAt: `2026-12-13T1${riders.length % 10}:00:00Z` } : { persons: p });
         persons += late ? 0 : p;
       }
-      const terms = settlementTerms(R, seats);
+      const terms = settlementTerms(R, seats, 15, 10, { rulesVersion: 1 });
       const F = Math.max(100, Math.floor(R * (0.5 + rand() * 0.8)));
       const { payIds } = seedReceiptRide({ riders, richtpreis: R, seats, approved: F });
       for (const id of payIds) {

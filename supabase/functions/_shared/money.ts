@@ -77,7 +77,11 @@ export async function findTransferForPayment(stripe: Stripe, payment: PaymentRow
     const params: Stripe.TransferListParams = { transfer_group: payment.ride_group_id, limit: 100 };
     if (startingAfter) params.starting_after = startingAfter;
     const list: Stripe.ApiList<Stripe.Transfer> = await stripe.transfers.list(params);
-    matches.push(...list.data.filter((t: Stripe.Transfer) => t.metadata?.payment_id === payment.id));
+    // Top-up transfers (share, advance, waive) never carry payment_id; the kind
+    // check is the second guard (amendment 1): they are not the base transfer.
+    matches.push(...list.data.filter((t: Stripe.Transfer) =>
+      t.metadata?.payment_id === payment.id && !String(t.metadata?.kind ?? "").startsWith("settlement_topup")
+    ));
     if (!list.has_more || list.data.length === 0) break;
     startingAfter = list.data[list.data.length - 1].id;
   }

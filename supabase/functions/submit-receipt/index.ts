@@ -316,6 +316,7 @@ serve(handler(async (req) => {
     ride: {
       richtpreisCents: terms.richtpreisCents,
       rCapCents: terms.rCapCents,
+      rMaxCents: terms.rMaxCents ?? null,
       durationMin,
       effectiveDepartureAt: settlement.effective_departure_at,
       quotedFareCents: settlement.quoted_fare_cents ?? group.quoted_fare_cents,
@@ -465,6 +466,7 @@ serve(handler(async (req) => {
       await notifyRidersFigures(admin, ctx.emailCtx, rideId, plan, {
         kind: "receipt", totalCents, sharedCents: sharedFareCents, rCapCents: terms.rCapCents, bookings,
         objectionDeadline: null, generation,
+        rulesVersion: terms.rulesVersion, bufferPct: terms.bufferPct, rMaxCents: terms.rMaxCents ?? null,
       });
     }
     if (exactSha) {

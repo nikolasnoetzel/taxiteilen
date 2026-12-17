@@ -14,6 +14,9 @@
 // cap amount (share + fee at the Richtpreis + 10 % buffer) with two line
 // items, the "Heute zahlst du" text and the AGB consent. Fixed-price rides
 // build exactly the session they always did.
+// Rules version 2 (democratic settlement): the payment method is saved for
+// the ride (setup_future_usage off_session) with the consent to a top-up up to
+// the stated maximum; no "save card" checkbox. An open Nachzahlung blocks.
 import { siteUrl, trustedOrigin } from "../_shared/config.ts";
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
@@ -22,14 +25,27 @@ import { createStripeCustomer, isMissingCustomerError, type Stripe, stripeClient
 import { riderCharge } from "../_shared/pricing.ts";
 import { CHECKOUT_SESSION_MINUTES, isFreeCancellation, PENDING_PAYMENT_TTL_MINUTES } from "../_shared/policy.ts";
 import { loadGroup, loadProfile } from "../_shared/rides.ts";
-import { parseSettlementConfig, upfrontCharge } from "../_shared/settlement.ts";
+import {
+  maxTopup,
+  OFFSESSION_CONSENT_VERSION,
+  parseSettlementConfig,
+  rulesVersionOf,
+  settlementTerms,
+  upfrontCharge,
+} from "../_shared/settlement.ts";
 import { checkoutContent } from "../_shared/stripe-checkout.ts";
+import { requireNoOpenTopup } from "../_shared/topup-blocks.ts";
 
 /** Settlement fields of ride_groups (loadGroup selects `*`). */
 interface SettlementFields {
   settlement_model?: string | null;
   seat_cap_cents?: number | null;
   fee_pct?: number | null;
+  richtpreis_cents?: number | null;
+  buffer_pct?: number | null;
+  settlement_rules_version?: number | null;
+  topup_max_pct?: number | null;
+  topup_min_cents?: number | null;
 }
 
 /**
@@ -108,6 +124,7 @@ serve(handler(async (req) => {
 
   const profile = await loadProfile(admin, user.id);
   if (profile.blocked_at) throw new ApiError("account_blocked", 403);
+  await requireNoOpenTopup(admin, user.id);
 
   const { group, routeName } = await loadGroup(admin, ride_group_id);
   if (group.initiator_id === user.id) throw new ApiError("already_member");
@@ -285,8 +302,21 @@ serve(handler(async (req) => {
   const origin = trustedOrigin(req);
   // Stripe fetches the icon itself, so it must come from the public site.
   const brandIcon = `${siteUrl()}/icon-512.png`;
+  const rulesVersion = receipt ? rulesVersionOf(settlement.settlement_rules_version ?? 1) : 1;
   let content: ReturnType<typeof checkoutContent>;
   try {
+    // v2: the consent names the most this booking can be charged later (D2.A4 invariant 8).
+    let v2: { capFareCents: number; maxTopupCents: number } | null = null;
+    if (receipt && rulesVersion === 2) {
+      const terms = settlementTerms(Number(settlement.richtpreis_cents), Number(group.seats_total), Number(settlement.fee_pct ?? 15),
+        Number(settlement.buffer_pct), {
+          rulesVersion: 2,
+          topupMaxPct: settlement.topup_max_pct ?? undefined,
+          topupMinCents: settlement.topup_min_cents ?? undefined,
+        });
+      const frozen = { ...terms, seatShareCents: group.seat_price_cents, seatCapCents: Number(settlement.seat_cap_cents) };
+      v2 = { capFareCents: terms.rCapCents, maxTopupCents: maxTopup(frozen, productPersons) };
+    }
     content = checkoutContent({
       model: receipt ? "receipt" : "fixed",
       routeName,
@@ -298,6 +328,7 @@ serve(handler(async (req) => {
       feePct: Number(settlement.fee_pct ?? 15),
       freeCancellation: isFreeCancellation(group.departure_at),
       siteUrl: siteUrl(),
+      ...(v2 ? { rulesVersion: 2 as const, ...v2, consentVersion: OFFSESSION_CONSENT_VERSION } : {}),
     });
   } catch (err) {
     // Amounts that do not add up are never sent to Stripe. The reservation
@@ -334,11 +365,14 @@ serve(handler(async (req) => {
     customer_update: { name: "auto", address: "auto" },
     // Stripe offers a "save this card" checkbox; saved cards are offered again
     // in later Checkouts and managed in the Customer Portal (Mein Konto).
-    saved_payment_method_options: { payment_method_save: "enabled" },
+    // v2 saves the method for the ride (setup_future_usage) instead: the
+    // checkbox conflicts with it and is left out (D2.C1).
+    ...(content.paymentIntentDataExtra ? {} : { saved_payment_method_options: { payment_method_save: "enabled" as const } }),
     payment_intent_data: {
       receipt_email: user.email,
       transfer_group: ride_group_id,
       metadata,
+      ...(content.paymentIntentDataExtra ?? {}),
     },
     metadata,
     line_items: content.line_items,

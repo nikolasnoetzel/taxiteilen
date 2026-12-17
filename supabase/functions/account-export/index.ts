@@ -13,7 +13,9 @@
 // "did the ride happen", the objections they raised, as initiator their
 // receipts (amounts and dates, no image paths or checks), their replies to
 // objections and the settlement of their rides; on payments the buffer, the
-// final share and fee and the settlement refund. No other person's name,
+// final share and fee and the settlement refund; their top-ups
+// (Nachbelastung), the consent to charge the saved method for a ride (card
+// brand and last 4 only) and, as initiator, the transfers from top-ups. No other person's name,
 // e-mail, phone number, user id or free text. The frontend saves the JSON as
 // a file (taxiteilen-daten-<datum>.json).
 // 10 exports per hour. Errors: rate_limited, export_failed, account_deleted.
@@ -104,6 +106,24 @@ serve(handler(async (req) => {
       .in("ride_group_id", ownRideIds), "ride_settlements")
     : [];
 
+  // Nachbelastung (rules version 2): own top-ups, the consent to charge the
+  // saved method for this ride (no payment method or customer id) and, as
+  // initiator, what was transferred from top-ups (no Stripe ids)
+  const topups = await many(admin
+    .from("settlement_topups")
+    .select("ride_group_id, amount_cents, share_cents, fee_cents, status, paid_via, due_at, succeeded_at, defaulted_at, waived_at, waive_reason, created_at")
+    .eq("user_id", user.id), "settlement_topups", true);
+  const mandates = await many(admin
+    .from("payment_mandates")
+    .select("consent_version, consented_at, max_topup_cents, wallet, card_brand, card_last4, ended_at, created_at")
+    .eq("user_id", user.id), "payment_mandates", true);
+  const topupTransfers = ownRideIds.length
+    ? await many(admin
+      .from("settlement_topup_transfers")
+      .select("ride_group_id, kind, amount_cents, status, created_at")
+      .in("ride_group_id", ownRideIds), "settlement_topup_transfers", true)
+    : [];
+
   // Ride facts for every ride the caller appears in (route names, date)
   const rideIds = [...new Set([
     ...memberships.map((m) => m.ride_group_id as string),
@@ -181,6 +201,9 @@ serve(handler(async (req) => {
       objections_answered: objectionsAnswered,
       receipts_uploaded: receiptsUploaded,
       settlements_of_own_rides: settlements,
+      topups,
+      payment_mandates: mandates,
+      topup_transfers: topupTransfers,
     },
     stripe_customer: stripeCustomer,
     stored_elsewhere: [
@@ -193,9 +216,15 @@ serve(handler(async (req) => {
 
 type Row = Record<string, unknown>;
 
-async function many(query: PromiseLike<{ data: unknown; error: { message: string } | null }>, what: string): Promise<Row[]> {
+async function many(
+  query: PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>,
+  what: string,
+  allowMissing = false,
+): Promise<Row[]> {
   const { data, error } = await query;
   if (error) {
+    // Tables of a migration that is not applied yet count as empty
+    if (allowMissing && (error.code === "42P01" || error.code === "PGRST205")) return [];
     console.error(`export: ${what} failed`, error.message);
     throw new ApiError("export_failed", 500);
   }

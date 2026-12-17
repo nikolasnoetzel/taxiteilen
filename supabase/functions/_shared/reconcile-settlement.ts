@@ -7,6 +7,10 @@
 // days, plus rides with a correction made in the last 7 days, which can be up
 // to 30 days after settlement); it compares the SUM OF STRIPE REFUNDS BY metadata.kind AND STATUS with
 // the DB, not charge.amount_refunded alone, and alerts the admin on drift.
+// Rules version 2 (D.9): the identity includes topup_cents, the base transfer
+// is final_share - topup_share, a correction may be split over the top-up
+// charge (topup_refund_cents), and reconcileTopup checks each top-up touched
+// in the last days against its PaymentIntent, refunds and transfers.
 //
 // Imported by the Vitest suite: only TYPES from ./stripe.ts.
 import type { Stripe } from "./stripe.ts";
@@ -25,6 +29,9 @@ export interface ReconcilePaymentRow {
   platform_absorbed_cents: number | null;
   settlement_refund_status: string | null;
   out_of_band_paid_cents: number | null;
+  /** v2: the top-up of this booking (NULL/0 when none) */
+  topup_cents?: number | null;
+  topup_share_cents?: number | null;
 }
 
 export interface StripeRefundLite {
@@ -63,8 +70,9 @@ export function reconcilePayment(input: ReconcileInput): ReconcileIssue[] {
   const refund = p.settlement_refund_cents ?? 0;
   const prior = p.prior_refunded_cents ?? 0;
   const absorbed = p.platform_absorbed_cents ?? 0;
-  if (share + fee + refund + prior !== p.amount_cents + absorbed) {
-    issues.push({ code: "amount_identity", detail: `${share}+${fee}+${refund}+${prior} != ${p.amount_cents}+${absorbed}` });
+  const topup = p.topup_cents ?? 0;
+  if (share + fee + refund + prior !== p.amount_cents + absorbed + topup) {
+    issues.push({ code: "amount_identity", detail: `${share}+${fee}+${refund}+${prior} != ${p.amount_cents}+${absorbed}+${topup}` });
   }
 
   const settlementSucceeded = sumOf(input.refunds, "settlement", ["succeeded"]);
@@ -86,7 +94,8 @@ export function reconcilePayment(input: ReconcileInput): ReconcileIssue[] {
 
   if (p.status !== "transferred") return issues; // still running: nothing terminal to check
 
-  const expectedTransfer = Math.max(0, share - input.nettedCents);
+  // The top-up share goes out as its own transfer (settlement_topup_transfers)
+  const expectedTransfer = Math.max(0, share - (p.topup_share_cents ?? 0) - input.nettedCents);
   if (!standingTransfer) {
     issues.push({ code: "transfer_missing", detail: `kein Transfer, erwartet ${expectedTransfer}` });
   } else if (standingTransfer.amount_cents !== expectedTransfer) {
@@ -123,20 +132,164 @@ export function reconcilePayment(input: ReconcileInput): ReconcileIssue[] {
   return issues;
 }
 
-/** C.7 corrections: sum of corrections = sum of Stripe refunds tagged 'correction'; each has a receivable. */
+/**
+ * C.7 corrections: sum of corrections = sum of Stripe refunds tagged
+ * 'correction' on the booking charge; each has a receivable. The part a
+ * correction took from the top-up charge (topup_refund_cents, C.6) is checked
+ * by reconcileTopup against that charge.
+ */
 export function reconcileCorrections(input: {
-  corrections: Array<{ id: string; amount_cents: number; status: string }>;
+  corrections: Array<{ id: string; amount_cents: number; status: string; topup_refund_cents?: number | null }>;
   refunds: StripeRefundLite[];
   receivableCorrectionIds: string[];
 }): ReconcileIssue[] {
   const issues: ReconcileIssue[] = [];
-  const dbSum = input.corrections.filter((c) => c.status === "succeeded").reduce((s, c) => s + c.amount_cents, 0);
+  const dbSum = input.corrections.filter((c) => c.status === "succeeded")
+    .reduce((s, c) => s + c.amount_cents - (c.topup_refund_cents ?? 0), 0);
   const stripeSum = sumOf(input.refunds, "correction", ["succeeded"]);
   if (dbSum !== stripeSum) issues.push({ code: "correction_sum", detail: `DB ${dbSum}, Stripe ${stripeSum}` });
   for (const c of input.corrections) {
     if (!input.receivableCorrectionIds.includes(c.id)) issues.push({ code: "correction_receivable", detail: `Korrektur ${c.id} ohne Forderung` });
   }
   return issues;
+}
+
+// ---------------------------------------------------------------------------
+// Top-ups (D.9)
+// ---------------------------------------------------------------------------
+
+export interface ReconcileTopupRow {
+  id: string;
+  ride_group_id: string;
+  status: string;
+  amount_cents: number;
+  share_cents: number;
+  refunded_cents: number;
+  dispute_status: string;
+  stripe_payment_intent_id: string | null;
+  stripe_charge_id: string | null;
+}
+
+export interface ReconcileTopupInput {
+  topup: ReconcileTopupRow;
+  /** the top-up's PaymentIntent as Stripe has it (null: none recorded or not found) */
+  intent: { status: string; amount_received: number; topup_id: string | null } | null;
+  /** refunds on the top-up charge */
+  refunds: StripeRefundLite[];
+  /** settlement_topup_transfers of this top-up */
+  transfers: Array<{ kind: string; amount_cents: number; status: string }>;
+  /** the ride's top-up half is finished (ride_settlements.topups_done_at) */
+  rideTopupsDone: boolean;
+}
+
+/** D.9 identities of one top-up. Empty = consistent. */
+export function reconcileTopup(input: ReconcileTopupInput): ReconcileIssue[] {
+  const t = input.topup;
+  const issues: ReconcileIssue[] = [];
+  const committed = input.transfers.filter((x) => x.status === "paid" || x.status === "pending")
+    .reduce((s, x) => s + x.amount_cents, 0);
+  const paid = input.transfers.filter((x) => x.status === "paid").reduce((s, x) => s + x.amount_cents, 0);
+  if (committed > t.share_cents) {
+    issues.push({ code: "topup_transfer_over_share", detail: `Transfers ${committed}, Anteil ${t.share_cents}` });
+  }
+  if (input.intent && input.intent.topup_id && input.intent.topup_id !== t.id) {
+    issues.push({ code: "topup_intent_foreign", detail: `PaymentIntent gehört zu ${input.intent.topup_id}` });
+  }
+  switch (t.status) {
+    case "succeeded": {
+      // paid through the link or out of band: no off-session PI to compare
+      if (input.intent && input.intent.amount_received !== t.amount_cents) {
+        issues.push({ code: "topup_amount_received", detail: `Stripe ${input.intent.amount_received}, Nachzahlung ${t.amount_cents}` });
+      }
+      const refunded = input.refunds.filter((r) => r.kind !== "topup_duplicate" && r.status === "succeeded")
+        .reduce((s, r) => s + r.amount, 0);
+      if (t.stripe_charge_id && refunded !== t.refunded_cents) {
+        issues.push({ code: "topup_refund_sum", detail: `Stripe ${refunded}, DB ${t.refunded_cents}` });
+      }
+      if (input.rideTopupsDone && t.dispute_status !== "open" && t.dispute_status !== "lost" && paid !== t.share_cents) {
+        issues.push({ code: "topup_transfer_sum", detail: `Transfers ${paid}, Anteil ${t.share_cents}` });
+      }
+      break;
+    }
+    case "defaulted":
+      if (input.intent && input.intent.status === "succeeded") {
+        issues.push({ code: "topup_paid_but_defaulted", detail: "Stripe meldet die Nachzahlung als bezahlt" });
+      }
+      break;
+    case "waived":
+    case "canceled":
+      if (input.intent && input.intent.status === "succeeded") {
+        issues.push({ code: "topup_paid_but_closed", detail: `Stripe meldet die Nachzahlung als bezahlt, Status ${t.status}` });
+      }
+      if (input.transfers.some((x) => x.kind === "share" && (x.status === "paid" || x.status === "pending"))) {
+        issues.push({ code: "topup_share_without_payment", detail: "Anteil überwiesen, aber Nachzahlung nicht bezahlt" });
+      }
+      break;
+    default:
+      break; // still running
+  }
+  return issues;
+}
+
+/**
+ * Nightly D.9 check over top-ups touched in the last `days` days (at most
+ * `batch`). A top-up that cannot be checked is reported as a mismatch.
+ */
+export async function reconcileRecentTopups(
+  admin: Admin,
+  stripe: Stripe,
+  opts: { days?: number; batch?: number; now?: Date; alert?: boolean } = {},
+): Promise<ReconcileReport> {
+  const days = opts.days ?? 7;
+  const batch = opts.batch ?? 25;
+  const since = new Date((opts.now ?? new Date()).getTime() - days * 86_400_000).toISOString();
+  const report: ReconcileReport = { checked: 0, mismatches: [] };
+  const { data, error } = await admin.from("settlement_topups")
+    .select("id, ride_group_id, status, amount_cents, share_cents, refunded_cents, dispute_status, stripe_payment_intent_id, stripe_charge_id")
+    .gte("updated_at", since)
+    .in("status", ["succeeded", "defaulted", "waived", "canceled"])
+    .order("updated_at", { ascending: false })
+    .limit(batch);
+  if (error) {
+    if (error.code === "42P01" || error.code === "PGRST205") return report;
+    throw new Error(`settlement_topups lookup failed: ${error.message}`);
+  }
+  for (const t of (data ?? []) as ReconcileTopupRow[]) {
+    report.checked++;
+    try {
+      let intent: ReconcileTopupInput["intent"] = null;
+      if (t.stripe_payment_intent_id) {
+        const pi = await stripe.paymentIntents.retrieve(t.stripe_payment_intent_id);
+        intent = { status: pi.status, amount_received: pi.amount_received ?? 0, topup_id: pi.metadata?.topup_id ?? null };
+      }
+      const refunds = t.stripe_charge_id ? await listRefunds(stripe, t.stripe_charge_id) : [];
+      const [{ data: transfers, error: tError }, { data: settlement, error: sError }] = await Promise.all([
+        admin.from("settlement_topup_transfers").select("kind, amount_cents, status").eq("topup_id", t.id),
+        admin.from("ride_settlements").select("topups_done_at").eq("ride_group_id", t.ride_group_id).maybeSingle(),
+      ]);
+      if (tError || sError) throw new Error(`lookup failed: ${(tError ?? sError)?.message}`);
+      const issues = reconcileTopup({
+        topup: t,
+        intent,
+        refunds,
+        transfers: (transfers ?? []) as ReconcileTopupInput["transfers"],
+        rideTopupsDone: !!(settlement as { topups_done_at: string | null } | null)?.topups_done_at,
+      });
+      if (issues.length > 0) report.mismatches.push({ ride_group_id: t.ride_group_id, payment_id: null, issues: issues.map((i) => ({ ...i, detail: `Nachzahlung ${t.id}: ${i.detail}` })) });
+    } catch (err) {
+      report.mismatches.push({ ride_group_id: t.ride_group_id, payment_id: null, issues: [{ code: "topup_check_failed", detail: `Nachzahlung ${t.id}: ${(err as Error).message}` }] });
+    }
+  }
+  if (opts.alert !== false) {
+    for (const m of report.mismatches) {
+      await sendMoneyAlert(admin, "reconciliation_mismatch", {
+        rideId: m.ride_group_id,
+        paymentId: null,
+        detail: m.issues.map((i) => `${i.code}: ${i.detail}`).join("; "),
+      }, { marker: `alert:reconcile_topup:${m.issues.map((i) => i.detail.slice(12, 48)).join(",")}:${m.issues.map((i) => i.code).join(",")}` });
+    }
+  }
+  return report;
 }
 
 async function listRefunds(stripe: Stripe, chargeId: string): Promise<StripeRefundLite[]> {
@@ -206,7 +359,8 @@ export async function reconcileRecentSettlements(
       const { data: payments, error: payError } = await admin
         .from("payments")
         .select("id, ride_group_id, status, amount_cents, stripe_charge_id, final_share_cents, final_fee_cents, " +
-          "settlement_refund_cents, prior_refunded_cents, platform_absorbed_cents, settlement_refund_status, out_of_band_paid_cents")
+          "settlement_refund_cents, prior_refunded_cents, platform_absorbed_cents, settlement_refund_status, out_of_band_paid_cents, " +
+          "topup_cents, topup_share_cents")
         .eq("ride_group_id", rideId)
         .not("final_share_cents", "is", null);
       if (payError) throw new Error(`payments lookup failed: ${payError.message}`);
@@ -215,7 +369,7 @@ export async function reconcileRecentSettlements(
       const [{ data: transfers, error: tError }, { data: recoveries, error: rError }, { data: corrections, error: cError }] = await Promise.all([
         admin.from("transfers").select("payment_id, amount_cents, status").eq("ride_group_id", rideId),
         ids.length ? admin.from("receivable_recoveries").select("payment_id, amount_cents").in("payment_id", ids) : Promise.resolve({ data: [], error: null }),
-        admin.from("settlement_corrections").select("id, payment_id, amount_cents, status").eq("ride_group_id", rideId),
+        admin.from("settlement_corrections").select("id, payment_id, amount_cents, status, topup_refund_cents").eq("ride_group_id", rideId),
       ]);
       if (tError || rError || cError) throw new Error(`lookup failed: ${(tError ?? rError ?? cError)?.message}`);
       const transferBy = new Map(((transfers ?? []) as Array<{ payment_id: string; amount_cents: number; status: string }>).map((t) => [t.payment_id, t]));
@@ -223,7 +377,7 @@ export async function reconcileRecentSettlements(
       for (const r of (recoveries ?? []) as Array<{ payment_id: string; amount_cents: number }>) {
         nettedBy.set(r.payment_id, (nettedBy.get(r.payment_id) ?? 0) + r.amount_cents);
       }
-      const correctionRows = (corrections ?? []) as Array<{ id: string; payment_id: string; amount_cents: number; status: string }>;
+      const correctionRows = (corrections ?? []) as Array<{ id: string; payment_id: string; amount_cents: number; status: string; topup_refund_cents?: number | null }>;
       let receivableIds: string[] = [];
       if (correctionRows.length > 0) {
         const { data: rec, error: recError } = await admin

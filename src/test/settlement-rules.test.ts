@@ -22,7 +22,8 @@ import {
 
 // Kiel -> Hamburg Airport, Mo 14.12.2026 06:30 Berlin (05:30Z), 70 min, R 150 €, cap 165 €.
 const T0 = "2026-12-14T05:30:00Z";
-const KIEL = settlementTerms(15000, 4);
+// Rules version 1 (cap at R_cap, 10 % buffer); version 2 below in "Nachbelastung".
+const KIEL = settlementTerms(15000, 4, 15, 10, { rulesVersion: 1 });
 
 type Overrides = {
   ride?: Partial<CheckInput["ride"]>;
@@ -66,7 +67,7 @@ describe("runChecks (G.2)", () => {
     const checks = runChecks(input());
     expect(checks.map((c) => c.code).sort()).toEqual([...CHECK_CODES].sort());
     for (const c of checks) expect(c.severity).toBe(CHECK_DEFS[c.code].severity);
-    expect(CHECK_CODES).toHaveLength(32);
+    expect(CHECK_CODES).toHaveLength(33);
   });
 
   it("a clean receipt has no failure; values not read are unverified or skipped, never pass", () => {

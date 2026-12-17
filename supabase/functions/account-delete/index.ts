@@ -152,6 +152,11 @@ function refuse(blockers: DeletionBlocker[]) {
   if (blockers.length) throw new ApiError("deletion_blocked", 409, deletionRefusalMessage(blockers));
 }
 
+/** Missing table or function (migration not applied yet): treated as "nothing open". */
+function isMissingRelation(error: { code?: string; message?: string }): boolean {
+  return error.code === "42P01" || error.code === "42883" || error.code === "PGRST202" || error.code === "PGRST205";
+}
+
 /** What deletionBlockers needs, read with the service role. */
 async function deletionInput(admin: SupabaseClient, userId: string): Promise<DeletionInput> {
   const fail = (what: string, message: string): never => {
@@ -278,6 +283,24 @@ async function deletionInput(admin: SupabaseClient, userId: string): Promise<Del
     for (const o of (aboutRides ?? []) as Array<{ id: string }>) openObjectionIds.add(o.id);
   }
 
+  // Nachbelastung (top-ups): own open claims in any open state (deleting the
+  // Stripe customer would end the saved method), and open claims of rides the
+  // user initiated (a share is still owed to them). Table missing: none.
+  let openTopups = 0;
+  const { data: ownOpen, error: tError } = await admin.rpc("user_open_topups", { p_user: userId, p_all_open: true });
+  if (tError && !isMissingRelation(tError)) fail("user_open_topups", tError.message);
+  openTopups = Number(ownOpen ?? 0) || 0;
+  let owedTopups = 0;
+  if (ownIds.length) {
+    const { data: owed, error } = await admin
+      .from("settlement_topups")
+      .select("id")
+      .in("ride_group_id", ownIds)
+      .in("status", ["scheduled", "processing", "action_required", "defaulted"]);
+    if (error && !isMissingRelation(error)) fail("settlement_topups", error.message);
+    owedTopups = ((owed ?? []) as unknown[]).length;
+  }
+
   return {
     memberships: seats.map((m) => ({ status: m.status, ride: m.ride_groups })),
     initiatedRides: ownRides.map((r) => ({ status: r.status, departure_at: r.departure_at })),
@@ -286,6 +309,8 @@ async function deletionInput(admin: SupabaseClient, userId: string): Promise<Del
     openDisputes: openDisputeIds.size,
     openSettlements,
     openObjections: openObjectionIds.size,
+    openTopups,
+    owedTopups,
   };
 }
 

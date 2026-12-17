@@ -3,6 +3,11 @@
 // overcharge from the platform balance (metadata.kind = 'correction', so
 // stripe-webhook opens no case) and books it as a receivable against the
 // initiator, netted against their future transfers.
+// Rides with a Nachbelastung (rules version 2, design C.6): the refund comes
+// from the succeeded top-up charge first (metadata.kind = 'correction_topup',
+// key correction-<id>-topup), the rest from the booking charge. While the
+// top-up is still unpaid the correction is refused with topup_open: the admin
+// reduces or waives the claim instead (admin-topup-action reduce_claim).
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { loadGroup } from "../_shared/rides.ts";
@@ -25,7 +30,55 @@ const REASONS = ["objection_upheld_late", "duplicate_found", "fraud", "other"];
 /** Corrections that still count against the refundable rest. */
 const LIVE_CORRECTIONS = ["pending", "succeeded", "manual_paid"];
 
-interface CorrectionRow { id: string; amount_cents: number; status: string; stripe_refund_id: string | null }
+interface CorrectionRow {
+  id: string;
+  amount_cents: number;
+  status: string;
+  stripe_refund_id: string | null;
+  topup_refund_cents?: number | null;
+  topup_refund_status?: string | null;
+  stripe_topup_refund_id?: string | null;
+}
+interface TopupCharge {
+  id: string;
+  status: string;
+  amount_cents: number;
+  refunded_cents: number;
+  stripe_payment_intent_id: string | null;
+  stripe_charge_id: string | null;
+}
+/** Top-up states in which the claim is not settled yet. */
+const OPEN_TOPUP = ["scheduled", "processing", "action_required", "defaulted"];
+const CORRECTION_COLUMNS = "id, amount_cents, status, stripe_refund_id, topup_refund_cents, topup_refund_status, stripe_topup_refund_id";
+
+function refundStatus(refund: Stripe.Refund): "succeeded" | "failed" | "canceled" | "pending" {
+  return refund.status === "succeeded" ? "succeeded" : refund.status === "failed" ? "failed"
+    : refund.status === "canceled" ? "canceled" : "pending";
+}
+
+/** Refunds of this correction on the top-up charge (metadata.kind correction_topup). */
+async function findTopupCorrectionRefunds(stripe: Stripe, topup: TopupCharge, correctionId: string): Promise<Stripe.Refund[]> {
+  const found: Stripe.Refund[] = [];
+  let startingAfter: string | undefined;
+  for (let page = 0; page < 10; page++) {
+    const params: Stripe.RefundListParams = topup.stripe_charge_id
+      ? { charge: topup.stripe_charge_id, limit: 100 }
+      : { payment_intent: topup.stripe_payment_intent_id!, limit: 100 };
+    if (startingAfter) params.starting_after = startingAfter;
+    const list: Stripe.ApiList<Stripe.Refund> = await stripe.refunds.list(params);
+    found.push(...list.data.filter((r: Stripe.Refund) =>
+      r.metadata?.kind === "correction_topup" && r.metadata?.correction_id === correctionId));
+    if (!list.has_more || list.data.length === 0) break;
+    startingAfter = list.data[list.data.length - 1].id;
+  }
+  return found.sort((a, b) => b.created - a.created);
+}
+
+/** Stripe refused a refund for good (4xx other than conflict and rate limit). */
+function definitiveFailure(err: unknown): boolean {
+  const httpStatus = (err as { statusCode?: unknown }).statusCode;
+  return typeof httpStatus === "number" && httpStatus >= 400 && httpStatus < 500 && httpStatus !== 409 && httpStatus !== 429;
+}
 
 serve(handler(async (req) => {
   const user = await requireUser(req);
@@ -59,17 +112,33 @@ serve(handler(async (req) => {
     throw new ApiError("amount_invalid", 400, "Dieser Betrag passt nicht.");
   }
 
+  // C.6: the top-up of this booking (rules version 2). Table missing: none.
+  const { data: topupData, error: topupError } = await admin.from("settlement_topups")
+    .select("id, status, amount_cents, refunded_cents, stripe_payment_intent_id, stripe_charge_id")
+    .eq("payment_id", payment.id).maybeSingle();
+  if (topupError && topupError.code !== "42P01" && topupError.code !== "PGRST205") {
+    throw new Error(`settlement_topups read failed: ${topupError.message}`);
+  }
+  const topup = (topupData ?? null) as TopupCharge | null;
+  if (topup && OPEN_TOPUP.includes(topup.status)) {
+    throw new ApiError("topup_open", 409,
+      "Die Nachzahlung zu dieser Buchung ist noch offen. Reduziere oder erlasse sie in der Liste der Nachzahlungen statt einer Korrektur.",
+      { topup_id: topup.id });
+  }
+  const topupCharge = topup && topup.status === "succeeded" && topup.stripe_payment_intent_id ? topup : null;
+
   // B.6: one correction at a time per payment. A correction whose Stripe
   // response was lost stays 'pending' and is finished by sending the same
   // correction again: look up first, then create under the same key.
   const { data: openRows, error: openError } = await admin.from("settlement_corrections")
-    .select("id, amount_cents, status, stripe_refund_id").eq("payment_id", payment.id).eq("status", "pending");
+    .select(CORRECTION_COLUMNS).eq("payment_id", payment.id).eq("status", "pending");
   if (openError) throw new Error(`settlement_corrections read failed: ${openError.message}`);
   const open = ((openRows ?? []) as CorrectionRow[])[0] ?? null;
   let correction: { id: string };
+  let topupPart = 0;
   let resumed = false;
   if (open) {
-    if (open.stripe_refund_id) {
+    if (open.stripe_refund_id || open.stripe_topup_refund_id) {
       throw new ApiError("correction_pending", 409, "Für diese Zahlung läuft schon eine Korrektur. Warte, bis Stripe sie abgeschlossen hat.");
     }
     if (open.amount_cents !== amount) {
@@ -77,10 +146,11 @@ serve(handler(async (req) => {
         `Eine Korrektur über ${(open.amount_cents / 100).toFixed(2)} EUR ist noch offen. Schick genau diese Korrektur noch einmal, dann prüfen wir sie bei Stripe.`);
     }
     correction = { id: open.id };
+    topupPart = open.topup_refund_cents ?? 0;
     resumed = true;
   } else {
     const { data: earlierRows, error: earlierError } = await admin.from("settlement_corrections")
-      .select("id, amount_cents, status, stripe_refund_id, created_at").eq("payment_id", payment.id);
+      .select(`${CORRECTION_COLUMNS}, created_at`).eq("payment_id", payment.id);
     if (earlierError) throw new Error(`settlement_corrections read failed: ${earlierError.message}`);
     const earlier = (earlierRows ?? []) as Array<CorrectionRow & { created_at: string }>;
     // A retry after a lost response whose refund the webhook has already
@@ -91,17 +161,26 @@ serve(handler(async (req) => {
     if (twin && body.repeat !== true) {
       return json({ correction_id: twin.id, status: twin.status, stripe_refund_id: twin.stripe_refund_id, receivable_cents: amount, already_done: true });
     }
-    // Never more than what is still on the card charge (an open correction counts).
-    const corrected = earlier.filter((c) => LIVE_CORRECTIONS.includes(c.status)).reduce((s, c) => s + c.amount_cents, 0);
+    // Never more than what is still on the card charges (an open correction
+    // counts): the booking charge gets the part not taken from the top-up.
+    const live = earlier.filter((c) => LIVE_CORRECTIONS.includes(c.status));
+    const corrected = live.reduce((s, c) => s + c.amount_cents - (c.topup_refund_cents ?? 0), 0);
+    // Top-up refunds already booked are in refunded_cents; pending ones count here.
+    const topupPending = live.filter((c) => c.topup_refund_status !== "succeeded")
+      .reduce((s, c) => s + (c.topup_refund_cents ?? 0), 0);
+    const topupRest = topupCharge ? Math.max(0, topupCharge.amount_cents - topupCharge.refunded_cents - topupPending) : 0;
     const settlementRefund = ["succeeded", "pending", "manual_paid"].includes(payment.settlement_refund_status ?? "")
       ? payment.settlement_refund_cents ?? 0
       : 0;
-    const rest = payment.amount_cents - settlementRefund - (payment.prior_refunded_cents ?? 0) - corrected;
+    const bookingRest = Math.max(0, payment.amount_cents - settlementRefund - (payment.prior_refunded_cents ?? 0) - corrected);
+    const rest = bookingRest + topupRest;
     if (amount > rest) throw new ApiError("amount_invalid", 400, `Höchstens ${(rest / 100).toFixed(2)} EUR sind noch erstattbar.`);
+    topupPart = Math.min(amount, topupRest);
 
     const { data: inserted, error: insertError } = await admin.from("settlement_corrections").insert({
       payment_id: payment.id, ride_group_id: group.id, amount_cents: amount, reason_code: body.reason_code,
       status: "pending", created_by: user.id,
+      ...(topupPart > 0 ? { topup_refund_cents: topupPart, topup_refund_status: "pending" } : {}),
     }).select("id").single();
     if (insertError?.code === "23505") {
       // uq_corrections_one_pending: a parallel request was faster
@@ -112,39 +191,93 @@ serve(handler(async (req) => {
   }
 
   const stripe = await stripeClient();
-  const ref = { chargeId: payment.stripe_charge_id, paymentIntentId: payment.stripe_payment_intent_id };
-  const found = await findCorrectionRefunds(stripe, ref, correction.id);
-  let refund: Stripe.Refund | null = found.find((r) => r.status !== "failed" && r.status !== "canceled") ?? found[0] ?? null;
-  if (!refund) {
-    try {
-      refund = await stripe.refunds.create({
-        payment_intent: payment.stripe_payment_intent_id,
-        amount,
-        metadata: { kind: "correction", correction_id: correction.id, ride_group_id: group.id, payment_id: payment.id },
-      }, { idempotencyKey: `correction-${correction.id}` });
-    } catch (err) {
-      const httpStatus = (err as { statusCode?: unknown }).statusCode;
-      const definitive = typeof httpStatus === "number" && httpStatus >= 400 && httpStatus < 500 && httpStatus !== 409 && httpStatus !== 429;
-      console.error("settlement-correction: refund create failed", {
-        correction: correction.id, definitive, error: (err as Error).message,
-      });
-      if (definitive) {
-        // Stripe refused it: no refund exists, nothing to book.
-        await admin.from("settlement_corrections").update({ status: "failed" })
-          .eq("id", correction.id).eq("status", "pending").is("stripe_refund_id", null);
-        throw new ApiError("correction_failed", 400, "Stripe hat die Erstattung abgelehnt. Bitte prüfe Betrag und Zahlung im Stripe-Dashboard.");
+  const bookingPart = amount - topupPart;
+
+  // 1. The top-up charge first (C.6)
+  let topupRefund: Stripe.Refund | null = null;
+  if (topupPart > 0) {
+    if (!topupCharge) throw new ApiError("correction_pending", 409, "Die Nachzahlung dieser Buchung ist nicht mehr erstattbar. Bitte prüfe sie im Stripe-Dashboard.");
+    const found = await findTopupCorrectionRefunds(stripe, topupCharge, correction.id);
+    topupRefund = found.find((r) => r.status !== "failed" && r.status !== "canceled") ?? found[0] ?? null;
+    if (!topupRefund) {
+      try {
+        topupRefund = await stripe.refunds.create({
+          payment_intent: topupCharge.stripe_payment_intent_id!,
+          amount: topupPart,
+          metadata: {
+            kind: "correction_topup", correction_id: correction.id, topup_id: topupCharge.id,
+            ride_group_id: group.id, topup_payment_id: payment.id,
+          },
+        }, { idempotencyKey: `correction-${correction.id}-topup` });
+      } catch (err) {
+        const definitive = definitiveFailure(err);
+        console.error("settlement-correction: top-up refund create failed", {
+          correction: correction.id, definitive, error: (err as Error).message,
+        });
+        if (definitive) {
+          await admin.from("settlement_corrections").update({ status: "failed", topup_refund_status: "failed" })
+            .eq("id", correction.id).eq("status", "pending").is("stripe_topup_refund_id", null).is("stripe_refund_id", null);
+          throw new ApiError("correction_failed", 400, "Stripe hat die Erstattung abgelehnt. Bitte prüfe Betrag und Zahlung im Stripe-Dashboard.");
+        }
+        throw new ApiError("correction_pending", 502,
+          "Die Antwort von Stripe fehlt. Schick dieselbe Korrektur gleich noch einmal, dann prüfen wir bei Stripe nach.");
       }
-      // Unknown outcome (network, 5xx): stays pending, counts against the rest,
-      // and the same request finishes it (lookup first, same key).
-      throw new ApiError("correction_pending", 502,
-        "Die Antwort von Stripe fehlt. Schick dieselbe Korrektur gleich noch einmal, dann prüfen wir bei Stripe nach.");
+    }
+    // Only the id here: the refund webhook sets the final status and adds the
+    // amount to settlement_topups.refunded_cents exactly once (first success).
+    const { error: topupRecordError } = await admin.from("settlement_corrections")
+      .update({ stripe_topup_refund_id: topupRefund.id })
+      .eq("id", correction.id).is("stripe_topup_refund_id", null);
+    if (topupRecordError) {
+      console.error("settlement-correction: recording the top-up refund failed", { correction: correction.id, error: topupRecordError.message });
     }
   }
-  const status = refund.status === "succeeded" ? "succeeded" : refund.status === "failed" ? "failed"
-    : refund.status === "canceled" ? "canceled" : "pending";
-  const { error: recordError } = await admin.from("settlement_corrections").update({ stripe_refund_id: refund.id, status })
-    .eq("id", correction.id).eq("status", "pending").is("stripe_refund_id", null);
-  if (recordError) console.error("settlement-correction: recording the refund failed", { correction: correction.id, error: recordError.message });
+
+  // 2. The rest from the booking charge (existing key correction-<id>)
+  let refund: Stripe.Refund | null = null;
+  if (bookingPart > 0) {
+    const ref = { chargeId: payment.stripe_charge_id, paymentIntentId: payment.stripe_payment_intent_id };
+    const found = await findCorrectionRefunds(stripe, ref, correction.id);
+    refund = found.find((r) => r.status !== "failed" && r.status !== "canceled") ?? found[0] ?? null;
+    if (!refund) {
+      try {
+        refund = await stripe.refunds.create({
+          payment_intent: payment.stripe_payment_intent_id,
+          amount: bookingPart,
+          metadata: { kind: "correction", correction_id: correction.id, ride_group_id: group.id, payment_id: payment.id },
+        }, { idempotencyKey: `correction-${correction.id}` });
+      } catch (err) {
+        const definitive = definitiveFailure(err);
+        console.error("settlement-correction: refund create failed", {
+          correction: correction.id, definitive, error: (err as Error).message,
+        });
+        if (definitive && !topupRefund) {
+          // Stripe refused it: no refund exists, nothing to book.
+          await admin.from("settlement_corrections").update({ status: "failed" })
+            .eq("id", correction.id).eq("status", "pending").is("stripe_refund_id", null);
+          throw new ApiError("correction_failed", 400, "Stripe hat die Erstattung abgelehnt. Bitte prüfe Betrag und Zahlung im Stripe-Dashboard.");
+        }
+        // Unknown outcome (network, 5xx), or the top-up part already went
+        // out: stays pending, counts against the rest, and the same request
+        // finishes it (lookup first, same key).
+        throw new ApiError("correction_pending", 502,
+          "Die Antwort von Stripe fehlt. Schick dieselbe Korrektur gleich noch einmal, dann prüfen wir bei Stripe nach.");
+      }
+    }
+  }
+  // The correction's status follows the booking refund; a correction taken
+  // completely from the top-up charge follows that refund.
+  const leading = refund ?? topupRefund!;
+  const status = refundStatus(leading);
+  if (refund) {
+    const { error: recordError } = await admin.from("settlement_corrections").update({ stripe_refund_id: refund.id, status })
+      .eq("id", correction.id).eq("status", "pending").is("stripe_refund_id", null);
+    if (recordError) console.error("settlement-correction: recording the refund failed", { correction: correction.id, error: recordError.message });
+  } else if (status !== "pending") {
+    const { error: recordError } = await admin.from("settlement_corrections").update({ status })
+      .eq("id", correction.id).eq("status", "pending");
+    if (recordError) console.error("settlement-correction: recording the status failed", { correction: correction.id, error: recordError.message });
+  }
 
   try {
     if (status === "pending" || status === "succeeded") {
@@ -160,7 +293,7 @@ serve(handler(async (req) => {
       .eq("id", body.objection_id.toLowerCase()).eq("ride_group_id", group.id).eq("status", "open");
   }
   await logSettlementEvent(admin, group.id, "correction", { kind: "admin", id: user.id },
-    { correction_id: correction.id, payment_id: payment.id, amount_cents: amount, reason_code: body.reason_code, refund_status: status, resumed });
+    { correction_id: correction.id, payment_id: payment.id, amount_cents: amount, topup_refund_cents: topupPart, reason_code: body.reason_code, refund_status: status, resumed });
 
   try {
     const rider = (await emailsOf(admin, [payment.user_id])).get(payment.user_id);
@@ -171,5 +304,8 @@ serve(handler(async (req) => {
   } catch (err) {
     console.error("settlement-correction: mail failed", { correction: correction.id, error: (err as Error).message });
   }
-  return json({ correction_id: correction.id, status, stripe_refund_id: refund.id, receivable_cents: amount });
+  return json({
+    correction_id: correction.id, status, stripe_refund_id: refund?.id ?? null,
+    stripe_topup_refund_id: topupRefund?.id ?? null, topup_refund_cents: topupPart, receivable_cents: amount,
+  });
 }));

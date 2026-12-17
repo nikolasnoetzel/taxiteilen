@@ -20,6 +20,16 @@ import {
   storeCardFingerprint,
 } from "../_shared/stripe-settlement-webhook.ts";
 import { isReceiptRide } from "../_shared/settlement-io.ts";
+import {
+  handleTopupCheckoutCompleted,
+  handleTopupCheckoutExpired,
+  handleTopupDisputeClosed,
+  handleTopupDisputeCreated,
+  handleTopupIntentEvent,
+  handleTopupRefundEvent,
+  isTopupObject,
+  storePaymentMandate,
+} from "../_shared/stripe-topup-webhook.ts";
 
 /**
  * Membership states that may hold a completed checkout's money when the seat
@@ -95,6 +105,13 @@ serve(async (req) => {
       // ----- rider paid: activate membership, confirm, notify group -----
       case "checkout.session.completed": {
         const session = event.data.object as Stripe.Checkout.Session;
+        // Democratic settlement: a Nachzahlung paid through its link. Routed
+        // before the booking branch (amendment 13).
+        if (isTopupObject(session)) {
+          const outcome = await handleTopupCheckoutCompleted(admin, stripe, session, event.created);
+          console.info("Top-up checkout completed", { session: session.id, outcome });
+          break;
+        }
         const paymentId = session.metadata?.payment_id;
         const membershipId = session.metadata?.membership_id;
         const groupId = session.metadata?.ride_group_id;
@@ -129,6 +146,15 @@ serve(async (req) => {
         // would refund a legitimate payment) → 500, Stripe retries.
         if (paidError) throw new Error(`payments update failed: ${paidError.message}`);
         if (payment && cardFingerprint) await storeCardFingerprint(admin, payment, cardFingerprint);
+        // v2 receipt rides: the payment method saved for a later top-up (D2.C1).
+        if (payment && session.metadata?.rules_version === "2") {
+          try {
+            await storePaymentMandate(admin, stripe, session, payment, event.created);
+          } catch (err) {
+            // Never lose the paid booking over the mandate: the top-up then uses the link.
+            console.error("payment mandate not stored", { payment: payment.id, error: (err as Error).message });
+          }
+        }
 
         // Retry race: the rider completed an older, already superseded session
         // while join-ride linked a fresh one → close the fresh one so it can't
@@ -325,6 +351,10 @@ serve(async (req) => {
       // neither fail the payment nor free the seat the rider is paying for.
       case "checkout.session.expired": {
         const session = event.data.object as Stripe.Checkout.Session;
+        if (isTopupObject(session)) {
+          await handleTopupCheckoutExpired(admin, session);
+          break;
+        }
         const paymentId = session.metadata?.payment_id;
         if (!paymentId) break;
 
@@ -502,6 +532,10 @@ serve(async (req) => {
         // pause: the share would go to the initiator while the bank pulls
         // the money back from the platform → 500, Stripe retries.
         if (readError) throw new Error(`payments read failed: ${readError.message}`);
+        if (!payment) {
+          // A chargeback on a Nachzahlung: no disputes row, the ride is not paused.
+          await handleTopupDisputeCreated(admin, dispute);
+        }
         if (payment) {
           // One dispute per Stripe dispute: a redelivery must not open a
           // second one (or re-pause a payout an admin has already released).
@@ -538,6 +572,12 @@ serve(async (req) => {
       case "refund.updated":
       case "refund.failed": {
         const refund = event.data.object as Stripe.Refund;
+        // Refunds of top-up charges have their own handler (amendment 2).
+        const topupOutcome = await handleTopupRefundEvent(admin, refund, event.created);
+        if (topupOutcome !== "not_topup") {
+          console.info("Top-up refund event", { type: event.type, refund: refund.id, outcome: topupOutcome });
+          break;
+        }
         const outcome = await handleRefundEvent(admin, stripe, refund, event.created);
         if (outcome !== "ignored") {
           console.info("Settlement refund event", { type: event.type, refund: refund.id, status: refund.status, outcome });
@@ -549,7 +589,22 @@ serve(async (req) => {
       case "charge.dispute.closed": {
         const dispute = event.data.object as Stripe.Dispute;
         const outcome = await handleDisputeClosed(admin, stripe, dispute, event.created);
+        if (outcome === "not_ours") await handleTopupDisputeClosed(admin, dispute);
         console.info("charge.dispute.closed", { dispute: dispute.id, status: dispute.status, outcome });
+        break;
+      }
+
+      // ----- democratic settlement: off-session top-ups (C.4) -----
+      // Booking PaymentIntents emit these events too: everything without
+      // metadata.kind 'settlement_topup' is answered 200 at once (amendment 13).
+      case "payment_intent.succeeded":
+      case "payment_intent.payment_failed":
+      case "payment_intent.requires_action":
+      case "payment_intent.processing": {
+        const pi = event.data.object as Stripe.PaymentIntent;
+        if (!isTopupObject(pi)) break;
+        const outcome = await handleTopupIntentEvent(admin, stripe, event.type, pi, event.created);
+        console.info("Top-up PaymentIntent event", { type: event.type, pi: pi.id, outcome });
         break;
       }
 
