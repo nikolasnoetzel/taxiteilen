@@ -187,6 +187,12 @@ export type RideGroupRow = {
   vehicle_class: VehicleClass
   quoted_fare_cents: number | null
   quoted_at: string | null
+  // Demokratische Abrechnung (D2): Regelversion und Nachbelastungsgrenzen, eingefroren
+  settlement_rules_version?: number
+  topup_max_pct?: number | null
+  topup_min_cents?: number | null
+  fare_range_low_cents?: number | null
+  fare_range_high_cents?: number | null
 }
 
 export type MembershipStatus =
@@ -351,6 +357,7 @@ export type SettlementDecision =
   | 'approve'
   | 'adjust'
   | 'approve_capped'
+  | 'approve_at_limit'
   | 'settle_no_receipt'
   | 'resubmit'
   | 'dissolve'
@@ -654,6 +661,10 @@ export type RideSettlementMine = {
     answered_at: string
   } | null
   can_object: boolean
+  /** v2: vorausgesagte Nachbelastung (Anteil + Gebühr), wenn der Betrag über der Obergrenze liegt */
+  expected_topup_cents?: number | null
+  /** v2: die Nachbelastung dieser Buchung, sobald es sie gibt */
+  topup?: MyTopupSummary | null
   objection: {
     id: string
     status: ObjectionStatus
@@ -671,7 +682,63 @@ export type RideSettlementInitiator = {
   netted_cents?: number
   objections_open: number
   can_upload: boolean
+  /** v2: Nachbelastungen der Mitfahrer, ohne Namen (D.7) */
+  topups?: InitiatorTopupSummary | null
   next_action: 'upload_receipt' | 'respond_objection' | null
+}
+
+// ---------------------------------------------------------------------------
+// Nachbelastung (D2): settlement_topups, nur über Funktionen lesbar
+// ---------------------------------------------------------------------------
+
+export type TopupStatus = 'scheduled' | 'processing' | 'succeeded' | 'action_required' | 'defaulted' | 'waived' | 'canceled'
+export type TopupPaidVia = 'off_session' | 'checkout' | 'out_of_band'
+
+/** my.topup in get_ride_settlement */
+export type MyTopupSummary = {
+  id: string
+  amount_cents: number
+  share_cents: number
+  fee_cents: number
+  status: TopupStatus
+  due_at: string | null
+  paid_via: TopupPaidVia | null
+  payable: boolean
+}
+
+/** initiator.topups in get_ride_settlement (Summen, keine Namen) */
+export type InitiatorTopupSummary = {
+  count: number
+  total_cents: number
+  collected_cents: number
+  open_count: number
+  open_until: string | null
+  transferred_cents: number
+  advanced_cents: number
+  owed_cents: number
+}
+
+/** Rückgabe von get_my_topup(p_topup) für /nachzahlung/:id */
+export type MyTopupView = MyTopupSummary & {
+  ride_group_id: string
+  succeeded_at: string | null
+  hub_name: string | null
+  hub_code: string | null
+  city_name: string | null
+  city_slug: string | null
+  direction: RideDirection | null
+  departure_at: string | null
+}
+
+/** Rückgabe von get_settlement_public_config() */
+export type SettlementPublicConfig = {
+  receipt_model_enabled: boolean
+  terms_version_receipt: string
+  buffer_pct: number
+  topup_max_pct: number
+  topup_min_cents: number
+  settlement_rules_version: number
+  topup_default_advance_enabled: boolean
 }
 
 export type RideSettlementView =
@@ -681,6 +748,16 @@ export type RideSettlementView =
       status: SettlementStatus | null
       richtpreis_cents?: number
       r_cap_cents?: number
+      /** D2: 1 = alte Regeln (Deckel), 2 = Nachbelastung bis r_max_cents */
+      rules_version?: number
+      r_max_cents?: number | null
+      seat_cap_cents?: number
+      seats_total?: number
+      fee_pct?: number
+      buffer_pct?: number
+      topup_min_cents?: number | null
+      fare_range_low_cents?: number | null
+      fare_range_high_cents?: number | null
       quoted_fare_cents?: number | null
       receipts?: { id: string; cab_index: number; image_available: boolean; uploaded_at: string }[]
       amount_final?: boolean
@@ -701,7 +778,7 @@ export type RideSettlementView =
 export type SettlementActionRow = {
   ride_group_id: string
   role: 'initiator' | 'rider'
-  action: 'upload_receipt' | 'check_receipt' | 'attest_ride' | 'respond_objection' | null
+  action: 'upload_receipt' | 'check_receipt' | 'attest_ride' | 'respond_objection' | 'topup_payment' | null
   chip:
     | 'receipt_missing'
     | 'resubmit_needed'
@@ -980,6 +1057,18 @@ export type Database = {
       }
       refresh_route_fare_stats: {
         Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      get_my_topup: {
+        Args: { p_topup: string }
+        Returns: MyTopupView | null
+      }
+      get_settlement_public_config: {
+        Args: Record<PropertyKey, never>
+        Returns: SettlementPublicConfig
+      }
+      user_open_topups: {
+        Args: { p_user: string; p_all_open?: boolean }
         Returns: number
       }
     }

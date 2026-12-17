@@ -1,7 +1,7 @@
 {
   "name": "TaxiTeilen",
   "short_name": "TaxiTeilen",
-  "description": "Teil dir das Taxi vom Flughafen. Fester Streckenpreis, Anteil vorab bezahlt.",
+  "description": "Teil dir das Taxi vom Flughafen. Richtpreis pro Strecke, echter Taxipreis zu gleichen Teilen.",
   "lang": "de",
   "dir": "ltr",
   "id": "/",

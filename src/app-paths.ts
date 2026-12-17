@@ -18,6 +18,7 @@ export const APP_ROUTE_PATHS = [
   "/auth/confirm",
   "/stripe-onboarding",
   "/reset-password",
+  "/nachzahlung/:topupId",
 ] as const;
 
 /** true when `path` is a client-only app route, matched like react-router does (case-insensitive). */

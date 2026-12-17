@@ -6,17 +6,25 @@ import { formatEuro } from "@/lib/pricing";
 import {
   countedFare,
   divRound,
-  finalCharge,
+  exampleRows as sharedExampleRows,
   finalSeatShare,
+  maxTopup,
+  maxTotal,
   noReceiptAmount,
+  outcomeAt as sharedOutcomeAt,
+  rulesVersionOf,
   settlementTerms,
   upfrontCharge,
   RECEIPT_TOTAL_MAX_CENTS,
   RECEIPT_TOTAL_MIN_CENTS,
+  type ExampleRowKind,
+  type FareRange,
   type SettlementTerms,
 } from "@/lib/settlement";
 import type {
+  InitiatorTopupSummary,
   MembershipStatus,
+  MyTopupSummary,
   ObjectionReasonCode,
   PaymentRow,
   RideGroupRow,
@@ -31,7 +39,13 @@ import type {
 export type ReceiptGroupFields = Pick<
   RideGroupRow,
   "settlement_model" | "richtpreis_cents" | "seat_price_cents" | "seat_cap_cents" | "fee_pct" | "buffer_pct" | "seats_total"
->;
+> &
+  Partial<
+    Pick<
+      RideGroupRow,
+      "settlement_rules_version" | "topup_max_pct" | "topup_min_cents" | "fare_range_low_cents" | "fare_range_high_cents"
+    >
+  >;
 
 export function isReceiptRide(group: { settlement_model?: string | null } | null | undefined): boolean {
   return group?.settlement_model === "receipt";
@@ -43,8 +57,42 @@ export function isReceiptRide(group: { settlement_model?: string | null } | null
  */
 export function receiptTermsOf(group: ReceiptGroupFields): SettlementTerms | null {
   if (!isReceiptRide(group) || !group.richtpreis_cents || !group.seat_cap_cents) return null;
-  const base = settlementTerms(group.richtpreis_cents, group.seats_total, group.fee_pct, group.buffer_pct);
+  // Rides frozen before the democratic model have no rules version (column
+  // default 1): they keep the v1 math. Never fall back to the code default.
+  const rulesVersion = rulesVersionOf(group.settlement_rules_version ?? 1);
+  const base = settlementTerms(
+    group.richtpreis_cents,
+    group.seats_total,
+    group.fee_pct,
+    group.buffer_pct,
+    rulesVersion === 2
+      ? { rulesVersion, topupMaxPct: group.topup_max_pct ?? undefined, topupMinCents: group.topup_min_cents ?? undefined }
+      : { rulesVersion },
+  );
   return { ...base, seatShareCents: group.seat_price_cents, seatCapCents: group.seat_cap_cents };
+}
+
+/** True for rides on the democratic rules (Nachbelastung above the cap). */
+export function isDemocratic(terms: Pick<SettlementTerms, "rulesVersion"> | null | undefined): boolean {
+  return terms?.rulesVersion === 2;
+}
+
+/**
+ * The frozen fare range of a ride (ride_groups.fare_range_*), else derived
+ * from the terms like settlement_fare_range without route data: L =
+ * floor(R * (200 - buffer) / 200), H = R_cap.
+ */
+export function receiptFareRange(
+  terms: SettlementTerms,
+  frozen?: { lowCents?: number | null; highCents?: number | null } | null,
+): FareRange {
+  const low = frozen?.lowCents ?? null;
+  const high = frozen?.highCents ?? null;
+  if (low != null && high != null && low > 0 && high >= low) return { lowCents: low, highCents: high };
+  return {
+    lowCents: Math.max(1, Math.floor((terms.richtpreisCents * (200 - terms.bufferPct)) / 200)),
+    highCents: terms.rCapCents,
+  };
 }
 
 export interface ReceiptPrice {
@@ -68,16 +116,20 @@ export function receiptPrice(terms: SettlementTerms, persons: number): ReceiptPr
   };
 }
 
-/** Final charge and refund of one booking for a taxi fare F (shared part). */
+/**
+ * Final charge, refund and (v2) top-up of one booking for a taxi fare F
+ * (shared part). payCents is what the booking costs in the end: the upfront
+ * amount plus a top-up minus the refund.
+ */
 export function outcomeAt(terms: SettlementTerms, persons: number, fareCents: number) {
-  const today = upfrontCharge(terms, persons).amount_cents;
-  const f = finalSeatShare(countedFare(fareCents, terms), terms.seats);
-  const c = finalCharge({ amountCents: today, seatShareCents: f, persons, feePct: terms.feePct });
+  const o = sharedOutcomeAt(terms, persons, fareCents);
   return {
     fareCents,
-    seatShareCents: f,
-    payCents: c.final_share_cents + c.final_fee_cents,
-    refundCents: c.settlement_refund_cents,
+    seatShareCents: o.seatShareCents,
+    payCents: o.totalCents,
+    refundCents: o.refundCents,
+    topupCents: o.topupCents,
+    aboveLimit: o.aboveLimit,
   };
 }
 
@@ -94,10 +146,28 @@ export function exactEuroLabel(cents: number): string {
 export interface ExampleRow {
   label: string;
   text: string;
+  /** v2 rows only */
+  kind?: ExampleRowKind;
 }
 
-/** "So rechnen wir ab": rows at 0.8·R, R and R_cap (F.2). */
+/**
+ * "So rechnen wir ab". v2 (D2.D7): 0,75 R, R, R_cap and the above-cap example
+ * (Kiel: 120, 160, 192, 210 EUR). v1 rides keep their rows at 0.8·R, R, R_cap.
+ */
 export function exampleRows(terms: SettlementTerms, persons: number): ExampleRow[] {
+  if (isDemocratic(terms)) {
+    return sharedExampleRows(terms, persons).map((o) => {
+      let text: string;
+      if (o.topupCents > 0) text = `du zahlst ${formatEuro(o.totalCents)}, wir buchen ${formatEuro(o.topupCents)} nach`;
+      else if (o.refundCents > 0) text = `du zahlst ${formatEuro(o.totalCents)}, ${formatEuro(o.refundCents)} kommen zurück`;
+      else text = `du zahlst ${formatEuro(o.totalCents)}, nichts kommt zurück`;
+      return { kind: o.kind, label: `Taxi kostet ${exactEuroLabel(o.fareCents)}`, text };
+    });
+  }
+  return exampleRowsV1(terms, persons);
+}
+
+function exampleRowsV1(terms: SettlementTerms, persons: number): ExampleRow[] {
   const low = outcomeAt(terms, persons, divRound(terms.richtpreisCents * 8, 10));
   const mid = outcomeAt(terms, persons, terms.richtpreisCents);
   const cap = outcomeAt(terms, persons, terms.rCapCents);
@@ -114,9 +184,76 @@ export function exampleRows(terms: SettlementTerms, persons: number): ExampleRow
 
 /** The initiator's expected payout if the taxi costs F (others' seats only). */
 export function expectedPayoutAt(terms: SettlementTerms, otherPersons: number, fareCents: number): number {
-  const f = finalSeatShare(countedFare(fareCents, terms), terms.seats);
+  const f = finalSeatShare(countedFare(fareCents, terms), terms.seats, terms.rulesVersion);
   return f * Math.max(otherPersons, 0);
 }
+
+/**
+ * v2 payout split (amendment 21): what the initiator gets with the upfront
+ * payments (seat cap per seat at most) and what follows per rider seat once
+ * the top-ups are paid. Never promises money that is not collected yet.
+ */
+export function payoutSplitAt(terms: SettlementTerms, otherPersons: number, fareCents: number): {
+  nowCents: number;
+  perSeatLaterCents: number;
+  laterCents: number;
+} {
+  const persons = Math.max(otherPersons, 0);
+  const f = finalSeatShare(countedFare(fareCents, terms), terms.seats, terms.rulesVersion);
+  const now = Math.min(f, terms.seatCapCents);
+  const later = isDemocratic(terms) ? Math.max(0, f - terms.seatCapCents) : 0;
+  return { nowCents: now * persons, perSeatLaterCents: later, laterCents: later * persons };
+}
+
+// ---------------------------------------------------------------------------
+// v2 price texts (D2.D7, amendment 21)
+// ---------------------------------------------------------------------------
+
+/** "Laut unserer Recherche kostet das Taxi ... etwa 149 € bis 170 €, für dich also etwa 42,84 € bis 48,88 €." */
+export function rangeText(terms: SettlementTerms, range: FareRange, persons = 1): string {
+  const low = outcomeAt(terms, persons, range.lowCents).payCents;
+  const high = outcomeAt(terms, persons, range.highCents).payCents;
+  const who = persons > 1 ? "für euch also zusammen etwa" : "für dich also etwa";
+  return (
+    `Laut unserer Recherche kostet das Taxi auf dieser Strecke etwa ${exactEuroLabel(range.lowCents)} bis ${exactEuroLabel(range.highCents)}, ` +
+    `${who} ${formatEuro(low)} bis ${formatEuro(high)}.`
+  );
+}
+
+/** v2 closing line of the example table; null for v1 rides ("Mehr zahlst du nie" stays in their rows). */
+export function maxPriceText(terms: SettlementTerms, persons = 1): string | null {
+  if (!isDemocratic(terms)) return null;
+  return (
+    `Kostet das Taxi mehr als ${exactEuroLabel(terms.rCapCents)}, prüfen wir den Beleg immer von Hand. ` +
+    `Höchstens zahlst du ${formatEuro(maxTotal(terms, persons))}.`
+  );
+}
+
+/** "das 1,5-fache des Richtpreises" for topup_max_pct 150. */
+export function topupLimitLabel(topupMaxPct: number | null | undefined): string {
+  const pct = topupMaxPct ?? 150;
+  return `das ${(pct / 100).toLocaleString("de-DE", { maximumFractionDigits: 2 })}-fache des Richtpreises`;
+}
+
+/** The highest possible Nachbelastung of a booking (named in the consent). */
+export function maxTopupCents(terms: SettlementTerms, persons = 1): number {
+  return isDemocratic(terms) ? maxTopup(terms, persons) : 0;
+}
+
+/**
+ * Consent next to the pay button (C.1): the payment method is saved for this
+ * ride and may be charged once more, at most maxTopup. Shown only on v2 rides.
+ */
+export function topupConsentText(terms: SettlementTerms, persons = 1): string | null {
+  if (!isDemocratic(terms)) return null;
+  return (
+    "Mit der Buchung speichern wir deine Zahlungsart bei Stripe für diese Fahrt. " +
+    `Kostet das Taxi laut Beleg mehr als ${exactEuroLabel(terms.rCapCents)}, buchen wir deinen gleichen Anteil am Mehrbetrag ` +
+    `plus Servicegebühr einmal nach, höchstens ${formatEuro(maxTopupCents(terms, persons))}. ` +
+    "Vorher zeigen wir dir den Beleg, und du kannst dich melden, wenn etwas nicht stimmt."
+  );
+}
+
 
 /** Highest amount used without a receipt (A.9, "höchstens"). */
 export function noReceiptCapCents(richtpreisCents: number, fareLowCents: number | null | undefined): number {
@@ -130,7 +267,14 @@ export function noReceiptCapCents(richtpreisCents: number, fareLowCents: number 
 export const REFUND_TIMING_TEXT =
   "Die Erstattung veranlassen wir meist 2 bis 3 Tage nach der Fahrt. Auf deiner Karte siehst du sie nach 5 bis 10 Werktagen.";
 
-export function bufferExplainer(initiatorName: string, bufferCents: number): string {
+export function bufferExplainer(initiatorName: string, bufferCents: number, democratic = false): string {
+  if (democratic) {
+    return (
+      `Der Richtpreis ist ein realistischer Taxipreis für diese Strecke. Nach der Fahrt lädt ${initiatorName} den Taxibeleg hoch, ` +
+      `und der echte Preis wird gleichmäßig auf alle Plätze verteilt, auch auf den von ${initiatorName}. Heute buchen wir ${formatEuro(bufferCents)} Puffer mit ab. ` +
+      "Was vom Puffer nicht gebraucht wird, erstatten wir automatisch. Wird das Taxi teurer, teilen sich alle den Mehrbetrag, auch der Initiator."
+    );
+  }
   return (
     `Der Richtpreis ist ein realistischer Taxipreis für diese Strecke. Nach der Fahrt lädt ${initiatorName} den Taxibeleg hoch, ` +
     `und der echte Preis wird gleichmäßig auf alle Plätze verteilt. Heute buchen wir ${formatEuro(bufferCents)} Puffer mit ab. ` +
@@ -158,7 +302,19 @@ export function createRideSummary(input: {
   richtpreisCents: number;
   seatShareCents: number;
   rCapCents: number;
+  /** v2: R_max (null or missing: v1 text) */
+  rMaxCents?: number | null;
 }): string {
+  if (input.rMaxCents != null) {
+    return (
+      `Richtpreis ${input.from} → ${input.to}: ${formatEuro(input.richtpreisCents)}. Anteil pro Platz: ${formatEuro(input.seatShareCents)}. ` +
+      "So läuft die Abrechnung: Lass dir im Taxi eine Quittung vom Taxameter geben und fotografiere sie direkt nach der Fahrt in der App. " +
+      "Wir verteilen den echten Preis gleichmäßig auf alle Plätze, auch auf deinen. " +
+      `Kostet das Taxi mehr als ${formatEuro(input.rCapCents)}, zahlen alle den Mehrbetrag zu gleichen Teilen, bis ${formatEuro(input.rMaxCents)}. ` +
+      "Du trägst nur deinen Platz. " +
+      "Tipp: Lass dir bei der Bestellung einen Festpreis der Taxizentrale nennen und trag ihn ein."
+    );
+  }
   return (
     `Richtpreis ${input.from} → ${input.to}: ${formatEuro(input.richtpreisCents)}. Anteil pro Platz: ${formatEuro(input.seatShareCents)}. ` +
     "So läuft die Abrechnung: Lass dir im Taxi eine Quittung vom Taxameter geben und fotografiere sie direkt nach der Fahrt in der App. " +
@@ -231,15 +387,21 @@ export function uploadPreview(input: {
   if (privateExtraCents < 0 || privateExtraCents >= totalCents - tipCents) return null;
   const shared = totalCents - tipCents - privateExtraCents;
   const counted = countedFare(shared, terms);
-  const f = finalSeatShare(counted, terms.seats);
+  const f = finalSeatShare(counted, terms.seats, terms.rulesVersion);
   const persons = input.riderPersons ?? 1;
   const rider = outcomeAt(terms, persons, shared);
+  const split = payoutSplitAt(terms, input.otherPersons, shared);
   return {
     sharedCents: shared,
     countedCents: counted,
     seatShareCents: f,
     payoutCents: f * Math.max(input.otherPersons, 0),
     riderRefundCents: rider.refundCents,
+    democratic: isDemocratic(terms),
+    riderTopupCents: rider.topupCents,
+    payoutNowCents: split.nowCents,
+    payoutPerSeatLaterCents: split.perSeatLaterCents,
+    rCapCents: terms.rCapCents,
   };
 }
 
@@ -251,9 +413,33 @@ export interface UploadPreview {
   seatShareCents: number;
   payoutCents: number;
   riderRefundCents: number;
+  /** v2 fields (absent on older previews) */
+  democratic?: boolean;
+  riderTopupCents?: number;
+  payoutNowCents?: number;
+  payoutPerSeatLaterCents?: number;
+  rCapCents?: number;
 }
 
 export function uploadPreviewText(p: UploadPreview): string {
+  if (p.democratic) {
+    const distributed = p.countedCents < p.sharedCents
+      ? `Verteilt werden höchstens ${formatEuro(p.countedCents)} (Beleg ${formatEuro(p.sharedCents)}). Den Teil darüber trägst du. `
+      : `Verteilt werden ${formatEuro(p.countedCents)}. `;
+    if ((p.riderTopupCents ?? 0) > 0 || (p.payoutPerSeatLaterCents ?? 0) > 0) {
+      return (
+        distributed +
+        `Pro Platz ${formatEuro(p.seatShareCents)}, auch für deinen. ` +
+        `Du bekommst jetzt voraussichtlich ${formatEuro(p.payoutNowCents ?? 0)} und je ${formatEuro(p.payoutPerSeatLaterCents ?? 0)}, sobald die Nachzahlungen da sind. ` +
+        `Deine Mitfahrer zahlen je ${formatEuro(p.riderTopupCents ?? 0)} nach. Wir prüfen den Beleg vorher von Hand.`
+      );
+    }
+    return (
+      distributed +
+      `Pro Platz ${formatEuro(p.seatShareCents)}, auch für deinen. ` +
+      `Du bekommst voraussichtlich ${formatEuro(p.payoutCents)}. Deine Mitfahrer bekommen je ${formatEuro(p.riderRefundCents)} zurück.`
+    );
+  }
   const distributed = p.countedCents < p.sharedCents
     ? `Verteilt werden ${formatEuro(p.countedCents)} (Beleg ${formatEuro(p.sharedCents)}, den Rest trägst du). `
     : `Verteilt werden ${formatEuro(p.sharedCents)}. `;
@@ -286,10 +472,24 @@ export function amountWarnings(input: {
   sharedCents: number;
   rCapCents: number;
   fareLowCents: number | null | undefined;
+  /** v2: R_max; set for rides on the democratic rules */
+  rMaxCents?: number | null;
 }): string[] {
   const out: string[] = [];
   if (input.fareLowCents && input.sharedCents < divRound(input.fareLowCents * 8, 10)) {
     out.push("Das ist deutlich weniger als sonst auf dieser Strecke. Stimmt der Betrag?");
+  }
+  if (input.rMaxCents != null) {
+    if (input.sharedCents > input.rMaxCents) {
+      out.push(
+        `Über ${formatEuro(input.rMaxCents)} verteilen wir nicht automatisch. Wir prüfen den Beleg von Hand und melden uns, bevor jemand nachzahlt.`,
+      );
+    } else if (input.sharedCents > input.rCapCents) {
+      out.push(
+        `Das ist mehr als ${formatEuro(input.rCapCents)}. Den Mehrbetrag teilen alle zu gleichen Teilen, auch du. Wir prüfen den Beleg vorher von Hand.`,
+      );
+    }
+    return out;
   }
   if (input.sharedCents > input.rCapCents) {
     out.push(`Über ${formatEuro(input.rCapCents)} können wir nicht verteilen. Den Rest trägst du. Wir prüfen den Beleg kurz.`);
@@ -427,10 +627,25 @@ export function initiatorStatusText(input: {
   countedCents?: number | null;
   /** escalated after "kein Beleg": the no-receipt rules apply (isNoReceiptHold) */
   noReceiptHold?: boolean;
+  /** v2: R_max (set on democratic rides); counted is then min(F, R_max) */
+  rMaxCents?: number | null;
+  /** v2: payout split when the counted fare is above R_cap (payoutSplitAt) */
+  payoutSplit?: { nowCents: number; perSeatLaterCents: number } | null;
 }): string | null {
   const euro = (c: number | null | undefined) => (c == null ? "" : formatEuro(c));
   const capped = input.countedCents != null && input.sharedCents != null && input.countedCents < input.sharedCents;
   const status = input.noReceiptHold ? "no_receipt_hold" : input.status;
+  const v2 = input.rMaxCents != null;
+  const split = v2 && input.payoutSplit && input.payoutSplit.perSeatLaterCents > 0 ? input.payoutSplit : null;
+  const cappedNote = v2
+    ? ` Den Teil über ${euro(input.rMaxCents)} trägst du.`
+    : " Über der Obergrenze trägst du den Rest.";
+  const payoutText = (cents: number | null | undefined) =>
+    split
+      ? ` Du bekommst jetzt voraussichtlich ${euro(split.nowCents)} und je ${euro(split.perSeatLaterCents)}, sobald die Nachzahlungen da sind`
+      : cents != null
+        ? ` Voraussichtliche Auszahlung: ${euro(cents)}`
+        : "";
   switch (status) {
     case "pending_ride":
       return (
@@ -443,11 +658,14 @@ export function initiatorStatusText(input: {
       const total = input.receiptTotalCents ?? input.sharedCents;
       return (
         `Beleg eingereicht: ${euro(total)}, verteilt ${euro(capped ? input.countedCents : input.sharedCents)}.` +
-        (capped ? " Über der Obergrenze trägst du den Rest." : "") +
+        (capped ? cappedNote : "") +
+        (split ? " Den Mehrbetrag über der Obergrenze zahlen alle zu gleichen Teilen nach." : "") +
         " Wir prüfen ihn." +
-        (input.expectedPayoutCents != null ? ` Voraussichtliche Auszahlung: ${euro(input.expectedPayoutCents)}` : "") +
+        payoutText(input.expectedPayoutCents) +
         // formatDay already ends with a dot ("Mi, 16.12.")
-        (input.expectedPayoutCents != null && input.settleDueAt ? `, frühestens am ${formatDay(input.settleDueAt)}` : input.expectedPayoutCents != null ? "." : "")
+        ((split || input.expectedPayoutCents != null) && input.settleDueAt
+          ? `, frühestens am ${formatDay(input.settleDueAt)}`
+          : split || input.expectedPayoutCents != null ? "." : "")
       );
     }
     case "escalated":
@@ -463,8 +681,11 @@ export function initiatorStatusText(input: {
     case "approved":
       return (
         (capped
-          ? `Freigegeben: ${euro(input.countedCents)} (Beleg ${euro(input.sharedCents)}, über der Obergrenze trägst du den Rest).`
+          ? v2
+            ? `Freigegeben: ${euro(input.countedCents)} (Beleg ${euro(input.sharedCents)}, den Teil über ${euro(input.rMaxCents)} trägst du).`
+            : `Freigegeben: ${euro(input.countedCents)} (Beleg ${euro(input.sharedCents)}, über der Obergrenze trägst du den Rest).`
           : `Freigegeben: ${euro(input.sharedCents)}.`) +
+        (split ? `${payoutText(null)}.` : "") +
         (input.settleDueAt ? ` Auszahlung voraussichtlich ${formatDay(input.settleDueAt)}` : "")
       );
     case "executing":
@@ -559,6 +780,8 @@ export function actionLabel(action: SettlementActionRow["action"]): string | nul
       return "Fahrt bestätigen";
     case "respond_objection":
       return "Auf Meldung antworten";
+    case "topup_payment":
+      return "Nachzahlung bezahlen";
     default:
       return null;
   }
@@ -606,3 +829,137 @@ export function chipOf(row: Pick<SettlementActionRow, "chip" | "due_at" | "amoun
 export function settlementStillOpen(status: SettlementStatus | null | undefined): boolean {
   return !!status && ACTIVE_SETTLEMENT_STATUSES.includes(status);
 }
+
+// ---------------------------------------------------------------------------
+// Nachbelastung (D2.D7): rider and initiator texts. No names of other riders.
+// ---------------------------------------------------------------------------
+
+/** Path of the pay page of one top-up. */
+export function topupPath(topupId: string): string {
+  return `/nachzahlung/${encodeURIComponent(topupId)}`;
+}
+
+export type TopupTone = "neutral" | "amber" | "red" | "success";
+
+export interface RiderTopupState {
+  title: string;
+  text: string;
+  tone: TopupTone;
+  /** show the "{amount} bezahlen" button (link to /nachzahlung/:id) */
+  payable: boolean;
+  topupId: string | null;
+}
+
+/**
+ * The rider's top-up state. Before the freeze only the announcement exists
+ * (expected_topup_cents); after it, the settlement_topups row.
+ */
+export function riderTopupState(input: {
+  topup: MyTopupSummary | null | undefined;
+  expectedTopupCents?: number | null;
+  /** earliest charge date (settle_due_at) for the announcement */
+  chargeFromAt?: string | null;
+}): RiderTopupState | null {
+  const t = input.topup;
+  if (!t) {
+    const cents = input.expectedTopupCents ?? 0;
+    if (cents <= 0) return null;
+    return {
+      title: "Nachbelastung angekündigt",
+      text:
+        "Das Taxi war teurer als die Obergrenze. Den Mehrbetrag teilen sich alle Plätze gleich, auch der Initiator. " +
+        `Wir buchen ${formatEuro(cents)} von deiner hinterlegten Zahlungsart nach` +
+        (input.chargeFromAt ? `, frühestens am ${formatDay(input.chargeFromAt)}` : "") +
+        (input.chargeFromAt ? " Stimmt etwas nicht? Dann melde dich vorher." : ". Stimmt etwas nicht? Dann melde dich vorher."),
+      tone: "neutral",
+      payable: false,
+      topupId: null,
+    };
+  }
+  const amount = formatEuro(t.amount_cents);
+  switch (t.status) {
+    case "scheduled":
+    case "processing":
+      return {
+        title: "Nachbelastung",
+        text: `Wir buchen ${amount} von deiner hinterlegten Zahlungsart nach. Das ist dein gleicher Anteil am Mehrbetrag plus Servicegebühr.`,
+        tone: "neutral",
+        payable: false,
+        topupId: t.id,
+      };
+    case "succeeded":
+      return {
+        title: "Nachgebucht",
+        text:
+          t.paid_via === "off_session"
+            ? `Wir haben ${amount} von deiner hinterlegten Zahlungsart nachgebucht.`
+            : `Danke, deine Nachzahlung über ${amount} ist da.`,
+        tone: "success",
+        payable: false,
+        topupId: t.id,
+      };
+    case "action_required":
+      return {
+        title: "Bitte nachzahlen",
+        text:
+          `Die Nachbuchung von deiner Karte hat nicht geklappt. Bitte zahl ${amount}` +
+          (t.due_at ? ` bis ${formatDeadline(t.due_at)}.` : "."),
+        tone: "amber",
+        payable: t.payable,
+        topupId: t.id,
+      };
+    case "defaulted":
+      return {
+        title: "Nachzahlung offen",
+        text: `Deine Nachzahlung über ${amount} ist noch offen. Bis sie bezahlt ist, kannst du keine Fahrten buchen oder anlegen.`,
+        tone: "red",
+        payable: t.payable,
+        topupId: t.id,
+      };
+    case "waived":
+      return {
+        title: "Keine Nachzahlung",
+        text: `Die Nachbelastung über ${amount} musst du nicht zahlen.`,
+        tone: "success",
+        payable: false,
+        topupId: t.id,
+      };
+    default:
+      return null;
+  }
+}
+
+/**
+ * The initiator's view of the riders' top-ups, as sums (amendment 21): what
+ * is paid out now, what follows once the top-ups are in, and the advance
+ * only when the config says so, phrased "bis zu".
+ */
+export function initiatorTopupText(
+  topups: InitiatorTopupSummary | null | undefined,
+  opts: { advanceEnabled?: boolean } = {},
+): string | null {
+  if (!topups || topups.count <= 0) return null;
+  const paid = Math.max(0, topups.count - topups.open_count);
+  const riders = topups.count === 1 ? "Mitfahrer" : "Mitfahrern";
+  const parts = [`Für die Mehrkosten laut Beleg: ${paid} von ${topups.count} ${riders} haben nachgezahlt.`];
+  if (topups.open_count > 0) {
+    if (topups.owed_cents > 0) {
+      parts.push(
+        `${formatEuro(topups.owed_cents)} bekommst du, sobald die Nachzahlungen da sind` +
+          (topups.open_until ? ` (Frist bis ${formatDeadline(topups.open_until)}).` : "."),
+      );
+    }
+    if (opts.advanceEnabled) {
+      parts.push("Zahlt jemand bis zur Frist nicht, zahlen wir dir den fehlenden Betrag bis zu unserer Servicegebühr für diese Fahrt vor.");
+    }
+  } else if (topups.owed_cents > 0) {
+    parts.push(`${formatEuro(topups.owed_cents)} sind noch offen. Wir kümmern uns darum und melden uns bei dir.`);
+  }
+  if (topups.advanced_cents > 0) parts.push(`${formatEuro(topups.advanced_cents)} davon haben wir dir vorgestreckt.`);
+  if (topups.transferred_cents > 0) parts.push(`Für die Mehrkosten ausgezahlt: ${formatEuro(topups.transferred_cents)}.`);
+  return parts.join(" ");
+}
+
+/** Blocking notice in "Mein Konto" and before booking (D2.D5). */
+export const TOPUP_OPEN_BOOKING_TEXT =
+  "Für eine frühere Fahrt ist noch eine Nachzahlung offen. Bitte bezahl sie zuerst.";

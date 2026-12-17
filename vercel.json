@@ -24,7 +24,8 @@
     { "source": "/auth", "destination": "/spa" },
     { "source": "/auth/:path*", "destination": "/spa" },
     { "source": "/stripe-onboarding", "destination": "/spa" },
-    { "source": "/reset-password", "destination": "/spa" }
+    { "source": "/reset-password", "destination": "/spa" },
+    { "source": "/nachzahlung/:id", "destination": "/spa" }
   ],
   "headers": [
     {

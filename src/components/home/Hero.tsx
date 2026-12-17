@@ -26,7 +26,7 @@ export function Hero() {
             </h1>
             <p className="mt-4 max-w-xl text-[17px] leading-relaxed text-white/85 md:mt-6 md:text-xl">
               Wenn Bahn und Bus nicht mehr fahren, wird ein Taxi allein teuer. Auf TaxiTeilen findest du Leute, die vom selben
-              Flughafen in deine Richtung wollen. Ihr teilt euch einen festen Preis.
+              Flughafen in deine Richtung wollen. Ihr teilt euch den echten Taxipreis zu gleichen Teilen.
             </p>
           </div>
 

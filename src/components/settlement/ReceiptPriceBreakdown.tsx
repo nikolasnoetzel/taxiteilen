@@ -1,16 +1,23 @@
 // Join card price for receipt rides (spec F.2, owner decision N.1): the amount
 // charged today is the largest figure, the expected final amount sits directly
-// below, then the breakdown and the "So rechnen wir ab" table ("Mehr zahlst du
-// nie"). Fixed-price rides keep PriceBreakdown.
+// below, then the price range, the breakdown and the "So rechnen wir ab" table.
+// v2 rides (D2.D7) add the above-cap row ("wir buchen ... nach"), the
+// "Höchstens" line and the consent for a possible Nachbelastung; v1 rides keep
+// their old closing sentence. Fixed-price rides keep PriceBreakdown.
 import { useEffect, useState } from "react";
 import { formatEuro } from "@/lib/pricing";
-import type { SettlementTerms } from "@/lib/settlement";
+import type { FareRange, SettlementTerms } from "@/lib/settlement";
 import {
   REFUND_TIMING_TEXT,
   bufferExplainer,
   exampleRows,
+  isDemocratic,
+  maxPriceText,
   outcomeAt,
+  rangeText,
+  receiptFareRange,
   receiptPrice,
+  topupConsentText,
 } from "@/lib/settlement-view";
 
 const EXPLAINER_SEEN_KEY = "taxiteilen.bufferExplainer.seen";
@@ -28,14 +35,24 @@ export function ReceiptPriceBreakdown({
   persons,
   initiatorName,
   quotedFareCents,
+  fareRange,
+  showConsent = true,
 }: {
   terms: SettlementTerms;
   persons: number;
   initiatorName: string;
   quotedFareCents?: number | null;
+  /** frozen ride_groups.fare_range_* (v2); derived from the terms when missing */
+  fareRange?: { lowCents?: number | null; highCents?: number | null } | null;
+  /** v2: show the consent for a possible Nachbelastung (on the join card) */
+  showConsent?: boolean;
 }) {
   const price = receiptPrice(terms, persons);
   const rows = exampleRows(terms, persons);
+  const democratic = isDemocratic(terms);
+  const range: FareRange | null = democratic ? receiptFareRange(terms, fareRange) : null;
+  const maxLine = maxPriceText(terms, persons);
+  const consent = showConsent ? topupConsentText(terms, persons) : null;
   const quote = quotedFareCents ? outcomeAt(terms, persons, quotedFareCents) : null;
   // Open on the first visit, collapsed afterwards (F.2)
   const [open, setOpen] = useState(() => !explainerSeen());
@@ -68,6 +85,11 @@ export function ReceiptPriceBreakdown({
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
           wenn das Taxi den Richtpreis von {formatEuro(terms.richtpreisCents)} kostet
         </p>
+        {range && (
+          <p className="mt-2 text-xs leading-relaxed" data-testid="price-range">
+            {rangeText(terms, range, persons)}
+          </p>
+        )}
         {quote && (
           <p className="mt-2 rounded-xl bg-secondary px-3 py-2 text-xs leading-relaxed">
             Zugesagter Preis der Zentrale: {formatEuro(quotedFareCents!)}. Dann zahlst du voraussichtlich {formatEuro(quote.payCents)}.
@@ -105,8 +127,19 @@ export function ReceiptPriceBreakdown({
             </div>
           ))}
         </dl>
+        {maxLine && (
+          <p className="mt-2 font-semibold" data-testid="max-amount">
+            {maxLine}
+          </p>
+        )}
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{REFUND_TIMING_TEXT}</p>
       </div>
+
+      {consent && (
+        <p className="rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs leading-relaxed" data-testid="topup-consent">
+          {consent}
+        </p>
+      )}
 
       <details
         className="rounded-xl border border-border px-3 py-2"
@@ -114,7 +147,7 @@ export function ReceiptPriceBreakdown({
         onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
       >
         <summary className="flex min-h-11 cursor-pointer items-center font-semibold">Wie funktioniert der Puffer?</summary>
-        <p className="pb-1 text-xs leading-relaxed text-muted-foreground">{bufferExplainer(initiatorName, price.bufferCents)}</p>
+        <p className="pb-1 text-xs leading-relaxed text-muted-foreground">{bufferExplainer(initiatorName, price.bufferCents, democratic)}</p>
       </details>
     </div>
   );

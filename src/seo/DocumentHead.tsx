@@ -6,7 +6,7 @@ import { getCatalogEntry } from "@/content/catalog";
 
 /** Head of the app pages (dist/spa.html, index.html dev defaults). */
 const DEFAULT_TITLE = "TaxiTeilen";
-const DEFAULT_DESCRIPTION = "Teil dir das Taxi vom Flughafen in die Stadt. Fester Streckenpreis, Anteil vorab bezahlt.";
+const DEFAULT_DESCRIPTION = "Teil dir das Taxi vom Flughafen in die Stadt. Richtpreis pro Strecke, echter Taxipreis zu gleichen Teilen.";
 /** Head of dist/404.html (src/prerender/entries.ts NOT_FOUND_ENTRY). */
 const NOT_FOUND_TITLE = "Seite nicht gefunden | TaxiTeilen";
 const NOT_FOUND_DESCRIPTION = "Diese Seite gibt es nicht. Von der Startseite aus findest du alle Strecken.";

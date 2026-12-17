@@ -343,7 +343,7 @@ function buildCatalog(): PageEntry[] {
   const homeLastmod = [SNAPSHOT_DATE, homeFaq.updated].sort()[1];
   const homeTitle = "Taxi vom Flughafen teilen, Taxikosten aufteilen | TaxiTeilen";
   const homeDescription = g(
-    "Spät gelandet und keine Bahn mehr? Teil dir das Taxi vom Flughafen in die Stadt. Fester Streckenpreis, Anteil vorab bezahlt. {airports_count} Flughäfen, {routes_count} Strecken.",
+    "Spät gelandet und keine Bahn mehr? Teil dir das Taxi vom Flughafen in die Stadt. Richtpreis pro Strecke, echter Taxipreis zu gleichen Teilen. {airports_count} Flughäfen, {routes_count} Strecken.",
   );
   const homeBase = {
     path: "/",

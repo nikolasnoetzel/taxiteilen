@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { safeInternalPath } from "@/lib/redirect";
 import type {
   AdminSettlementCard,
+  AdminTopupActionInput,
   AdminSettlementList,
   BlindReadInput,
   NoReceiptReason,
@@ -10,6 +11,7 @@ import type {
   ReviewDecisionInput,
   SubmitReceiptInput,
   SubmitReceiptResult,
+  TopupCheckoutResult,
 } from "@/lib/settlement-api";
 
 const GENERIC_ERROR = "Etwas ist schiefgelaufen. Bitte versuche es erneut.";
@@ -28,6 +30,21 @@ const ERROR_MESSAGES: Record<string, string> = {
   departure_too_far: "Fahrten können maximal 90 Tage im Voraus angelegt werden.",
   route_not_found: "Diese Strecke ist nicht verfügbar.",
   not_a_member: "Du bist bei dieser Fahrt nicht dabei.",
+  // Nachbelastung (D2)
+  topup_open:
+    "Für eine frühere Fahrt ist noch eine Nachzahlung offen. Bitte bezahl sie zuerst, du findest sie unter „Zu erledigen“.",
+  topup_not_payable: "Diese Nachzahlung kannst du gerade nicht bezahlen. Sie ist schon erledigt oder wird noch geprüft.",
+  topup_already_paid: "Diese Nachzahlung ist schon bezahlt. Danke!",
+  topup_not_found: "Diese Nachzahlung gibt es nicht oder sie gehört zu einem anderen Konto.",
+  topup_confirmation_required:
+    "Der Betrag liegt über der Obergrenze. Bitte bestätige die Nachbelastung und prüfe, ob Datum, Uhrzeit, Start und Ziel auf dem Beleg zur Fahrt passen.",
+  decision_not_allowed: "Diese Entscheidung passt nicht zu den Regeln dieser Fahrt.",
+  // Admin: Nachzahlungen (admin-topup-action)
+  action_not_allowed: "Das geht im jetzigen Zustand der Nachzahlung nicht. Bitte lade die Liste neu.",
+  checkout_open: "Die Zahlungsseite ist gerade offen. Bitte versuch es in ein paar Minuten noch einmal.",
+  invalid_days: "Bitte 1 bis 14 Tage angeben.",
+  attempts_exhausted: "Es gab schon drei Versuche mit der Karte. Bitte den Zahlungslink nutzen.",
+  busy: "Die Nachzahlung wird gerade bearbeitet. Bitte versuch es gleich noch einmal.",
   not_initiator: "Nur der Initiator kann das tun.",
   use_cancel_ride: "Als Initiator sagst du die ganze Fahrt ab.",
   group_not_cancellable: "Diese Fahrt kann nicht mehr storniert werden.",
@@ -173,6 +190,8 @@ const SERVER_TEXT_FIRST = new Set([
   "email_failed", // account-delete / account-email say what did NOT happen
   "amount_invalid", // settlement-correction names the refundable rest
   "correction_pending", // names the open correction's amount
+  "decision_not_allowed", // says why for this ride's rules version
+  "topup_confirmation_required", // names the checklist item
 ]);
 
 function errorText(code: string, serverMessage: string | undefined): string {
@@ -188,12 +207,15 @@ function errorText(code: string, serverMessage: string | undefined): string {
 export class ApiRequestError extends Error {
   readonly code: string;
   readonly status?: number;
+  /** Structured data the function sent with the error (ApiError details), e.g. the top-up preview */
+  readonly details?: Record<string, unknown>;
 
-  constructor(message: string, code: string, status?: number) {
+  constructor(message: string, code: string, status?: number, details?: Record<string, unknown>) {
     super(message);
     this.name = "ApiRequestError";
     this.code = code;
     this.status = status;
+    this.details = details;
   }
 }
 
@@ -232,12 +254,14 @@ async function invoke<T>(fn: string, body: Record<string, unknown>): Promise<T> 
     // supabase-js wraps non-2xx responses; read our { error, message } body if there is one
     let code = "internal";
     let serverMessage: string | undefined;
+    let details: Record<string, unknown> | undefined;
     const ctx = (error as { context?: Partial<Response> }).context;
     const status = typeof ctx?.status === "number" ? ctx.status : undefined;
     if (typeof ctx?.json === "function") {
       try {
         const parsed = await ctx.json();
         if (typeof parsed?.error === "string") code = parsed.error;
+        if (parsed?.details && typeof parsed.details === "object") details = parsed.details as Record<string, unknown>;
         // ApiError(code) without a text sends the code itself as message: never show that raw
         if (typeof parsed?.message === "string" && parsed.message && parsed.message !== code) {
           serverMessage = parsed.message;
@@ -246,7 +270,7 @@ async function invoke<T>(fn: string, body: Record<string, unknown>): Promise<T> 
         /* not JSON, e.g. a gateway error page */
       }
     }
-    throw new ApiRequestError(errorText(code, serverMessage), code, status);
+    throw new ApiRequestError(errorText(code, serverMessage), code, status, details);
   }
   if (data?.error) {
     const serverMessage =
@@ -472,6 +496,13 @@ export const api = {
       settle_due_at: string | null;
       new_objection_window: boolean;
     }>("review-receipt", { phase: "decide", ...input }),
+
+  /** D2: Checkout link for an open Nachzahlung (topup-checkout). */
+  topupCheckout: (topup_id: string) => invoke<TopupCheckoutResult>("topup-checkout", { topup_id }),
+
+  /** D2: admin actions on an open Nachzahlung (admin-topup-action). */
+  adminTopupAction: (input: AdminTopupActionInput) =>
+    invoke<{ outcome: string; status: string | null; version: number | null }>("admin-topup-action", { ...input }),
 
   reviewDrill: (input: { drill_id: string; decision: string; blind_read: { amount_total_cents: number }; fraud_label?: string; time_to_decision_ms?: number }) =>
     invoke<{ drill: string; correct: boolean; truth: Record<string, unknown> }>("review-receipt", input),

@@ -466,6 +466,7 @@ const FIXED_MODEL_BANS = [
   /\bsteht fest\b/i,
   /trägt[^.]{0,40}\bDifferenz/i,
   /fester Preis/i,
+  /Fester Streckenpreis/i,
   /unser\w* Festpreis/i,
   /(?:TaxiTeilen|wir)\s+(?:rechne\w*|berechne\w*|nimmt|nehmen|legt|legen)[^.]{0,40}\bmit [^.]{0,20}Festpreis/i,
   /Festpreis[^.]{0,30}(?:bei TaxiTeilen|geteilt durch)/i,

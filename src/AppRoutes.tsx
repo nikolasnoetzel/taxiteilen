@@ -38,6 +38,7 @@ const Auth = lazyPage(() => import("./pages/Auth.tsx"));
 const AuthConfirm = lazyPage(() => import("./pages/AuthConfirm.tsx"));
 const StripeOnboarding = lazyPage(() => import("./pages/StripeOnboarding.tsx"));
 const ResetPassword = lazyPage(() => import("./pages/ResetPassword.tsx"));
+const Nachzahlung = lazyPage(() => import("./pages/Nachzahlung.tsx"));
 
 // Client-only app routes; the list lives in src/app-paths.ts (also used by DocumentHead and main.tsx).
 export { APP_ROUTE_PATHS } from "./app-paths";
@@ -75,6 +76,7 @@ const AppRoutes = () => (
     <Route path="/auth/confirm" element={<AppPage><AuthConfirm /></AppPage>} />
     <Route path="/stripe-onboarding" element={<AppPage><StripeOnboarding /></AppPage>} />
     <Route path="/reset-password" element={<AppPage><ResetPassword /></AppPage>} />
+    <Route path="/nachzahlung/:topupId" element={<AppPage><Nachzahlung /></AppPage>} />
 
     <Route path="*" element={<NotFound />} />
   </Routes>

@@ -4,6 +4,7 @@
 // never render this card.
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { Loader2, Receipt } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -20,10 +21,16 @@ import {
   formatDeadline,
   hoursLeft,
   initiatorStatusText,
+  initiatorTopupText,
+  isDemocratic,
   isValidReceiptTotal,
   noReceiptCapCents,
   parseEuroInput,
+  payoutSplitAt,
   riderStatusText,
+  riderTopupState,
+  topupLimitLabel,
+  topupPath,
   type SettlementExtra,
 } from "@/lib/settlement-view";
 import { newWitnessPath, prepareReceiptImage, uploadWitnessPhoto } from "@/lib/receipt-capture";
@@ -49,6 +56,8 @@ export interface SettlementCardProps {
   connectReady?: boolean;
   /** answer preselected from the mail link (?fahrt=ja|nein|nicht-dabei); still needs an explicit send */
   presetRideAnswer?: RideAnswer | null;
+  /** D2 config topup_default_advance_enabled: the initiator may read the "bis zu" advance sentence */
+  topupAdvanceEnabled?: boolean;
   onChanged: () => void;
 }
 
@@ -63,12 +72,26 @@ function holdOf(view: ReceiptView, extra: SettlementExtra | null | undefined): b
   });
 }
 
-/** What is distributed: min(F, R_cap). */
+/** R_max of a democratic ride (v2), else null. */
+function rMaxOf(view: ReceiptView, terms: SettlementTerms): number | null {
+  if (!isDemocratic(terms) && view.rules_version !== 2) return null;
+  return view.r_max_cents ?? terms.rMaxCents ?? null;
+}
+
+/** What is distributed: v1 min(F, R_cap), v2 min(F, R_max). */
 function countedOf(view: ReceiptView, extra: SettlementExtra | null | undefined, terms: SettlementTerms): number | null {
   if (extra?.counted_amount_cents != null) return extra.counted_amount_cents;
   if (view.shared_amount_cents == null) return null;
-  return Math.min(view.shared_amount_cents, view.r_cap_cents ?? terms.rCapCents);
+  const limit = rMaxOf(view, terms) ?? view.r_cap_cents ?? terms.rCapCents;
+  return Math.min(view.shared_amount_cents, limit);
 }
+
+const TONE_CLS: Record<"neutral" | "amber" | "red" | "success", string> = {
+  neutral: "border-border bg-muted/40",
+  amber: "border-amber-500/50 bg-amber-50 dark:bg-amber-950/30",
+  red: "border-destructive/50 bg-destructive/5",
+  success: "border-emerald-600/40 bg-emerald-50 dark:bg-emerald-950/30",
+};
 
 /**
  * One-shot answer (attestations): the chips only select, a button sends
@@ -279,7 +302,15 @@ function InitiatorView(props: SettlementCardProps) {
   const soon = new Date(departureAt).getTime() - 30 * 60_000 <= now;
   const nrCap = view.richtpreis_cents ? noReceiptCapCents(view.richtpreis_cents, fareLowCents) : null;
   const hold = holdOf(view, extra);
+  const rMax = rMaxOf(view, terms);
+  const split =
+    rMax != null && view.shared_amount_cents != null && view.shared_amount_cents > 0
+      ? payoutSplitAt(terms, otherPersons, view.shared_amount_cents)
+      : null;
+  const topupText = initiatorTopupText(init?.topups, { advanceEnabled: props.topupAdvanceEnabled });
   const text = initiatorStatusText({
+    rMaxCents: rMax,
+    payoutSplit: split,
     status,
     noReceiptHold: hold,
     countedCents: countedOf(view, extra, terms),
@@ -324,6 +355,11 @@ function InitiatorView(props: SettlementCardProps) {
       {text && status !== "resubmit_requested" && (
         <p className="text-sm leading-relaxed" role="status">
           {text}
+        </p>
+      )}
+      {topupText && (
+        <p className="rounded-xl border border-border bg-muted/40 px-3 py-2 text-sm leading-relaxed" role="status">
+          {topupText}
         </p>
       )}
       {status === "settled" && init?.expected_payout_cents != null && (
@@ -412,6 +448,12 @@ function RiderView(props: SettlementCardProps) {
   const amountKnown = Boolean(view.amount_final) && view.shared_amount_cents != null;
   const counted = countedOf(view, extra, terms);
   const capped = amountKnown && counted != null && counted < view.shared_amount_cents!;
+  const rMax = rMaxOf(view, terms);
+  const topupState = riderTopupState({
+    topup: my.topup,
+    expectedTopupCents: my.expected_topup_cents,
+    chargeFromAt: view.settle_due_at,
+  });
   const text = riderStatusText({
     status,
     initiatorName,
@@ -459,18 +501,34 @@ function RiderView(props: SettlementCardProps) {
               ? `Taxipreis laut Beleg: ${formatEuro(extra?.receipt_total_cents ?? view.shared_amount_cents!)}, verteilt: ${formatEuro(capped ? counted! : view.shared_amount_cents!)}`
               : `Taxipreis laut Beleg: ${formatEuro(view.shared_amount_cents!)}`}
           </p>
-          {capped && (
-            <p>
-              Verteilt werden höchstens {formatEuro(counted!)} (Richtpreis plus 10 %). Den Rest trägt {initiatorName}.
-            </p>
-          )}
+          {capped &&
+            (rMax != null ? (
+              <p>
+                Verteilt werden höchstens {formatEuro(counted!)} ({topupLimitLabel(terms.topupMaxPct)}). Den Rest trägt {initiatorName}.
+              </p>
+            ) : (
+              <p>
+                Verteilt werden höchstens {formatEuro(counted!)} (Richtpreis plus 10 %). Den Rest trägt {initiatorName}.
+              </p>
+            ))}
           {my.expected_share_cents != null && my.expected_fee_cents != null && (
             <p>
               Dein Anteil: {formatEuro(my.expected_share_cents)} + {formatEuro(my.expected_fee_cents)} Gebühr
             </p>
           )}
-          {my.expected_refund_cents != null && (
+          {my.expected_refund_cents != null && !(rMax != null && (my.expected_topup_cents ?? 0) > 0) && (
             <p className="font-semibold">Du bekommst voraussichtlich {formatEuro(my.expected_refund_cents)} zurück</p>
+          )}
+        </div>
+      )}
+      {topupState && (
+        <div className={`space-y-2 rounded-xl border px-3 py-3 text-sm ${TONE_CLS[topupState.tone]}`} role="status">
+          <p className="font-semibold">{topupState.title}</p>
+          <p className="leading-relaxed">{topupState.text}</p>
+          {topupState.payable && topupState.topupId && my.topup && (
+            <Button asChild>
+              <Link to={topupPath(topupState.topupId)}>{formatEuro(my.topup.amount_cents)} bezahlen</Link>
+            </Button>
           )}
         </div>
       )}

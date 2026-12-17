@@ -25,7 +25,14 @@ import { api, ApiRequestError } from "@/lib/api";
 import { berlinToIso } from "@/lib/format";
 import { formatEuro } from "@/lib/pricing";
 import { CHECK_DEFS } from "@/lib/settlement";
-import type { AdminSettlementCard, FraudLabel, ReceiptKind, ReviewDecision, ReviewDecisionInput } from "@/lib/settlement-api";
+import type {
+  AdminSettlementCard,
+  FraudLabel,
+  ReceiptKind,
+  ReviewDecision,
+  ReviewDecisionInput,
+  TopupPreviewRow,
+} from "@/lib/settlement-api";
 import {
   RECEIPT_PROBLEM_REASONS,
   chipDate,
@@ -313,6 +320,10 @@ function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: AdminSet
   const diffFlag = declaredTotal != null && blind.length > 0 && !blindUnreadable && Math.abs(blindTotal - declaredTotal) > 100;
   const shared = card.declared_shared_cents ?? null;
   const aboveCap = shared != null && shared > card.r_cap_cents;
+  // D2: rides on the democratic rules settle above the cap with a top-up
+  const v2 = card.rules_version === 2;
+  const rMax = v2 ? card.r_max_cents ?? null : null;
+  const aboveLimit = rMax != null && shared != null && shared > rMax;
   const noReceiptCase = card.status === "no_receipt_hold" || Boolean(card.no_receipt_declared_reason);
   const nrCap = noReceiptCapCents(card.richtpreis_cents, card.fare_low_cents);
   const openObjections = (card.objections ?? []).filter((o) => o.status === "open");
@@ -326,6 +337,10 @@ function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: AdminSet
   const [rider, setRider] = useState<string | null>(null);
   const [outcomes, setOutcomes] = useState<Record<string, "upheld" | "rejected">>({});
   const [busy, setBusy] = useState(false);
+  const [confirmTopup, setConfirmTopup] = useState(false);
+  const [tripMatches, setTripMatches] = useState(false);
+  const [topupPreview, setTopupPreview] = useState<TopupPreviewRow[] | null>(card.topups_preview ?? null);
+  const [serverAsksTopup, setServerAsksTopup] = useState(false);
   const queryClient = useQueryClient();
 
   useEffect(() => {
@@ -338,6 +353,16 @@ function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: AdminSet
 
   const amountCents = parseEuroInput(amount);
   const needsAmount = decision === "adjust";
+  // The fare the decision would distribute (adjust: the new total minus tip and private part)
+  const decisionShared =
+    decision === "adjust" && amountCents !== null
+      ? amountCents - (card.declared_tip_cents ?? 0) - (card.declared_private_extra_cents ?? 0)
+      : shared;
+  const topupDecision =
+    v2 &&
+    (decision === "approve" || decision === "adjust" || decision === "approve_at_limit") &&
+    ((decisionShared != null && decisionShared > card.r_cap_cents) || serverAsksTopup);
+  const topupConfirmed = !topupDecision || (confirmTopup && tripMatches);
   const needsRider = decision === "refund_rider" || decision === "reclassify_no_show";
   const objectionsDone = openObjections.every((o) => outcomes[o.id]);
   const fraudNeedsStrike = fraud !== null && STRIKING.includes(fraud) && !strike && !note.trim();
@@ -347,7 +372,8 @@ function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: AdminSet
     (!needsAmount || (amountCents !== null && amountCents > 0)) &&
     (!needsRider || rider) &&
     (decision === "dissolve" || objectionsDone) &&
-    !fraudNeedsStrike;
+    !fraudNeedsStrike &&
+    topupConfirmed;
 
   const decide = async () => {
     if (!ready || !decision) return;
@@ -365,6 +391,7 @@ function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: AdminSet
       ...(rider ? { rider_user_id: rider } : {}),
       ...(decision === "resubmit" ? { resubmit_reason: "unreadable" as const } : {}),
       ...(openObjections.length ? { objections: openObjections.map((o) => ({ id: o.id, outcome: outcomes[o.id] })) } : {}),
+      ...(topupDecision ? { confirm_topup: confirmTopup, trip_matches: tripMatches } : {}),
     };
     try {
       await api.reviewDecide(input);
@@ -373,6 +400,11 @@ function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: AdminSet
     } catch (err) {
       if (err instanceof ApiRequestError && err.code === "version_conflict") {
         queryClient.invalidateQueries({ queryKey: ["admin-settlements"] });
+      }
+      if (err instanceof ApiRequestError && err.code === "topup_confirmation_required") {
+        const rows = (err.details as { topups?: TopupPreviewRow[] } | undefined)?.topups;
+        if (Array.isArray(rows)) setTopupPreview(rows);
+        setServerAsksTopup(true);
       }
       toast.error((err as Error).message);
     } finally {
@@ -383,7 +415,9 @@ function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: AdminSet
   const actions: { value: ReviewDecision; label: string; show: boolean }[] = [
     { value: "approve", label: "Freigeben", show: !noReceiptCase || card.receipts.length > 0 },
     { value: "adjust", label: "Betrag anpassen", show: card.receipts.length > 0 },
-    { value: "approve_capped", label: "Bis Obergrenze", show: aboveCap },
+    // v1: cap the fare; v2: never capped below R_max, only "bis Höchstgrenze" above it
+    { value: "approve_capped", label: "Bis Obergrenze", show: aboveCap && !v2 },
+    { value: "approve_at_limit", label: "Bis Höchstgrenze verteilen", show: aboveLimit },
     { value: "settle_no_receipt", label: "Ohne Beleg abrechnen", show: noReceiptCase },
     { value: "resubmit", label: "Neues Foto anfordern", show: blindUnreadable },
     { value: "refund_rider", label: "Mitfahrer erstatten", show: (card.riders ?? []).length > 0 },
@@ -412,6 +446,26 @@ function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: AdminSet
         <dd>
           {formatEuro(card.richtpreis_cents)} / {formatEuro(card.r_cap_cents)}
         </dd>
+        {rMax != null && (
+          <>
+            <dt className="text-muted-foreground">Höchstens verteilt</dt>
+            <dd className={aboveLimit ? "font-bold text-destructive" : ""}>{formatEuro(rMax)}</dd>
+          </>
+        )}
+        {v2 && card.fare_range_low_cents != null && card.fare_range_high_cents != null && (
+          <>
+            <dt className="text-muted-foreground">Spanne laut Recherche</dt>
+            <dd className={shared != null && shared > card.fare_range_high_cents ? "font-bold text-destructive" : ""}>
+              {formatEuro(card.fare_range_low_cents)} bis {formatEuro(card.fare_range_high_cents)}
+            </dd>
+          </>
+        )}
+        {v2 && (card.initiator_above_cap_180d ?? 0) > 0 && (
+          <>
+            <dt className="text-muted-foreground">Initiator über Obergrenze (180 Tage)</dt>
+            <dd className="font-bold text-destructive">{card.initiator_above_cap_180d}</dd>
+          </>
+        )}
         {card.quoted_fare_cents != null && (
           <>
             <dt className="text-muted-foreground">Zusage der Zentrale</dt>
@@ -513,6 +567,33 @@ function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: AdminSet
       <div className="space-y-3 border-t border-border pt-4">
         <ChoiceChips legend="Entscheidung" value={decision} options={actions.filter((a) => a.show)} onChange={setDecision} />
         {needsAmount && <EuroInput id={`adm-amount-${card.ride_group_id}`} label="Betrag auf dem Beleg" value={amount} onChange={setAmount} />}
+        {topupDecision && (
+          <div className="space-y-2 rounded-xl border border-amber-500/50 bg-amber-50 p-3 text-sm dark:bg-amber-950/30" data-testid="topup-confirm">
+            <p className="font-semibold">
+              Nachbelastung: Der Beleg liegt über der Obergrenze von {formatEuro(card.r_cap_cents)}. Alle Plätze zahlen den Mehrbetrag
+              zu gleichen Teilen{rMax != null ? `, verteilt werden höchstens ${formatEuro(rMax)}` : ""}.
+            </p>
+            {topupPreview && topupPreview.length > 0 ? (
+              <ul className="space-y-0.5">
+                {topupPreview.map((t, i) => (
+                  <li key={t.payment_id}>
+                    Buchung {i + 1} ({t.persons} P.): {formatEuro(t.amount_cents)}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-muted-foreground">Die Beträge pro Buchung zeigt der Server nach dem ersten Speichern.</p>
+            )}
+            <label htmlFor={`adm-trip-${card.ride_group_id}`} className="flex min-h-11 items-center gap-3 font-semibold">
+              <Checkbox id={`adm-trip-${card.ride_group_id}`} checked={tripMatches} onCheckedChange={(v) => setTripMatches(v === true)} />
+              Datum, Uhrzeit, Start und Ziel auf dem Beleg passen zur Fahrt
+            </label>
+            <label htmlFor={`adm-topup-${card.ride_group_id}`} className="flex min-h-11 items-center gap-3 font-semibold">
+              <Checkbox id={`adm-topup-${card.ride_group_id}`} checked={confirmTopup} onCheckedChange={(v) => setConfirmTopup(v === true)} />
+              Nachbelastung bestätigen
+            </label>
+          </div>
+        )}
         {needsRider && (
           <ChoiceChips
             legend="Mitfahrer"

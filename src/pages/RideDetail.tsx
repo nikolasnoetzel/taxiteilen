@@ -40,7 +40,7 @@ import { moneyOutcome } from "@/lib/money";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ReceiptPriceBreakdown } from "@/components/settlement/ReceiptPriceBreakdown";
 import { type RideAnswer, SettlementCard } from "@/components/settlement/SettlementCard";
-import { useRideSettlement, useRideSettlementExtra } from "@/hooks/use-settlement";
+import { useRideSettlement, useRideSettlementExtra, useSettlementConfig } from "@/hooks/use-settlement";
 import {
   RECEIPT_DUTY_LABEL,
   RECEIPT_LATE_CANCEL_TEXT,
@@ -244,6 +244,8 @@ const RideDetail = () => {
   const receiptRide = detail?.group.settlement_model === "receipt";
   const { data: settlementView } = useRideSettlement(id, receiptRide);
   const { data: settlementExtra } = useRideSettlementExtra(id, receiptRide);
+  // D2: the "bis zu" advance sentence for the initiator only when the server says so
+  const { data: settlementConfig } = useSettlementConfig(receiptRide);
   const [takeoverDuty, setTakeoverDuty] = useState(false);
   const location = useLocation();
   // Mail links (?beleg=1, ?fahrt=ja|nein|nicht-dabei) and Dashboard to-dos (#abrechnung) open the card.
@@ -603,6 +605,7 @@ const RideDetail = () => {
                     fareLowCents={(group.direction === "to_hub" ? route.fare_low_to_hub_cents : route.fare_low_from_hub_cents) ?? null}
                     connectReady={profile ? profile.stripe_connect_onboarding_complete : undefined}
                     presetRideAnswer={presetRideAnswer}
+                    topupAdvanceEnabled={settlementConfig?.topupAdvanceEnabled === true}
                     onChanged={() => {
                       queryClient.invalidateQueries({ queryKey: ["ride-settlement", group.id] });
                       queryClient.invalidateQueries({ queryKey: ["ride-settlement-extra", group.id] });
@@ -798,6 +801,7 @@ const RideDetail = () => {
                       persons={persons}
                       initiatorName={initiatorNameMid}
                       quotedFareCents={group.quoted_fare_cents}
+                      fareRange={{ lowCents: group.fare_range_low_cents, highCents: group.fare_range_high_cents }}
                     />
                   ) : (
                     <PriceBreakdown seatPriceCents={group.seat_price_cents} numPersons={persons} />
@@ -1003,6 +1007,7 @@ const RideDetail = () => {
                   otherPersons={Math.max(seatsTaken - ownPersons, 0)}
                   fareLowCents={(group.direction === "to_hub" ? route.fare_low_to_hub_cents : route.fare_low_from_hub_cents) ?? null}
                   presetRideAnswer={presetRideAnswer}
+                  topupAdvanceEnabled={settlementConfig?.topupAdvanceEnabled === true}
                   onChanged={() => {
                     queryClient.invalidateQueries({ queryKey: ["ride-settlement", group.id] });
                     queryClient.invalidateQueries({ queryKey: ["ride-detail", id] });

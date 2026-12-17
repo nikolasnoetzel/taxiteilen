@@ -188,7 +188,7 @@ export function ReceiptUpload({
     if (!allTotalsOk || tips.some((t) => t < 0) || extraCents < 0) return null;
     return uploadPreview({ terms, totalCents: sumTotal, tipCents: sumTip, privateExtraCents: extraCents, otherPersons });
   }, [allTotalsOk, tips, extraCents, terms, sumTotal, sumTip, otherPersons]);
-  const warnings = preview ? amountWarnings({ sharedCents: preview.sharedCents, rCapCents: terms.rCapCents, fareLowCents }) : [];
+  const warnings = preview ? amountWarnings({ sharedCents: preview.sharedCents, rCapCents: terms.rCapCents, fareLowCents, rMaxCents: terms.rulesVersion === 2 ? terms.rMaxCents : null }) : [];
   // Per-field reasons, so "Beleg einreichen" never stays disabled without saying why.
   const tipProblem = (c: CabDraft) =>
     receiptAmountProblems({ totalCents: cabTotalCents(c), tipCents: c.tip.trim() ? cabTipCents(c) : null, privateExtraCents: null }).tip;

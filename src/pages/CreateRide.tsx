@@ -199,11 +199,16 @@ const CreateRide = () => {
     if (!receiptMode || !selected) return null;
     try {
       const rp = routeRichtpreis(selected.route, selected.direction, seats);
-      return settlementTerms(rp.richtpreisCents, seats);
+      // The terms the server freezes for a new ride (get_settlement_public_config)
+      return settlementTerms(rp.richtpreisCents, seats, undefined, settlementConfig?.bufferPct, {
+        rulesVersion: settlementConfig?.rulesVersion,
+        topupMaxPct: settlementConfig?.topupMaxPct,
+        topupMinCents: settlementConfig?.topupMinCents,
+      });
     } catch {
       return null;
     }
-  }, [receiptMode, selected, seats]);
+  }, [receiptMode, selected, seats, settlementConfig]);
   const directionPrice = (r: (typeof hubRoutes)[number]) => {
     const perDirection = direction === "to_hub" ? r.richtpreis_to_hub_cents : r.richtpreis_from_hub_cents;
     return perDirection ?? r.fixed_price_cents;
@@ -497,6 +502,7 @@ const CreateRide = () => {
                       richtpreisCents: receiptTerms.richtpreisCents,
                       seatShareCents: receiptTerms.seatShareCents,
                       rCapCents: receiptTerms.rCapCents,
+                      rMaxCents: receiptTerms.rulesVersion === 2 ? receiptTerms.rMaxCents : null,
                     })}
                   </p>
                   <label htmlFor="receipt-duty" className="flex min-h-11 cursor-pointer items-start gap-3 text-sm font-semibold">

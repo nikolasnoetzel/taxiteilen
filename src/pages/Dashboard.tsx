@@ -180,7 +180,10 @@ const Dashboard = () => {
                         className="group flex min-h-11 items-center gap-3 rounded-2xl border border-accent bg-accent/10 p-4 transition-colors hover:bg-accent/20"
                       >
                         <div className="min-w-0 flex-1">
-                          <p className="font-semibold">{label}</p>
+                          <p className="font-semibold">
+                            {label}
+                            {a.action === "topup_payment" && a.amount_cents != null ? `: ${formatEuro(a.amount_cents)}` : ""}
+                          </p>
                           <p className="mt-0.5 break-words text-xs text-muted-foreground">
                             {name}
                             {a.due_at ? ` · bis ${formatDeadline(a.due_at)}` : ""}

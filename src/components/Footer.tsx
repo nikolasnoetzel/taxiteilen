@@ -51,7 +51,7 @@ const Footer = () => {
           <div className="max-w-sm space-y-3 md:col-span-4">
             <Logo className="-my-1.5 h-11" />
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Teil dir das Taxi vom Flughafen. Fester Streckenpreis, Anteil vorab bezahlt, kostenlose Stornierung bis
+              Teil dir das Taxi vom Flughafen. Richtpreis pro Strecke, abgerechnet wird der echte Taxipreis zu gleichen Teilen, kostenlose Stornierung bis
               24&nbsp;Stunden vor der Abfahrt.
             </p>
           </div>

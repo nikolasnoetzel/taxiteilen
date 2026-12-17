@@ -61,6 +61,7 @@ export type ReviewDecision =
   | "approve"
   | "adjust"
   | "approve_capped"
+  | "approve_at_limit"
   | "settle_no_receipt"
   | "resubmit"
   | "dissolve"
@@ -85,6 +86,19 @@ export interface ReviewDecisionInput {
   resubmit_reason?: "unreadable" | "wrong_date" | "cut_off" | "other";
   note?: string;
   time_to_decision_ms?: number;
+  /** D2: required for approve/adjust when the counted fare is above the cap (else 422 topup_confirmation_required) */
+  confirm_topup?: boolean;
+  /** D2 amendment 20: checklist "Datum, Uhrzeit, Start und Ziel auf dem Beleg passen zur Fahrt" (required with confirm_topup) */
+  trip_matches?: boolean;
+}
+
+/** D2: per-booking top-up preview returned with 422 topup_confirmation_required. */
+export interface TopupPreviewRow {
+  payment_id: string;
+  persons: number;
+  amount_cents: number;
+  share_cents?: number;
+  fee_cents?: number;
 }
 
 export interface AdminCheck {
@@ -164,6 +178,13 @@ export interface AdminSettlementCard {
   vehicle_class: string;
   richtpreis_cents: number;
   r_cap_cents: number;
+  /** D2: rules version of the ride (1 capped, 2 top-up up to r_max_cents) */
+  rules_version?: number;
+  r_max_cents?: number | null;
+  fare_range_low_cents?: number | null;
+  fare_range_high_cents?: number | null;
+  /** D2: earlier above-cap approvals of this initiator within 180 days */
+  initiator_above_cap_180d?: number | null;
   fare_low_cents: number | null;
   quoted_fare_cents: number | null;
   route_stats: { n: number; median_cents: number | null; p25_cents: number | null; p90_cents: number | null } | null;
@@ -217,6 +238,8 @@ export interface AdminSettlementCard {
   counted_amount_cents?: number | null;
   shown_amount_cents?: number | null;
   rider_notified_at?: string | null;
+  /** D2: top-up preview per booking (when counted > cap) */
+  topups_preview?: TopupPreviewRow[] | null;
 }
 
 export interface AdminSettlementList {
@@ -224,4 +247,50 @@ export interface AdminSettlementList {
   counts: Record<string, number>;
   next_cursor: string | null;
   truncated?: boolean;
+  /** D2: open top-ups, ordered by due date */
+  topups?: AdminTopupRow[];
+}
+
+// ---------------------------------------------------------------------------
+// Nachbelastung (D2): rider page, Checkout link, admin actions
+// ---------------------------------------------------------------------------
+
+/** admin-list-settlements section "topups" (D.4) */
+export interface AdminTopupRow {
+  id: string;
+  ride_group_id: string;
+  route: string;
+  departure_at: string;
+  rider_name: string | null;
+  amount_cents: number;
+  share_cents: number;
+  fee_cents: number;
+  status: "scheduled" | "processing" | "action_required" | "defaulted" | string;
+  failure_code: string | null;
+  decline_code: string | null;
+  offsession_attempts: number;
+  due_at: string | null;
+  reminders_sent: number;
+  link_sent_at: string | null;
+  dispute_status: "none" | "open" | "won" | "lost" | string;
+  owed_to_initiator_cents: number;
+  version: number;
+}
+
+export type AdminTopupAction =
+  | { action: "resend_link" }
+  | { action: "extend_deadline"; days: number }
+  | { action: "retry_off_session" }
+  /** cents must equal the open amount */
+  | { action: "mark_paid_out_of_band"; cents: number }
+  | { action: "waive"; reason: "goodwill" | "uncollectible" | "dispute_lost" | "correction" | "other" }
+  /** new share and fee of the claim (amendment 18), both below the current ones */
+  | { action: "reduce_claim"; share_cents: number; fee_cents: number }
+  | { action: "cancel" };
+
+export type AdminTopupActionInput = AdminTopupAction & { topup_id: string; expected_version: number; note?: string };
+
+/** topup-checkout: POST { topup_id } -> { url } */
+export interface TopupCheckoutResult {
+  url: string;
 }

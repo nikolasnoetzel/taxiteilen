@@ -14,6 +14,7 @@ import { KontoSection } from "@/components/konto/KontoSection";
 import { LoginSection } from "@/components/konto/LoginSection";
 import { NotificationsSection } from "@/components/konto/NotificationsSection";
 import { PaymentsSection } from "@/components/konto/PaymentsSection";
+import { OpenTopupNotice } from "@/components/konto/OpenTopupNotice";
 import { PersonalSection } from "@/components/konto/PersonalSection";
 import { PrivacySection } from "@/components/konto/PrivacySection";
 import type { KontoExit } from "@/components/konto/types";
@@ -113,6 +114,7 @@ const Konto = () => {
               </nav>
 
               <div className="mt-6 space-y-5">
+                <OpenTopupNotice />
                 <PersonalSection account={account} />
                 <LoginSection email={email} exit={exit} />
                 <PaymentsSection />

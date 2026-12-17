@@ -16,6 +16,7 @@ import { useProfile } from "@/hooks/use-profile";
 import { api, type AdminDispute } from "@/lib/api";
 import { formatEuro, formatDepartureLong } from "@/lib/format";
 import { AdminReceipts, useAdminReceiptCount } from "@/components/settlement/AdminReceipts";
+import { AdminTopups, useAdminTopups } from "@/components/settlement/AdminTopups";
 import { useSettlementConfig } from "@/hooks/use-settlement";
 
 type DisputeKind = "user" | "stripe_chargeback" | "stripe_partial_refund";
@@ -229,7 +230,10 @@ const Admin = () => {
   const { data: settlementConfig } = useSettlementConfig(Boolean(profile?.is_admin));
   const { data: receiptCount } = useAdminReceiptCount(Boolean(profile?.is_admin));
   const showTabs = settlementConfig?.receiptModelEnabled === true || (receiptCount ?? 0) > 0;
-  const [tab, setTab] = useState<"cases" | "receipts">("cases");
+  // Tab "Nachzahlungen" (D2.D4): only when there is an open top-up
+  const { data: topups } = useAdminTopups(Boolean(profile?.is_admin) && showTabs);
+  const topupCount = topups?.length ?? 0;
+  const [tab, setTab] = useState<"cases" | "receipts" | "topups">("cases");
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -246,7 +250,7 @@ const Admin = () => {
         </div>
 
         {showTabs && (
-          <div className="mb-6 flex gap-2" role="tablist" aria-label="Bereich">
+          <div className="mb-6 flex flex-wrap gap-2" role="tablist" aria-label="Bereich">
             <Button
               role="tab"
               aria-selected={tab === "cases"}
@@ -265,9 +269,22 @@ const Admin = () => {
             >
               Belege ({receiptCount ?? 0})
             </Button>
+            {topupCount > 0 && (
+              <Button
+                role="tab"
+                aria-selected={tab === "topups"}
+                variant={tab === "topups" ? "default" : "outline"}
+                className="h-11"
+                onClick={() => setTab("topups")}
+              >
+                Nachzahlungen ({topupCount})
+              </Button>
+            )}
           </div>
         )}
-        {showTabs && tab === "receipts" ? (
+        {showTabs && tab === "topups" ? (
+          <AdminTopups />
+        ) : showTabs && tab === "receipts" ? (
           <AdminReceipts />
         ) : isLoading || profileLoading ? (
           <p className="py-12 text-center text-muted-foreground">Fälle werden geladen…</p>
