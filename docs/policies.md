@@ -261,16 +261,25 @@ Weitere Regeln:
   Restbetrag; „Auszahlung freigeben" zahlt den vollen Anteil aus, der teilerstattete
   Betrag ist dann Kosten der Plattform. Bei einer schon überwiesenen Zahlung: nur Log.
 
-## Beleg-Abrechnung (P9 bis P14)
+## Beleg-Abrechnung (P9 bis P15)
 
-> **Gilt erst ab Einschalten der Beleg-Abrechnung.** Stand 12.12.2026: gebaut,
+> **Gilt erst ab Einschalten der Beleg-Abrechnung.** Stand 17.12.2026: gebaut,
 > aber ausgeschaltet (`settlement_config.receipt_model_enabled = false`). Bis
 > dahin gelten für jede Fahrt nur die Regeln oben (fester Sitzpreis). Nach dem
-> Einschalten gelten die Regeln dieses Abschnitts nur für Fahrten, die danach
-> angelegt werden (`ride_groups.settlement_model = 'receipt'`, beim Anlegen
-> eingefroren). Jede vorher angelegte Fahrt bleibt für immer `fixed`.
-> Eingeschaltet wird erst nach den Freigaben in `docs/settlement.md`
-> (Anwalt, Steuerberater, AGB-Mitteilung mindestens 30 Tage vorher).
+> Einschalten ist die Beleg-Abrechnung das **einzige Modell für neue Fahrten**
+> (`ride_groups.settlement_model = 'receipt'`, beim Anlegen eingefroren); jede
+> vorher angelegte Fahrt bleibt für immer `fixed` und wird nach den Regeln oben
+> zu Ende abgerechnet. Es gibt noch keine echten Nutzer, deshalb braucht es
+> weder eine AGB-Mitteilung mit Frist noch eine Übergangsregel. Eingeschaltet
+> wird erst nach den Freigaben in `docs/settlement.md` (Anwalt, Steuerberater).
+>
+> **Demokratische Abrechnung (Entscheidung Inhaber 17.12.2026, Regelversion 2).**
+> Mehrkosten tragen alle gleich, der Initiator bleibt nie auf Mehrkosten sitzen:
+> Puffer 20 %, der echte Fahrpreis wird gleichmäßig auf alle Plätze verteilt
+> (auch den eigenen Platz des Initiators), über der Obergrenze per
+> Nachbelastung (P15). Die Regelversion wird pro Fahrt eingefroren
+> (`ride_groups.settlement_rules_version`): Fahrten mit Version 1 (Puffer 10 %,
+> Deckel, P13 alt) laufen unverändert zu Ende.
 
 Erzwungen durch `supabase/functions/_shared/settlement.ts` (Rechnung,
 Prüfliste, Zustände; im Frontend über `src/lib/settlement.ts`),
@@ -278,8 +287,12 @@ Prüfliste, Zustände; im Frontend über `src/lib/settlement.ts`),
 `_shared/settlement-flow.ts` und `cron-settlement` (Fristen) sowie die
 SQL-Funktionen der Migrationen `20261215100000_receipt_settlement.sql` und
 `20261215110000_settlement_lifecycle.sql` (`settlement_transition`,
-`set_settlement_refund_status`, Trigger). Tests: `src/test/settlement-*.test.ts`
-(Geld-Erhaltungssatz als Property-Test über Tausende zufällige Fahrten).
+`set_settlement_refund_status`, Trigger), für die Nachbelastung
+`20261217100000_democratic_settlement.sql`, `_shared/stripe-topup.ts`,
+`_shared/settlement-topup-cron.ts` und `_shared/stripe-topup-webhook.ts`.
+Tests: `src/test/settlement-*.test.ts` (Geld-Erhaltungssatz als Property-Test
+über Tausende zufällige Fahrten, mit Nachbelastung in
+`src/test/settlement-topup-math.test.ts`).
 Betriebshandbuch: `docs/settlement.md`.
 
 ### Rollen & Geldfluss (Beleg-Fahrten)
@@ -292,16 +305,21 @@ Betriebshandbuch: `docs/settlement.md`.
   er sich eine Taxameter-Quittung geben lässt und sie hochlädt
   (`receipt_duty_accepted`).
 - **Mitfahrer:** zahlt beim Beitritt seinen Anteil am Richtpreis plus 15 %
-  Servicegebühr plus 10 % Puffer (P9). Nach der Fahrt wird nach dem Beleg
-  abgerechnet und der Rest automatisch erstattet. Es gibt nie eine zweite
-  Abbuchung.
+  Servicegebühr plus 20 % Puffer (P9). Nach der Fahrt wird nach dem Beleg
+  abgerechnet und der Rest automatisch erstattet. Kostet das Taxi mehr als
+  Richtpreis + 20 %, wird sein gleicher Teil am Mehrbetrag (plus 15 % Gebühr
+  darauf) von der beim Beitritt gespeicherten Zahlungsart nachgebucht (P15),
+  höchstens bis zu dem Betrag, der im Checkout genannt wurde.
 - **Plattform:** hält das Geld bis zur Abrechnung und behält die
   Servicegebühr auf den **Endanteil** (nicht auf den vorläufigen Anteil).
 - **AGB:** Wer eine Beleg-Fahrt anlegt, ihr beitritt oder sie übernimmt, muss
   die AGB-Version mit § 5 „Abrechnung nach Beleg" aktiv bestätigt haben
-  (`settlement_config.terms_version_receipt`, heute `receipt-1`, gespeichert in
-  `terms_acceptances`). Sonst lehnt der Server mit `terms_update_required` ab.
-  Stripe Checkout fragt die Zustimmung zusätzlich ab.
+  (`settlement_config.terms_version_receipt`, heute `receipt-2` mit der
+  Nachbelastung, gespeichert in `terms_acceptances`). Sonst lehnt der Server
+  mit `terms_update_required` ab. Stripe Checkout fragt die Zustimmung
+  zusätzlich ab, bei Regelversion 2 ausdrücklich auch die Einwilligung, die
+  Zahlungsart für diese Fahrt zu speichern und Mehrkosten bis zum genannten
+  Höchstbetrag nachzubuchen (`offsession_consent_version`, heute `topup-1`).
 
 ### Preis & Gebühren (Beleg-Fahrten)
 
@@ -311,8 +329,15 @@ Betriebshandbuch: `docs/settlement.md`.
   je Strecke: `docs/settlement.md`, Anhang A. Ab 5 Plätzen gilt der
   **Großraum-Richtpreis** = Richtpreis + `routes.large_vehicle_surcharge_cents`.
 - Bei der Erstellung eingefroren (auf `ride_groups`, danach per Trigger
-  unveränderbar): Richtpreis, Plätze, Gebühr (15 %), Puffer (10 %),
-  Sitzanteil und Sitz-Obergrenze.
+  unveränderbar): Richtpreis, Plätze, Gebühr (15 %), Puffer (20 %, Fahrten
+  mit Regelversion 1: 10 %), Sitzanteil, Sitz-Obergrenze, Regelversion,
+  Höchstgrenze der Nachbelastung (`topup_max_pct`, 150 %), Mindestbetrag
+  (`topup_min_cents`, 0,50 €) und die Preisspanne
+  (`fare_range_low_cents`/`fare_range_high_cents`).
+- **Preisspanne:** Mitfahrer sehen neben dem Richtpreis, was das Taxi auf der
+  Strecke laut Recherche etwa kostet (`routes.fare_low_*`/`fare_high_*`,
+  sonst aus Richtpreis und Obergrenze abgeleitet, `settlementFareRange` in
+  `_shared/settlement.ts`). Am größten steht immer „Heute zahlst du“.
 - Abgerechnet wird nach P10. Anders als der feste Preis (`docs/routes.md`)
   darf der Richtpreis über dem niedrigsten echten Fahrpreis liegen: Verteilt
   wird am Ende nur der echte Preis laut Beleg, der Initiator macht also auch
@@ -364,16 +389,19 @@ gilt das auch für Festpreis-Fahrten, die dann noch nicht ausgezahlt sind
 
 | # | Wer | Wann | Geld | Konsequenz |
 |---|---|---|---|---|
-| **P9** | Mitfahrer bucht (Beleg-Fahrt) | Beitritt | Abbuchung = Anteil am Richtpreis + 15 % Gebühr + Puffer; der Puffer deckt einen Taxipreis bis Richtpreis + 10 %. Nie eine zweite Abbuchung | Was vom Puffer nicht gebraucht wird, wird automatisch erstattet |
-| **P10** | Initiator lädt den Beleg hoch | ab Abfahrt bis 72 h nach der (effektiven) Abfahrt | Verteilt wird der Betrag laut Beleg ohne Trinkgeld und ohne Strecken nur für den Initiator, höchstens Richtpreis + 10 %, gleichmäßig auf alle angebotenen Plätze. Pro Buchung: Endanteil + 15 % Gebühr auf den Endanteil; der Rest wird erstattet | Prüfung je nach Modus (zum Start `manual`: ein Admin liest jeden Beleg, außer P13 Satz 2). Abrechnung frühestens 48 h nach Abfahrt und 48 h nach Benachrichtigung der Mitfahrer. Erstattungen warten nicht auf das Auszahlungskonto des Initiators |
+| **P9** | Mitfahrer bucht (Beleg-Fahrt) | Beitritt | Abbuchung = Anteil am Richtpreis + 15 % Gebühr + Puffer; der Puffer deckt einen Taxipreis bis Richtpreis + 20 % (Regelversion 1: 10 %, nie eine zweite Abbuchung). Bei Regelversion 2 wird die Zahlungsart für diese Fahrt gespeichert (Pflicht, Einwilligung im Checkout mit Höchstbetrag) | Was vom Puffer nicht gebraucht wird, wird automatisch erstattet; Mehrkosten über der Obergrenze nach P15 |
+| **P10** | Initiator lädt den Beleg hoch | ab Abfahrt bis 72 h nach der (effektiven) Abfahrt | Verteilt wird der Betrag laut Beleg ohne Trinkgeld und ohne Strecken nur für den Initiator, gleichmäßig auf alle angebotenen Plätze (auch die eigenen des Initiators), höchstens Richtpreis × 1,5 (Regelversion 1: höchstens Richtpreis + 10 %). Pro Buchung: Endanteil + 15 % Gebühr auf den Endanteil; der Rest wird erstattet, ein Mehrbetrag über der Obergrenze nach P15 nachgebucht | Prüfung je nach Modus (zum Start `manual`: ein Admin liest jeden Beleg, außer P13 Satz 2). Abrechnung frühestens 48 h nach Abfahrt und 48 h nach Benachrichtigung der Mitfahrer. Erstattungen warten nicht auf das Auszahlungskonto des Initiators |
 | **P11** | Kein Beleg | 72 h nach (effektiver) Abfahrt, oder sofort, wenn der Initiator „Ich habe keinen Beleg" angibt | Alles bleibt auf dem Plattform-Konto | Erinnerungen +2 h und +24 h. Die Mitfahrer werden gefragt, ob die Fahrt stattfand. Der Admin kann entscheiden: verspäteten Beleg prüfen (höchstens Richtpreis), Ersatznachweis prüfen, ohne Beleg mit dem niedrigsten glaubwürdigen Fahrpreis der Strecke und Richtung abrechnen (nur wenn ein Mitfahrer die Fahrt bestätigt; beim zweiten Fall in 180 Tagen 80 % davon) oder auflösen (P7, volle Erstattung inklusive Einbehaltenem). **Ohne Entscheidung entscheidet nach 5 Tagen diese Regel automatisch** (Entscheidung Inhaber 12.12.2026); der Admin muss nicht handeln |
 | **P12** | Mitfahrer meldet ein Problem mit dem Beleg | bis Ende der Frist (mindestens 48 h ab Benachrichtigung, nie vor `payout_due_at`); danach 30 Tage Korrekturweg | Abrechnung pausiert | Der Initiator kann einmal Stellung nehmen. Admin entscheidet nach der Beweis-Rangfolge (Taxameter-Ausdruck mit stimmiger TSE vor Taxameter-Foto eines Mitfahrers vor Taxameter-Ausdruck vor App-Beleg vor Ersatznachweis vor Aussage vor handschriftlicher Quittung). Erhöht der Admin den Betrag, beginnt eine neue Frist. Nach 2 abgelehnten Meldungen in 180 Tagen nur noch P8 |
-| **P13** | Beleg auffällig | bis zur Abrechnung | Eskalation (Prüfliste in `CHECK_DEFS`, `_shared/settlement.ts`) | Liegt der Beleg **nur** über der Obergrenze und ist sonst unauffällig, wird in jedem Prüfmodus automatisch bis zur Obergrenze abgerechnet (`approve_capped`, Entscheidung Inhaber 12.12.2026); das kann bis zum Start der Abrechnung wieder geöffnet werden. Über der Obergrenze trägt der Initiator den Rest. Keine Kulanzzahlungen der Plattform |
+| **P13** | Beleg auffällig | bis zur Abrechnung | Eskalation (Prüfliste in `CHECK_DEFS`, `_shared/settlement.ts`) | **Regelversion 2:** Ein Beleg über der Obergrenze (Richtpreis + 20 %) wird in **jedem** Prüfmodus von einem Admin freigegeben (Bestätigung „Datum, Uhrzeit, Start und Ziel passen zur Fahrt“ und Vorschau der Nachbelastung je Buchung); Regeln und KI geben ihn nie frei. Über Richtpreis × 1,5 entscheidet der Admin: bis zur Grenze verteilen (`approve_at_limit`, den Rest trägt der Initiator), anpassen oder ablehnen. Ab dem zweiten solchen Beleg eines Initiators in 180 Tagen bekommt der Admin einen Hinweis. **Regelversion 1:** liegt der Beleg nur über der Obergrenze und ist sonst unauffällig, wird automatisch bis zur Obergrenze abgerechnet (`approve_capped`), den Rest trägt der Initiator. Keine Kulanzzahlungen der Plattform außer P15 Satz 4 |
 | **P14** | Nachgewiesene Fälschung | jederzeit | Korrektur an die Mitfahrer, Forderung gegen den Initiator, Verrechnung mit künftigen Auszahlungen | Strike `receipt_fraud` = sofortige Sperre, offene Abrechnungen eskaliert, künftige Fahrten zur Übernahme (P4), dasselbe Auszahlungskonto wird nicht wieder angenommen (`payout_account_blocked`) |
+| **P15** | Fahrpreis über der Obergrenze (Regelversion 2) | nach der Freigabe, frühestens nach Ende der Einspruchsfrist (P12) | Der Mehrbetrag wird gleichmäßig auf alle Plätze verteilt. Jeder Mitfahrer zahlt seinen gleichen Teil plus 15 % Gebühr darauf, per Nachbelastung der gespeicherten Zahlungsart (off-session, höchstens der Betrag aus der Mitteilung und aus dem Checkout). Unter 0,50 € trägt die Plattform den Betrag | Scheitert die Abbuchung oder braucht die Bank eine Bestätigung, bekommt der Mitfahrer einen Zahlungslink über genau den offenen Betrag mit 7 Tagen Frist und Erinnerungen nach 2 und 6 Tagen. Solange sie offen ist, kann er keine neue Fahrt buchen, anlegen oder übernehmen und sein Konto nicht löschen. Nach Fristablauf: Strike `topup_unpaid`, die Forderung bleibt offen, und (**OWNER-FRAGE**, Voreinstellung an: `topup_default_advance_enabled`) die Plattform zahlt dem Initiator den offenen Anteil vor, höchstens bis zur Summe der Gebühren dieser Fahrt. Der Initiator bekommt jeden Anteil, sobald er bezahlt ist |
 
 ### Abrechnung nach Beleg im Detail
 
-**Formeln** (ganze Cent; `runde(a ÷ b)` = kaufmännisch, halbe Cent aufwärts):
+**Formeln** (ganze Cent; `runde(a ÷ b)` = kaufmännisch, halbe Cent aufwärts;
+`aufrunden(a ÷ b)` = nächster ganzer Cent nach oben). Regelversion 2 (neue
+Fahrten); die Abweichungen von Regelversion 1 stehen darunter:
 
 ```
 R       Richtpreis der Fahrt (Richtung; ab 5 Plätzen + Großraum-Zuschlag), eingefroren
@@ -382,9 +410,12 @@ I       Personen des (aktuellen) Initiators;  K = N − I Plätze für Mitfahrer
 p       Personen einer Buchung
 
 Beim Anlegen:
-s       = runde(R ÷ N)                     Sitzanteil zum Richtpreis
-R_cap   = abrunden(R × 110 ÷ 100)          höchster Fahrpreis, der verteilt wird
-c       = runde(R_cap ÷ N)                 Sitz-Obergrenze
+β       = 20                               Puffer in %
+μ       = max(150, 100 + β)                Höchstgrenze in % (topup_max_pct)
+s       = aufrunden(R ÷ N)                 Sitzanteil zum Richtpreis
+R_cap   = abrunden(R × (100 + β) ÷ 100)    Obergrenze: bis hier deckt der Puffer
+R_max   = abrunden(R × μ ÷ 100)            höchster Fahrpreis, der verteilt wird
+c       = aufrunden(R_cap ÷ N)             Sitz-Obergrenze
 
 Beim Beitritt (Buchung mit p Personen):
 Anteil    = s × p
@@ -394,8 +425,8 @@ Puffer    = Abbuchung − Anteil − Gebühr
 
 Nach dem Beleg (beim Start der Abrechnung, einmal pro Zahlung eingefroren):
 F         = Betrag laut Beleg − Trinkgeld − Anteil nur für den Initiator
-F_eff     = min(F, R_cap)        (verspäteter Beleg aus der Wartezeit: min(F, R))
-f         = runde(F_eff ÷ N)     Endanteil pro Platz
+F_eff     = min(F, R_max)        (verspäteter Beleg aus der Wartezeit: min(F, R))
+f         = aufrunden(F_eff ÷ N) Endanteil pro Platz
 k         = neu verkaufte Personen dieser Buchung (Neubuchungs-Regel, meist 0)
 Endanteil = f × (p − k)                      an den Initiator
 Endgebühr = runde(f × p × 15 ÷ 100)          an die Plattform (auf alle p Personen)
@@ -403,12 +434,27 @@ X         = vor der Abrechnung von Hand erstattet (Stripe-Dashboard)
 Lücke     = Abbuchung − Endanteil − Endgebühr
 Abrechnungs-Erstattung = max(0, Lücke − X)   zurück auf die Karte
 Plattform trägt        = max(0, X − Lücke)
+
+Ist die Lücke negativ (Fahrpreis über R_cap), P15:
+Mehr      = −Lücke
+Gebühr-Teil = min(Mehr, Endgebühr − runde(c × p × 15 ÷ 100))
+Anteil-Teil = Mehr − Gebühr-Teil
+Nachbelastung = Mehr, aber 0 unter 0,50 € und höchstens der mitgeteilte
+                Betrag; ein gekürzter Betrag verzichtet zuerst auf die Gebühr
+Plattform trägt = X + (Mehr − Nachbelastung)
+Transfer an den Initiator = Endanteil − Anteil-Teil (sofort) + Anteil-Teil
+                            (sobald die Nachbelastung bezahlt ist)
+
+Regelversion 1: β = 10, kein R_max (F_eff = min(F, R_cap)), runde statt
+aufrunden, keine Nachbelastung (Lücke ist nie negativ).
 ```
 
 Immer erfüllt (im Code geprüft, per CHECK in der Datenbank und per
 Property-Test): Endanteil + Endgebühr + Erstattung + X = Abbuchung +
-Plattform trägt, alle Werte ≥ 0. Endanteil + Endgebühr ≤ Abbuchung (**nie mehr
-als vorab**). Σ Endanteil ≤ f × K (**nie Gewinn**); sonst bewegt sich kein
+Plattform trägt + Nachbelastung, alle Werte ≥ 0. Endanteil + Endgebühr ≤
+Abbuchung + Nachbelastung ≤ Kosten bei R_max (**nie mehr als im Checkout
+genannt**; Regelversion 1: nie mehr als vorab). Σ Endanteil ≤ f × K (**nie
+Gewinn**); sonst bewegt sich kein
 Geld, die Abrechnung bekommt den Grund `capacity_invariant` und der Admin einen
 Hinweis.
 
@@ -424,36 +470,47 @@ Mitfahrer mit aktiver Buchung bestätigt hat, dass die Fahrt stattfand; sonst
 Auflösung mit voller Erstattung (inklusive Einbehaltenem). Ein unleserlicher
 Beleg bekommt nie diesen Betrag, sondern die Bitte um ein neues Foto.
 
-**Rechenbeispiel** (Richtpreis 150 €, 4 Plätze, Initiator 1 Platz, drei
-Mitfahrer mit je 1 Person; genau diese Cent-Werte prüft
-`src/test/settlement-math.test.ts`). Heute abgebucht werden je Mitfahrer
-**47,44 €** (37,50 € Anteil, 5,63 € Gebühr, 4,31 € Puffer); kostet das Taxi den
-Richtpreis, zahlt er am Ende 43,13 €. Die Plattform nimmt 3 × 47,44 € =
-142,32 € ein.
+**Rechenbeispiel** (Regelversion 2: Kiel → Hamburg Airport, Richtpreis
+160 €, 4 Plätze, Puffer 20 %, Initiator 1 Platz, drei Mitfahrer mit je 1
+Person; genau diese Cent-Werte prüft `src/test/settlement-topup-math.test.ts`).
+Heute abgebucht werden je Mitfahrer **55,20 €** (40,00 € Anteil, 6,00 €
+Gebühr, 9,20 € Puffer); kostet das Taxi den Richtpreis, zahlt er am Ende
+46,00 €. Obergrenze 192 €, höchster verteilter Fahrpreis 240 €. Die Plattform
+nimmt beim Beitritt 3 × 55,20 € = 165,60 € ein.
 
-| Verteilter Fahrpreis F | Status | Endanteil f | Mitfahrer zahlt am Ende | Erstattung je Mitfahrer | Transfer an Initiator | Initiator trägt netto | Gebühren (brutto) |
-|---|---|---|---|---|---|---|---|
-| 120,00 € | freigegeben | 30,00 € | 30,00 € + 4,50 € = 34,50 € | **12,94 €** | 90,00 € | 30,00 € | 13,50 € |
-| 150,00 € | freigegeben | 37,50 € | 37,50 € + 5,63 € = 43,13 € | **4,31 €** | 112,50 € | 37,50 € | 16,89 € |
-| 163,00 € | freigegeben | 40,75 € | 40,75 € + 6,11 € = 46,86 € | **0,58 €** | 122,25 € | 40,75 € | 18,33 € |
-| 190,00 € | bis Obergrenze (165 €) | 41,25 € | 41,25 € + 6,19 € = 47,44 € | **0,00 €** | 123,75 € | 66,25 € | 18,57 € |
+| Fahrpreis F | Status | Endanteil f | Mitfahrer zahlt am Ende | Zurück je Mitfahrer | Nachbelastung je Mitfahrer | Transfer an Initiator | Initiator trägt netto | Gebühren |
+|---|---|---|---|---|---|---|---|---|
+| 120,00 € | freigegeben | 30,00 € | 34,50 € | **20,70 €** | 0 | 90,00 € | 30,00 € | 13,50 € |
+| 160,00 € | freigegeben | 40,00 € | 46,00 € | **9,20 €** | 0 | 120,00 € | 40,00 € | 18,00 € |
+| 192,00 € | freigegeben (Obergrenze) | 48,00 € | 55,20 € | **0,00 €** | 0 | 144,00 € | 48,00 € | 21,60 € |
+| 210,00 € | Admin-Freigabe über der Obergrenze | 52,50 € | 60,38 € | 0,00 € | **5,18 €** (4,50 € Anteil + 0,68 € Gebühr) | 144,00 € + 3 × 4,50 € = 157,50 € | 52,50 € | 23,64 € |
+| 250,00 € | Admin: bis zur Grenze 240 € verteilen | 60,00 € | 69,00 € | 0,00 € | **13,80 €** | 180,00 € | 70,00 € (60,00 € Platz + 10,00 € über 240 €) | 27,00 € |
 
-Jede Zeile: 3 × Erstattung + Transfer + Gebühren = 142,32 €. Stripe behält
-seine Gebühr auf den vollen Betrag (bei 47,44 € etwa 0,96 €) und berechnet für
-die Teilerstattung nichts extra.
+Jede Zeile: Erstattungen + Transfer + Gebühren = 165,60 € + Nachbelastungen
+(bei 210 €: 165,60 € + 3 × 5,18 € = 181,14 € = 157,50 € + 23,64 €). Bei 210 €
+trägt jeder Platz, auch der des Initiators, genau ein Viertel: 4 × 52,50 € =
+210,00 €. Stripe behält seine Gebühr auf den vollen Betrag und berechnet für
+die Teilerstattung nichts extra; die Nachbelastung ist eine eigene Zahlung mit
+eigener Stripe-Gebühr.
 
 Mit den echten Richtpreisen (Anhang A in `docs/settlement.md`), 4 Plätze,
-1 Person: Kiel → Hamburg Airport (160 €) heute **50,60 €**, voraussichtlich
-46,00 €; Hamburg Airport → Kiel (210 €) heute **66,41 €**, voraussichtlich
-60,38 €.
+1 Person: Kiel → Hamburg Airport (160 €) heute **55,20 €**, voraussichtlich
+46,00 €, höchstens 69,00 €; Hamburg Airport → Kiel (210 €) heute **72,45 €**,
+voraussichtlich 60,38 €, höchstens 90,56 €.
 
-**Neubuchungs-Beispiel:** Mitfahrer A, B, C. B storniert 20 h vor Abfahrt
-(einbehalten), D bucht den frei gewordenen Platz. `P_held = 4 > K = 3`, also
-`k = 1` für B. Bei F = 150 €: A, C, D zahlen je 43,13 € (Erstattung 4,31 €).
-B: Endanteil 0, Endgebühr 5,63 €, Erstattung 41,81 €. Transfer 3 × 37,50 € =
-112,50 € (nicht 150,00 €). Der Initiator trägt netto 37,50 €.
+**Regelversion 1** (Fahrten, die vorher mit 10 % Puffer angelegt wurden):
+Richtpreis 150 €, heute 47,44 €; bei 120 € zurück 12,94 €, bei 150 € zurück
+4,31 €, bei 190 € wird bis 165 € verteilt und der Initiator trägt den Rest
+(`src/test/settlement-math.test.ts`).
 
-**Beispiel Teilerstattung von Hand:** A hat vorher 10,00 € im Dashboard
+**Neubuchungs-Beispiel** (Regelversion 1, Richtpreis 150 €): Mitfahrer A, B,
+C. B storniert 20 h vor Abfahrt (einbehalten), D bucht den frei gewordenen
+Platz. `P_held = 4 > K = 3`, also `k = 1` für B. Bei F = 150 €: A, C, D zahlen
+je 43,13 € (Erstattung 4,31 €). B: Endanteil 0, Endgebühr 5,63 €, Erstattung
+41,81 €. Transfer 3 × 37,50 € = 112,50 € (nicht 150,00 €). Der Initiator trägt
+netto 37,50 €.
+
+**Beispiel Teilerstattung von Hand** (Regelversion 1): A hat vorher 10,00 € im Dashboard
 zurückbekommen, der Fall wurde mit „Auszahlung freigeben" geschlossen. Bei
 F = 150 €: Lücke 4,31 €, X = 10,00 €, Abrechnungs-Erstattung 0, die Plattform
 trägt 5,69 €. Der Transfer über 37,50 € läuft ohne `source_transaction` aus dem
@@ -550,7 +607,9 @@ werden im selben Schritt als berechtigt oder unberechtigt markiert):
 |---|---|
 | `approve` | Freigeben mit dem selbst abgelesenen Betrag |
 | `adjust` | Betrag anpassen, nur aus objektiven Gründen: gelesener Betrag, Trinkgeld, Umweg, Tippfehler, Duplikat |
-| `approve_capped` | bis zur Obergrenze abrechnen (nur wenn F über R_cap liegt; macht die Regel auch selbst, P13) |
+| `approve_capped` | Regelversion 1: bis zur Obergrenze abrechnen (nur wenn F über R_cap liegt; macht die Regel auch selbst, P13). Bei Regelversion 2 abgelehnt (`decision_not_allowed`) |
+| `approve_at_limit` | Regelversion 2, F über R_max: bis R_max verteilen, den Rest trägt der Initiator |
+| Freigabe über R_cap (Regelversion 2) | `approve`/`adjust` nur mit `confirm_topup` und `trip_matches`; sonst `topup_confirmation_required` mit der Vorschau der Nachbelastung je Buchung |
 | `settle_no_receipt` | ohne Beleg mit `F_nr` abrechnen (nur mit Bestätigung eines Mitfahrers) |
 | `resubmit` | neues Foto anfordern (unleserlich, abgeschnitten, falsches Datum) |
 | `dissolve` | Fahrt auflösen (P7), optional mit Strike |
@@ -565,7 +624,13 @@ den Strike `receipt_fraud` oder eine Begründung, warum nicht.
 
 | Parameter | Wert |
 |---|---|
-| Puffer | 10 % (pro Fahrt eingefroren) |
+| Puffer | 20 % für neue Fahrten, 10 % bei Regelversion 1 (pro Fahrt eingefroren, `buffer_pct`) |
+| Regelversion neuer Fahrten | 2 (`settlement_rules_version`, pro Fahrt eingefroren) |
+| Höchstgrenze der Nachbelastung | 150 % des Richtpreises (`topup_max_pct`, mindestens 100 + Puffer, höchstens 300; Puffer und Grenze werden als Paar geprüft) |
+| Mindestbetrag der Nachbelastung | 0,50 € (`topup_min_cents`; darunter trägt die Plattform) |
+| Zahlungslink nach gescheiterter Nachbelastung | 7 Tage (`topup_payment_days`), Erinnerungen nach 2 und 6 Tagen (`topup_reminder_days`) |
+| Nach Fristablauf | Strike `topup_unpaid` (`topup_default_strike`, an); Vorschuss an den Initiator bis zur Gebührensumme der Fahrt (`topup_default_advance_enabled`, an, **OWNER-FRAGE**) |
+| Einwilligung im Checkout | Fassung `topup-1` (`offsession_consent_version`) |
 | Servicegebühr | 15 % auf den Endanteil |
 | Beleg-Frist | 72 h nach effektiver Abfahrt (Fahrten vom Flughafen: verschiebt sich mit der gemeldeten Landezeit der Mitfahrer, um höchstens 12 h) |
 | Erinnerungen | +2 h und +24 h |
@@ -580,7 +645,7 @@ den Strike `receipt_fraud` oder eine Begründung, warum nicht.
 | Blind-Lesung | 100 % im `manual`-Modus |
 | Mails mit Frist (Mitteilung an Mitfahrer) | 24 h Lebensdauer in der Mail-Queue statt 60 min |
 | Admin-Sammelmail | 8, 13 und 19 Uhr (Europe/Berlin), nur wenn etwas offen ist |
-| Abmeldung von Hinweis-Mails („Mein Konto") | gilt für keine Abrechnungs-Mail: Beleg-Pflicht und -Erinnerungen (`reminder_initiator_receipt`, `receipt_nudge`, `receipt_reminder_*`), Eingang, Meldungen, Ergebnis, Korrektur, Auszahlung und alle Admin-Mails sind transaktional. Abbestellbar ist nur `witness_prompt` (Bitte um ein Taxameter-Foto) |
+| Abmeldung von Hinweis-Mails („Mein Konto") | gilt für keine Abrechnungs-Mail: Beleg-Pflicht und -Erinnerungen (`reminder_initiator_receipt`, `receipt_nudge`, `receipt_reminder_*`), Eingang, Meldungen, Ergebnis, Korrektur, Auszahlung und alle Admin-Mails sind transaktional. Abbestellbar ist nur `witness_prompt` (Bitte um ein Taxameter-Foto). Alle Mails zur Nachbelastung (`settlement_topup_initiator`, `topup_*`) sind transaktional |
 
 **Erstattungen von Hand:** Eine Teilerstattung vor der Abrechnung wird bei der
 Abrechnung angerechnet (`prior_refunded_cents`); bei „Auszahlung freigeben"

@@ -1,13 +1,14 @@
-# ENTWURF: Datenschutzerklärung, Ergänzungen für Taxibelege
+# ENTWURF: Datenschutzerklärung, Ergänzungen für Taxibelege und Nachbelastung
 
 > **Entwurf für die anwaltliche Prüfung. Nicht veröffentlichen.**
 > Nicht in `src/pages/Datenschutz.tsx` übernehmen, bevor der Anwalt freigegeben
 > hat und der Steuerberater über die Aufbewahrung der Belegfotos entschieden
-> hat. Die Datenschutzerklärung (Abschnitt 7) verspricht bei wesentlichen
-> Änderungen **30 Tage Vorlauf per E-Mail**; die Mitteilung kann mit der
-> AGB-Mitteilung zusammen verschickt werden (`docs/drafts/agb-beleg-abrechnung.md`,
-> Abschnitt 6). Stand: 13.12.2026. Grundlage: Spezifikation H.4 und H.5, Code
-> der Beleg-Abrechnung (gebaut, ausgeschaltet).
+> hat. Eine Mitteilung an Bestandsnutzer mit 30 Tagen Vorlauf entfällt: Es gibt
+> noch keine echten Nutzer, die Ergänzungen gelten ab dem Live-Betrieb mit der
+> Beleg-Abrechnung (Entscheidung des Inhabers vom 17.12.2026). Stand:
+> 17.12.2026. Grundlage: Spezifikation H.4 und H.5, Code der Beleg-Abrechnung
+> mit Nachbelastung (gebaut, ausgeschaltet; Migration
+> `20261217100000_democratic_settlement.sql`).
 >
 > Datenschutz-Grundlage: „Stand: 12. Dezember 2026" (`src/pages/Datenschutz.tsx`,
 > Fassung nach dem Live-Audit, mit „Mein Konto"). Zitate unter „Bisher" stehen
@@ -51,13 +52,35 @@ Belegfotos veröffentlicht.
   sie können Probleme melden. Antworten, Meldungen und Stellungnahmen werden
   gespeichert.
 - Entscheidungen: Zum Start liest ein Mitarbeiter jeden Beleg (Prüfmodus
-  `manual`). Zwei Fälle entscheidet eine feste Regel ohne vorherige
-  menschliche Prüfung: (a) ein sonst unauffälliger Beleg über Richtpreis plus
-  10 % wird bis zu dieser Obergrenze abgerechnet, (b) fehlt der Beleg, wird
-  5 Tage nach Ablauf der Frist ohne Beleg abgerechnet (nur mit Bestätigung
-  eines Mitfahrenden) oder die Fahrt aufgelöst. Eine automatische Prüfung
-  durch Regeln oder KI ist gebaut, aber ausgeschaltet und technisch an eine
-  Datenschutz-Folgenabschätzung gebunden (`legal_gate_version`).
+  `manual`). Einen Beleg über der Obergrenze (Richtpreis plus 20 %) gibt in
+  jedem Prüfmodus ein Mitarbeiter frei, weil er eine Nachbelastung auslöst.
+  Nur ein Fall wird von einer festen Regel ohne vorherige menschliche Prüfung
+  entschieden: Fehlt der Beleg, wird 5 Tage nach Ablauf der Frist ohne Beleg
+  abgerechnet (nur mit Bestätigung eines Mitfahrenden) oder die Fahrt
+  aufgelöst. Die frühere Regel „sonst unauffälliger Beleg über der Obergrenze
+  wird automatisch bis zur Obergrenze abgerechnet" gilt nur noch für Fahrten
+  nach Regelversion 1. Eine automatische Prüfung durch Regeln oder KI ist
+  gebaut, aber ausgeschaltet und technisch an eine Datenschutz-Folgenabschätzung
+  gebunden (`legal_gate_version`).
+- **Gespeicherte Zahlungsart (neu):** Bei der Buchung einer Fahrt speichert
+  Stripe die Zahlungsart (Karte, Apple Pay, Google Pay) für diese Fahrt beim
+  Stripe-Kunden des Nutzers (`setup_future_usage = off_session`). Kostet das
+  Taxi mehr als die Obergrenze, bucht TaxiTeilen die Nachzahlung ohne erneute
+  Mitwirkung ab (vom Händler ausgelöste Zahlung), höchstens den im Checkout
+  genannten Betrag. Bei uns gespeichert (`payment_mandates`): Version und
+  Zeitpunkt der Einwilligung, Höchstbetrag, die Stripe-Kennung der
+  Zahlungsart, Kartenmarke, die letzten vier Ziffern und ob es eine
+  Wallet-Zahlung war. Keine Kartennummer, kein Ablaufdatum. Ist die
+  Nachzahlung bezahlt oder gibt es keine, endet die Einwilligung
+  (`ended_at`), und die Zahlungsart wird bei Stripe entfernt, es sei denn, der
+  Nutzer hatte sie schon vorher selbst gespeichert oder sie wird für eine
+  andere offene Fahrt gebraucht.
+- **Nachzahlungen (neu):** pro Buchung Betrag, Aufteilung (Anteil und
+  Gebühr), Status, Fälligkeit, Zeitpunkte der Erinnerungen, Zahlungsweg
+  (automatisch oder per Link), bei Fehlschlag der Ablehnungsgrund der Bank
+  (Code von Stripe), bei Nichtzahlung eine Verwarnung (`strikes`,
+  Grund `topup_unpaid`) und ein Vermerk über den Vorschuss an den Initiator.
+  Offene Nachzahlungen sperren neue Buchungen und die Kontolöschung.
 - Eine KI liest heute keine Belege (`ai_provider` ist leer). Kommt ein
   KI-Anbieter dazu, braucht es vorher Auftragsverarbeitungsvertrag (EU),
   Datenschutz-Folgenabschätzung und eine Ergänzung dieser Erklärung. Die
@@ -86,12 +109,31 @@ Belegfotos veröffentlicht.
 > - **Merkmale deiner Zahlungsmittel:** Von Stripe erhalten wir einen
 >   Fingerabdruck deiner Karte und, wenn du Fahrten anbietest, deines
 >   Auszahlungskontos. Das sind Prüfwerte, keine Karten- oder Kontonummern.
+> - **Gespeicherte Zahlungsart für eine Fahrt:** Wenn du eine Fahrt buchst,
+>   speichert unser Zahlungsdienstleister Stripe deine Zahlungsart (Karte,
+>   Apple Pay oder Google Pay) für diese Fahrt. Wir selbst speichern nur, wann
+>   und mit welchem Text du eingewilligt hast, den Höchstbetrag einer
+>   Nachzahlung, eine Kennung der Zahlungsart bei Stripe, die Kartenmarke und
+>   die letzten vier Ziffern. Die Kartennummer sehen und speichern wir nicht.
+> - **Nachzahlungen:** Kostet das Taxi mehr als die Obergrenze, speichern wir
+>   zu deiner Buchung den nachgebuchten Betrag, ob die Abbuchung geklappt hat
+>   (bei einem Fehlschlag den Grund, den deine Bank meldet), Frist,
+>   Erinnerungen und ob du per Zahlungslink bezahlt hast.
 
 ### Ergänzung zu „2. Zwecke und Rechtsgrundlagen"
 
 > - Abrechnung von Fahrten nach dem Taxibeleg (Beleg hochladen, prüfen,
->   Beträge berechnen, Erstattungen und Auszahlungen): Art. 6 Abs. 1 lit. b
->   DSGVO (Vertragserfüllung).
+>   Beträge berechnen, Erstattungen, Nachzahlungen und Auszahlungen): Art. 6
+>   Abs. 1 lit. b DSGVO (Vertragserfüllung).
+> - Speichern deiner Zahlungsart für eine Fahrt und Abbuchen einer Nachzahlung
+>   bis zum genannten Höchstbetrag: Art. 6 Abs. 1 lit. b DSGVO; die
+>   Einwilligung im Checkout ist zugleich deine Zustimmung zur Abbuchung nach
+>   den Regeln deines Zahlungsmittels. [Für den Anwalt: zusätzlich lit. a,
+>   oder reicht lit. b?]
+> - Folgen einer nicht bezahlten Nachzahlung (Erinnerungen, Sperre neuer
+>   Buchungen, Verwarnung, Geltendmachen der Forderung): Art. 6 Abs. 1 lit. b
+>   und lit. f DSGVO. Unser berechtigtes Interesse ist, dass alle Mitfahrenden
+>   den gleichen Anteil zahlen.
 > - Schutz vor Missbrauch und Betrug, zum Beispiel doppelt verwendete oder
 >   veränderte Belege, verbundene Konten und Neuanmeldungen gesperrter Nutzer:
 >   Art. 6 Abs. 1 lit. f DSGVO. Unser berechtigtes Interesse ist, dass jeder nur
@@ -113,7 +155,10 @@ Belegfotos veröffentlicht.
 > Problem gemeldet haben, und kann zu einer Meldung Stellung nehmen.
 >
 > **Stripe** erhält wie bisher die Daten für Erstattungen und Auszahlungen; neu
-> ist, dass wir nach der Abrechnung einen Teil deiner Zahlung erstatten.
+> ist, dass wir nach der Abrechnung einen Teil deiner Zahlung erstatten und,
+> wenn das Taxi mehr als die Obergrenze kostet, eine Nachzahlung von deiner
+> gespeicherten Zahlungsart abbuchen. Stripe speichert die Zahlungsart dafür
+> bei deinem Kundenkonto.
 >
 > [Erst wenn ein KI-Dienst eingesetzt wird: **{Anbieter}** (automatisches
 > Auslesen von Belegen), Sitz {…}, Verarbeitung in der EU, Auftragsverarbeitung
@@ -122,20 +167,18 @@ Belegfotos veröffentlicht.
 
 ### Neuer Abschnitt „Automatisierte Entscheidungen" (Art. 13 Abs. 2 lit. f, Art. 22 DSGVO)
 
-> Bei Fahrten mit Abrechnung nach Beleg entscheidet in zwei Fällen eine feste
+> Bei Fahrten mit Abrechnung nach Beleg entscheidet in einem Fall eine feste
 > Regel, ohne dass vorher ein Mitarbeiter den Fall ansieht:
 >
-> 1. **Beleg über der Obergrenze:** Liegt der Beleg über dem Richtpreis plus
->    10 % und ist sonst unauffällig, rechnen wir bis zu dieser Obergrenze ab.
->    Den Rest trägt der Initiator.
-> 2. **Kein Beleg:** Lädt der Initiator keinen Beleg hoch, rechnen wir 5 Tage
->    nach Ablauf der Frist mit dem niedrigsten glaubwürdigen Fahrpreis der
->    Strecke ab, wenn ein Mitfahrender bestätigt hat, dass die Fahrt
->    stattfand; beim zweiten Fall innerhalb von 180 Tagen mit 80 % davon. Hat
->    niemand die Fahrt bestätigt, lösen wir sie auf und erstatten alles.
+> **Kein Beleg:** Lädt der Initiator keinen Beleg hoch, rechnen wir 5 Tage
+> nach Ablauf der Frist mit dem niedrigsten glaubwürdigen Fahrpreis der
+> Strecke ab, wenn ein Mitfahrender bestätigt hat, dass die Fahrt stattfand;
+> beim zweiten Fall innerhalb von 180 Tagen mit 80 % davon. Hat niemand die
+> Fahrt bestätigt, lösen wir sie auf und erstatten alles.
 >
-> Beide Regeln sind nötig, damit wir die Fahrt abrechnen können (Art. 22 Abs. 2
-> lit. a DSGVO). Du kannst verlangen, dass ein Mitarbeiter die Entscheidung
+> Diese Regel ist nötig, damit wir die Fahrt abrechnen können (Art. 22 Abs. 2
+> lit. a DSGVO). Einen Beleg über der Obergrenze, der eine Nachzahlung
+> auslöst, gibt immer ein Mitarbeiter frei. Du kannst verlangen, dass ein Mitarbeiter die Entscheidung
 > überprüft, deinen Standpunkt darlegen und die Entscheidung anfechten: Schreib
 > uns an [SUPPORT-ADRESSE]. Alle anderen Belege prüft heute ein Mitarbeiter.
 > Prüfen wir Belege künftig weiter automatisiert, sagen wir dir das vorher.
@@ -154,6 +197,14 @@ Belegfotos veröffentlicht.
 >   (steuerliche Aufbewahrungspflicht, § 147 AO).
 > - **Bild-Fingerabdruck:** wird nur für den Abgleich der letzten 365 Tage
 >   genutzt und danach gelöscht.
+> - **Gespeicherte Zahlungsart:** Die Einwilligung endet, sobald die
+>   Nachzahlung bezahlt ist oder feststeht, dass es keine gibt; dann entfernen
+>   wir die Zahlungsart bei Stripe, außer du hattest sie selbst schon vorher
+>   gespeichert. Den Nachweis deiner Einwilligung (Text, Zeitpunkt,
+>   Höchstbetrag) bewahren wir zusammen mit den Zahlungsdaten der Fahrt auf.
+> - **Nachzahlungen:** Beträge und Zahlungsdaten wie alle Buchungsdaten
+>   [STEUERLICHE FRIST]. Eine Verwarnung wegen einer nicht bezahlten
+>   Nachzahlung zählt 180 Tage.
 > - **Taxinummer, die der Initiator eingibt:** löschen wir zusammen mit dem
 >   Foto.
 > - **Kontolöschung:** Fotos, deren Frist noch läuft, bewahren wir bis zum Ende
@@ -164,10 +215,11 @@ Belegfotos veröffentlicht.
 Ergänzung zum Punkt „Nach einer Kontolöschung" in „4. Speicherdauer":
 
 > Texte deiner Meldungen zu Belegen und deine Stellungnahmen als Initiator
-> entfernen wir bei der Kontolöschung. Deine Antworten auf die Frage, ob die
-> Fahrt stattfand, Beträge, Prüfergebnisse und die Zahlungsmerkmale zum
-> Missbrauchsschutz bleiben ohne Namen und Kontaktdaten bis zum Ende ihrer
-> Frist erhalten. [Frist der Zahlungsmerkmale nach Entscheidung des
+> entfernen wir bei der Kontolöschung, ebenso die Kennung deiner gespeicherten
+> Zahlungsart, Kartenmarke und die letzten vier Ziffern. Deine Antworten auf
+> die Frage, ob die Fahrt stattfand, Beträge, Nachzahlungen, Prüfergebnisse
+> und die Zahlungsmerkmale zum Missbrauchsschutz bleiben ohne Namen und
+> Kontaktdaten bis zum Ende ihrer Frist erhalten. [Frist der Zahlungsmerkmale nach Entscheidung des
 > Steuerberaters und des Inhabers.]
 
 ### Ergänzung zu „5. Deine Rechte"
@@ -183,19 +235,25 @@ dir abgesagte Fahrt noch übernommen werden kann, eine Auszahlung oder
 Erstattung aussteht oder ein gemeldetes Problem offen ist, ist das Löschen
 erst danach möglich."
 
-Neu (gleicher Satz, ergänzt um die Abrechnung nach Beleg; so prüft es
-`account-delete` seit dem Merge, Hinderungsgrund `settlement_pending`):
+Neu (gleicher Satz, ergänzt um die Abrechnung nach Beleg und die
+Nachzahlungen; so prüft es `account-delete`, Hinderungsgründe
+`settlement_pending`, `topup_open` und `topup_owed`):
 
 > Solange du eine anstehende Fahrt hast, eine deiner Fahrten weniger als 48
 > Stunden zurückliegt, eine von dir abgesagte Fahrt noch übernommen werden
 > kann, eine Auszahlung oder Erstattung aussteht, eine deiner Fahrten noch nach
-> dem Taxibeleg abgerechnet wird oder ein gemeldetes Problem offen ist, ist das
-> Löschen erst danach möglich.
+> dem Taxibeleg abgerechnet wird, eine Nachzahlung von dir oder an dich als
+> Initiator offen ist oder ein gemeldetes Problem offen ist, ist das Löschen
+> erst danach möglich.
 
 Der Datenexport unter Mein Konto enthält bei Fahrten mit Abrechnung nach Beleg
 auch die angenommenen AGB-Fassungen, die eigenen Antworten und Meldungen, als
 Initiator die eigenen Belege (Beträge und Daten, keine Bilder) und
-Stellungnahmen sowie auf den Zahlungen Puffer, Endanteil und Erstattung. Dafür
+Stellungnahmen, auf den Zahlungen Puffer, Endanteil und Erstattung, die
+eigenen Nachzahlungen (`topups`), die Einwilligungen zur gespeicherten
+Zahlungsart (`payment_mandates`: Version, Zeitpunkt, Höchstbetrag, Wallet,
+Kartenmarke, letzte vier Ziffern; keine Stripe-Kennungen) und als Initiator
+die Auszahlungen aus Nachzahlungen und Vorschüssen (`topup_transfers`). Dafür
 braucht die Erklärung keinen neuen Satz.
 
 ## 3. Interne Vermerke (nicht für die Website)
@@ -230,3 +288,14 @@ braucht die Erklärung keinen neuen Satz.
   (Meldung und Stellungnahme) und maskiert noch wartende Mails an die
   gelöschte Adresse. Zahlungsmerkmale (`payment_signals`,
   `profile_settlement_private`) bleiben bis zur Entscheidung über ihre Frist.
+  Seit `20261217100000_democratic_settlement.sql` leert `anonymize_account`
+  zusätzlich in `payment_mandates` die Stripe-Kennung der Zahlungsart,
+  Kartenmarke, letzte vier Ziffern und Wallet und beendet die Einwilligung;
+  die Zeilen in `settlement_topups` bleiben als Buchungsakte. Eine offene
+  Nachzahlung verhindert die Löschung ohnehin (das Löschen des Stripe-Kunden
+  würde die Zahlungsart entfernen).
+- **Gespeicherte Zahlungsart:** `payment_mandates` und `settlement_topups`
+  liest nur der Server (`service_role`); Nutzer sehen ihre eigene Nachzahlung
+  über `get_my_topup`, ohne Stripe-Kennungen. Verzeichnis der
+  Verarbeitungstätigkeiten um „Nachbelastung" ergänzen (Empfänger Stripe,
+  Fristen wie oben).

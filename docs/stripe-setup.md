@@ -96,7 +96,7 @@ SELECT public.invoke_edge_function('cron-payout');
 
 ## Beleg-Abrechnung (vor dem Einschalten, K.1 Schritt 3)
 
-Stand 12.12.2026: gebaut, nicht eingerichtet. Gilt für Sandbox und live, je
+Stand 17.12.2026 (mit Nachbelastung, Regelversion 2): gebaut, nicht eingerichtet. Gilt für Sandbox und live, je
 einmal. Reihenfolge und alle anderen Freigaben: `docs/settlement.md`.
 
 1. **Plattform-Auszahlungen auf manuell** (Settings → Payouts → Payout
@@ -114,7 +114,11 @@ einmal. Reihenfolge und alle anderen Freigaben: `docs/settlement.md`.
    „Ich akzeptiere die AGB" bei Beleg-Fahrten nicht zeigen.
 4. **Webhook-Events ergänzen:** am bestehenden Plattform-Endpoint kommen
    `refund.created`, `refund.updated`, `refund.failed`,
-   `charge.dispute.closed` und `charge.dispute.funds_reinstated` dazu. Das
+   `charge.dispute.closed` und `charge.dispute.funds_reinstated` dazu, für
+   die Nachbelastung außerdem `payment_intent.succeeded`,
+   `payment_intent.payment_failed`, `payment_intent.requires_action` und
+   `payment_intent.processing` (der Webhook beachtet nur PaymentIntents mit
+   `metadata.kind = 'settlement_topup'`). Das
    Script ändert den Endpoint an Ort und Stelle, das Signing-Secret bleibt:
    ```bash
    STRIPE_SECRET_KEY=sk_test_… node scripts/stripe-bootstrap.mjs --dry-run   # Plan ansehen
@@ -125,12 +129,31 @@ einmal. Reihenfolge und alle anderen Freigaben: `docs/settlement.md`.
    Auszahlungen nicht auf manuell stehen. Erst wenn es grün ist, weiter.
    Den Key nur in der Shell setzen, nie in eine Datei.
 5. **`stripe-webhook` vor allen anderen geänderten Functions deployen.** Er
-   erkennt unsere Erstattungen am Metadaten-Typ (`settlement`, `correction`)
-   und öffnet dafür keinen Fall.
+   erkennt unsere Erstattungen am Metadaten-Typ (`settlement`, `correction`,
+   bei Nachbelastungen `topup_duplicate` und `correction_topup`) und öffnet
+   dafür keinen Fall.
+6. **Nachbelastung (Regelversion 2).** Der Checkout einer Beleg-Fahrt setzt
+   `payment_intent_data.setup_future_usage = 'off_session'` auf dem
+   bestehenden Stripe-Kunden; dazu zeigt er die Einwilligung mit dem
+   Höchstbetrag (Fassung `topup-1`). Apple Pay und Google Pay funktionieren
+   damit weiter (die gespeicherte Zahlungsart ist eine Karte mit Wallet;
+   `payment_mandates.wallet`). Die Nachbelastung ist ein eigener
+   PaymentIntent mit `off_session: true`, `confirm: true`, Metadaten
+   `kind = 'settlement_topup'`, `topup_id`, `ride_group_id`,
+   `topup_payment_id` und Idempotency-Key `topup-<id>-offsession-<n>`. Der
+   Zahlungslink ist eine Checkout-Session im Modus `payment` über genau den
+   offenen Betrag (Schlüssel `topup-checkout-<id>-<n>`). Transfers der
+   Nachbelastung an den Initiator tragen `metadata.kind =
+   'settlement_topup_share'`, `'settlement_topup_advance'` oder
+   `'settlement_topup_waive'` und zählen nie als Transfer der Buchung.
+   Im Dashboard prüfen: Settings → Payment methods: Karten, Apple Pay,
+   Google Pay aktiv; Radar-Regeln blockieren `off_session`-Zahlungen nicht.
 
 Testfälle für den Probelauf (Schritt 9 in `docs/settlement.md`): die
 Stripe-Testkarten für gewonnene und verlorene Disputes und für Erstattungen,
-die fehlschlagen.
+die fehlschlagen; für die Nachbelastung `4000 0027 6000 3184`
+(Authentifizierung nötig: Zahlungslink), `4000 0000 0000 9995` (abgelehnt
+wegen Deckung) und `4000 0000 0000 3220` (3D Secure beim Checkout).
 
 ## Offene Risiken / später
 

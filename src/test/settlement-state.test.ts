@@ -210,10 +210,13 @@ describe("Europe/Berlin dates (DST)", () => {
 });
 
 describe("config and review mode (D.4, B.4, N)", () => {
-  it("launch defaults: switched off, manual review, no AI, fee 15 %, buffer 10 %", () => {
+  it("launch defaults: switched off, manual review, no AI, fee 15 %, buffer 20 %, top-up rules", () => {
     expect(SETTLEMENT_CONFIG_DEFAULTS).toMatchObject({
       receipt_model_enabled: false, review_mode: "manual", ai_shadow: false, ai_extraction_enabled: false,
-      buffer_pct: 10, objection_auto_resolve: false, blind_read_pct: 100,
+      buffer_pct: 20, objection_auto_resolve: false, blind_read_pct: 100,
+      // owner decisions 17.12.2026 (democratic settlement)
+      terms_version_receipt: "receipt-2", settlement_rules_version: 2, topup_max_pct: 150, topup_min_cents: 50,
+      topup_payment_days: 7, topup_reminder_days: [2, 6],
     });
     expect(parseSettlementConfig(null)).toEqual(SETTLEMENT_CONFIG_DEFAULTS);
   });
@@ -230,7 +233,7 @@ describe("config and review mode (D.4, B.4, N)", () => {
     ]);
     expect(cfg.receipt_model_enabled).toBe(true);
     expect(cfg.review_mode).toBe("manual");
-    expect(cfg.buffer_pct).toBe(10);
+    expect(cfg.buffer_pct).toBe(20);
     expect(cfg.receipt_reminder_hours).toEqual([3, 30]);
     expect(cfg.receipt_time_tolerance_min).toEqual({ before: 30, after: 360 });
     expect(cfg.ai_provider).toBe("provider-x");

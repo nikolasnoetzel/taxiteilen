@@ -64,14 +64,20 @@ describe("AGB draft", () => {
     expect(text).not.toMatch(/Weicht der Taxameterpreis vom (festen Preis|Festpreis) ab/);
   });
 
-  it("keeps the live fixed-price rules in § 5a and the payout hold in § 4", () => {
-    const s5a = text.slice(text.indexOf("### § 5a"));
+  it("strikes the live fixed-price rules (receipt model only, no § 5a) and keeps the payout hold in § 4", () => {
+    // Owner decision 17.12.2026: the receipt model is the only model for new
+    // rides; no § 5a, no transition rule, no 30-day notice.
+    expect(text).not.toContain("### § 5a");
+    expect(text).not.toMatch(/Übergangsregel \(neu/);
+    expect(text).not.toMatch(/mindestens 30 Tage vorher/);
+    const s5 = text.slice(text.indexOf("### § 5 "), text.indexOf("### § 6 "));
+    const struck = s5.slice(s5.indexOf("Gestrichen"), s5.indexOf("Neu:"));
     for (const rule of [
       "Einen Platz, der frei bleibt, trägt der Initiator.",
       "ändern sich nicht, wenn der Fahrer einen anderen Betrag verlangt",
       "vereinbart der Initiator ihn bei der Bestellung",
       "trägt der Initiator die Differenz",
-    ]) expect(s5a, rule).toContain(rule);
+    ]) expect(struck, rule).toContain(rule);
     const s4 = text.slice(text.indexOf("### § 4"), text.indexOf("### § 5"));
     expect(s4).toContain("für die vereinbarte Abfahrt ein Taxi zu bestellen oder am Taxistand zu nehmen");
     expect(s4).toMatch(/Meldet ein Nutzer bis dahin, dass die Fahrt nicht stattgefunden hat/);

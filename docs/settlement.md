@@ -1,12 +1,13 @@
 # Beleg-Abrechnung: Betriebshandbuch
 
-Stand: 12.12.2026. **Gebaut, aber ausgeschaltet.** Auf dem lokalen Branch
+Stand: 17.12.2026 (demokratische Abrechnung, Regelversion 2). **Gebaut, aber
+ausgeschaltet.** Auf dem lokalen Branch
 `settlement-build` (Commits `49bd3fd` Fundament, `6b204f1` Geldweg,
 `1c368a3` Ablauf und Fristen, dazu dieses Handbuch und die Frontend-Stufe).
 Nichts davon ist gepusht, deployt oder auf eine Datenbank angewendet.
 
 Für wen: den Betreiber (Inhaber und Admins). Die Regeln selbst stehen in
-`docs/policies.md`, Abschnitt „Beleg-Abrechnung (P9 bis P14)"; die
+`docs/policies.md`, Abschnitt „Beleg-Abrechnung (P9 bis P15)"; die
 Rechtstexte als Entwurf in `docs/drafts/`. Die Buchstaben in Klammern (A.1,
 K.1 usw.) verweisen auf die Spezifikation der Beleg-Abrechnung; die
 Code-Kommentare nutzen dieselben Nummern.
@@ -20,22 +21,38 @@ zu viel. Die Beleg-Abrechnung ersetzt das für **neue** Fahrten:
 1. Jede Strecke hat einen **Richtpreis je Richtung**: was ein Taxi realistisch
    kostet. Ab 5 Plätzen kommt ein Großraum-Zuschlag dazu.
 2. Wer mitfährt, zahlt beim Buchen seinen Anteil am Richtpreis, 15 %
-   Servicegebühr und **10 % Puffer**. Das ist der Betrag, der heute abgebucht
-   wird, und mehr wird es nie.
+   Servicegebühr und **20 % Puffer**. Die Zahlungsart wird dabei für diese
+   Fahrt gespeichert (Pflicht, mit Einwilligung im Checkout).
 3. Nach der Fahrt lädt der Initiator ein Foto vom Taxibeleg hoch. Ein Admin
    liest den Beleg (zum Start jeden einzelnen).
-4. Abgerechnet wird der echte Preis laut Beleg (ohne Trinkgeld), höchstens
-   Richtpreis + 10 %, gleichmäßig auf alle angebotenen Plätze. Jeder zahlt
-   seinen Anteil daran plus 15 % Gebühr; den Rest bekommt er automatisch
-   zurück. Der Initiator bekommt die Anteile der anderen Plätze überwiesen.
-5. Liegt der Beleg über Richtpreis + 10 %, trägt der Initiator den Teil
-   darüber. Er macht nie Gewinn: Er bekommt höchstens die Anteile der Plätze,
-   die nicht seine eigenen sind, und die richten sich nach dem echten Preis.
+4. Abgerechnet wird der echte Preis laut Beleg (ohne Trinkgeld),
+   gleichmäßig auf **alle** angebotenen Plätze, auch die eigenen des
+   Initiators. Jeder zahlt seinen gleichen Anteil plus 15 % Gebühr darauf;
+   was vom Puffer übrig bleibt, kommt automatisch zurück. Der Initiator
+   bekommt die Anteile der anderen Plätze überwiesen.
+5. **Wird das Taxi teurer als Richtpreis + 20 %** (die Obergrenze), wird der
+   Mehrbetrag ebenfalls gleichmäßig verteilt: Jeder Mitfahrer zahlt seinen
+   gleichen Teil plus 15 % Gebühr darauf per **Nachbelastung** der
+   gespeicherten Zahlungsart, der Initiator trägt nur seinen eigenen Platz.
+   Verteilt wird höchstens das 1,5-fache des Richtpreises; darüber entscheidet
+   ein Admin. Jeder Beleg über der Obergrenze wird von einem Admin
+   freigegeben, auch wenn später Regeln oder KI prüfen, und die Mitfahrer
+   sehen den Beleg und können widersprechen, bevor abgebucht wird.
+6. Klappt die Nachbelastung nicht (Karte abgelehnt, Bank will eine
+   Bestätigung), bekommt der Mitfahrer einen Zahlungslink über genau den
+   offenen Betrag mit 7 Tagen Frist. Bis er bezahlt, kann er nichts Neues
+   buchen und sein Konto nicht löschen. Nach der Frist: Strike, die Forderung
+   bleibt, und die Plattform zahlt dem Initiator den offenen Anteil vor
+   (höchstens die Gebühren der Fahrt; **Frage an den Inhaber**, Schalter
+   `topup_default_advance_enabled`, Voreinstellung an).
 
 Ein Schalter (`receipt_model_enabled`) entscheidet, ob neue Fahrten so
-angelegt werden. Jede Fahrt merkt sich ihr Modell beim Anlegen
-(`ride_groups.settlement_model`, danach unveränderbar). Alle heutigen Fahrten
-bleiben für immer Festpreis-Fahrten und laufen genau wie bisher.
+angelegt werden; ist er an, ist die Beleg-Abrechnung das einzige Modell für
+neue Fahrten. Jede Fahrt merkt sich Modell und Regelversion beim Anlegen
+(`ride_groups.settlement_model`, `settlement_rules_version`, danach
+unveränderbar). Alle bestehenden Festpreis-Fahrten laufen genau wie bisher zu
+Ende. Fahrten, die mit Regelversion 1 angelegt wurden (Puffer 10 %, Deckel,
+den Rest trägt der Initiator), behalten ihre Regeln.
 
 ### Das Kiel-Beispiel
 
@@ -44,26 +61,32 @@ Kiel → Flughafen Hamburg, Richtpreis **160 €** (vom Flughafen nach Kiel
 Mitfahrer mit je einem Platz.
 
 - Anteil am Richtpreis: 160 € / 4 = 40,00 €
-- Obergrenze: 160 € + 10 % = 176 €, je Platz 44,00 €
-- **Heute zahlst du 50,60 €** (40,00 € Anteil + 6,00 € Gebühr + 4,60 €
+- Obergrenze: 160 € + 20 % = 192 €, je Platz 48,00 €
+- Höchster verteilter Fahrpreis: 160 € × 1,5 = 240 €, je Platz 60,00 €
+- **Heute zahlst du 55,20 €** (40,00 € Anteil + 6,00 € Gebühr + 9,20 €
   Puffer). Voraussichtlich bleiben davon 46,00 €, wenn das Taxi genau den
-  Richtpreis kostet.
+  Richtpreis kostet. Höchstens kostet dich die Fahrt 69,00 € (also höchstens
+  13,80 € Nachbelastung); diesen Betrag nennt der Checkout.
 
 Was nach der Fahrt passiert, je nach Betrag auf dem Beleg:
 
-| Taxipreis laut Beleg | je Mitfahrer am Ende | zurück an jeden Mitfahrer | an den Initiator (3 Plätze) | Initiator trägt selbst | Gebühren Plattform |
-|---|---|---|---|---|---|
-| 128 € | 36,80 € | 13,80 € | 96,00 € | 32,00 € | 14,40 € |
-| 160 € | 46,00 € | 4,60 € | 120,00 € | 40,00 € | 18,00 € |
-| 176 € | 50,60 € | 0,00 € | 132,00 € | 44,00 € | 19,80 € |
-| 190 € | 50,60 € | 0,00 € | 132,00 € | 58,00 € | 19,80 € |
+| Taxipreis laut Beleg | je Mitfahrer am Ende | zurück an jeden Mitfahrer | Nachbelastung je Mitfahrer | an den Initiator (3 Plätze) | Initiator trägt selbst | Gebühren Plattform |
+|---|---|---|---|---|---|---|
+| 120 € | 34,50 € | 20,70 € | 0 | 90,00 € | 30,00 € | 13,50 € |
+| 160 € | 46,00 € | 9,20 € | 0 | 120,00 € | 40,00 € | 18,00 € |
+| 192 € | 55,20 € | 0,00 € | 0 | 144,00 € | 48,00 € | 21,60 € |
+| 210 € | 60,38 € | 0,00 € | 5,18 € | 157,50 € | 52,50 € | 23,64 € |
+| 250 € (Admin: bis 240 €) | 69,00 € | 0,00 € | 13,80 € | 180,00 € | 70,00 € | 27,00 € |
 
-In jeder Zeile gehen die 151,80 € der drei Mitfahrer genau auf: Endbeträge
-plus Erstattungen ergeben das, was abgebucht wurde. Bei 190 € ist der Beleg
-über der Obergrenze: abgerechnet werden 176 €, die 14 € darüber trägt der
-Initiator. Bucht jemand zwei Plätze, zahlt er heute 101,20 € (Puffer 9,20 €).
-Vom Flughafen nach Kiel (210 €, Obergrenze 231 €) zahlt man heute 66,41 €; bei
-einem Beleg über 168 € kommen 18,11 € zurück.
+In jeder Zeile geht das Geld genau auf: Endbeträge plus Erstattungen ergeben
+das, was abgebucht und nachbelastet wurde. Bei 210 € trägt jeder Platz genau
+ein Viertel (52,50 €), auch der des Initiators; von den 5,18 € Nachbelastung
+sind 4,50 € Anteil (gehen an den Initiator, sobald bezahlt) und 0,68 € Gebühr.
+Bei 250 € liegt der Beleg über dem 1,5-fachen: ein Admin entscheidet, verteilt
+werden höchstens 240 €, die 10 € darüber trägt der Initiator. Bucht jemand
+zwei Plätze, zahlt er heute 110,40 € (Puffer 18,40 €). Vom Flughafen nach
+Kiel (210 €, Obergrenze 252 €) zahlt man heute 72,45 €, voraussichtlich
+60,38 €, höchstens 90,56 €.
 
 **Zeitlicher Ablauf** (Fahrt Mo 14.12.2026 06:30 nach Hamburg, angenommene
 Fahrzeit 90 min):
@@ -89,10 +112,11 @@ Do 17.12. 06:30, die Regel ohne Beleg entscheidet Di 22.12. 06:30 (P11).
 | Erstattungen, Transfers, Rückbuchungen | `_shared/stripe-settlement.ts`, `_shared/stripe-settlement-webhook.ts`, `_shared/stripe-checkout.ts` |
 | Abgleich Stripe gegen Datenbank | `_shared/reconcile-settlement.ts` (nächtlich aus `cron-settlement`) |
 | Fristen und Erinnerungen | `cron-settlement` mit `_shared/settlement-cron.ts`, `_shared/settlement-flow.ts` |
-| Mails (25 neue Vorlagen) | `_shared/emails.ts` (`settlementTemplates`) |
+| Mails (25 Vorlagen, dazu 6 zur Nachbelastung) | `_shared/emails.ts` (`settlementTemplates`) |
+| Nachbelastung (Regelversion 2) | `_shared/stripe-topup.ts` (Abbuchung off-session, Lease, Transfers), `_shared/settlement-topup-cron.ts` (Erinnerungen, Fristablauf, Vorschuss), `_shared/stripe-topup-webhook.ts` (PaymentIntent-, Checkout-, Rückbuchungs- und Erstattungs-Events, Einwilligung `payment_mandates`), `_shared/topup-blocks.ts` (Sperre bei offener Nachzahlung), Functions `topup-checkout` (Zahlungslink) und `admin-topup-action` (Admin-Aktionen) |
 | Neue Functions | `submit-receipt`, `declare-no-receipt`, `attest-ride`, `object-receipt`, `respond-objection`, `set-quote`, `review-receipt`, `settlement-correction`, `admin-list-settlements`, `get-receipt-image`, `admin-receipt-image`, `accept-terms`, `set-settlement-config`, `cron-settlement`, `extract-receipt`, `cron-receipt-retention` |
 | Geänderte Functions | `create-ride`, `join-ride`, `cron-payout`, `stripe-webhook`, `takeover-initiator`, `cancel-membership`, `cancel-ride`, `mark-no-show`, `open-dispute`, `resolve-dispute`, `cron-lock-rides`, `cron-reminders`, `admin-list-disputes`, `process-email-queue`, `stripe-connect-status`, `stripe-connect-onboarding` |
-| Datenbank | Migrationen `20261215100000_receipt_settlement.sql` (Tabellen, Schalter, Strecken-Werte, Rechte, Speicher) und `20261215110000_settlement_lifecycle.sql` (Einreichen, Meldungen, Cron-Jobs, Aufbewahrung); die Frontend-Stufe bringt eigene Lese-Funktionen mit |
+| Datenbank | Migration `20261217100000_democratic_settlement.sql` (Regelversion 2, Puffer 20 %, Nachbelastung: `payment_mandates`, `settlement_topups`, `settlement_topup_transfers`, Schalter, SQL-Funktionen) nach den Migrationen `20261215100000_receipt_settlement.sql` (Tabellen, Schalter, Strecken-Werte, Rechte, Speicher) und `20261215110000_settlement_lifecycle.sql` (Einreichen, Meldungen, Cron-Jobs, Aufbewahrung); die Frontend-Stufe bringt eigene Lese-Funktionen mit |
 | Tests | `src/test/settlement-*.test.ts` (Rechnung mit Property-Tests, Regeln, Zustände, Geldweg mit Stripe-Fakes, Mails, Cron) |
 | Stripe-Einrichtung | `scripts/stripe-bootstrap.mjs` (`--dry-run`, `--verify`), `docs/stripe-setup.md` |
 
@@ -120,8 +144,16 @@ schreibt). Jede Änderung landet automatisch in `settlement_events`
 | `ai_shadow` | `false` | KI liest mit, entscheidet nie (K.1 Schritt 11) |
 | `ai_extraction_enabled` | `false` | Status `extracting` nutzen (erst mit KI-Anbieter sinnvoll) |
 | `blind_read_pct` | `100` | Anteil Blind-Lesung; im Modus `manual` immer 100 |
-| `buffer_pct` | `10` | Puffer für neue Fahrten (pro Fahrt eingefroren) |
-| `terms_version_receipt` | `"receipt-1"` | AGB-Fassung, die vor Beleg-Fahrten bestätigt sein muss |
+| `buffer_pct` | `20` | Puffer für neue Fahrten (pro Fahrt eingefroren; die Migration stellt nur den alten Standardwert 10 um) |
+| `settlement_rules_version` | `2` | Regelversion neuer Fahrten: 2 = Nachbelastung, 1 = Deckel (pro Fahrt eingefroren) |
+| `topup_max_pct` | `150` | Höchster verteilter Fahrpreis in % des Richtpreises (mindestens 100 + Puffer, höchstens 300; `set-settlement-config` prüft das Paar) |
+| `topup_min_cents` | `50` | Kleinere Nachbelastungen trägt die Plattform |
+| `topup_payment_days` | `7` | Frist des Zahlungslinks |
+| `topup_reminder_days` | `[2, 6]` | Erinnerungen nach so vielen Tagen |
+| `topup_default_advance_enabled` | `true` | **Frage an den Inhaber.** Nach Fristablauf zahlt die Plattform dem Initiator den offenen Anteil vor, höchstens bis zur Gebührensumme der Fahrt |
+| `topup_default_strike` | `true` | Strike `topup_unpaid` nach Fristablauf |
+| `offsession_consent_version` | `"topup-1"` | Fassung der Einwilligung im Checkout |
+| `terms_version_receipt` | `"receipt-2"` | AGB-Fassung, die vor Beleg-Fahrten bestätigt sein muss (mit Nachbelastung) |
 | `image_retention_days` | `180` | Löschfrist der Belegfotos; vorläufig, bis der Steuerberater entscheidet |
 | `fixed_resale_cap_enabled` | (keine Zeile = aus) | Neubuchungs-Regel für **Festpreis**-Fahrten (A.6). Unabhängig vom Hauptschalter, nur per SQL (Anhang B), Entscheidung des Inhabers steht aus |
 
@@ -193,14 +225,14 @@ wird als Fast-Forward auf den Live-Branch, nie mit `--force`.
 
 | # | Schritt | Stand 12.12.2026 |
 |---|---|---|
-| 1 | **Anwalt und Steuerberater.** Anwalt gibt frei: Preisanzeige („Heute zahlst du 50,60 €" als größte Zahl, „Voraussichtlich 46,00 €" direkt darunter, Beispieltabelle), Fahrtkarte, Checkout-Texte, AGB § 2, 4, 5, 5a, 6, 6a, 7, 8, 9 und Übergangsregel, Datenschutz. Steuerberater entscheidet: Umsatzsteuer auf die Servicegebühr und Aufbewahrung der Belegfotos. Inhaber bestätigt die Abweichungen (Abschnitt 10) | **offen.** Entwürfe: `docs/drafts/agb-beleg-abrechnung.md`, `docs/drafts/datenschutz-belege.md`. P9 bis P14 stehen in `docs/policies.md` (markiert als „gilt erst ab Einschalten") |
+| 1 | **Anwalt und Steuerberater.** Anwalt gibt frei: Preisanzeige („Heute zahlst du 55,20 €" als größte Zahl, „Voraussichtlich 46,00 €" direkt darunter, Preisspanne, Beispieltabelle mit Nachbelastung), Fahrtkarte, Checkout-Texte mit der Einwilligung zur Nachbelastung, AGB § 2, 4, 5, 6, 6a, 7, 8, 9, Datenschutz. Steuerberater entscheidet: Umsatzsteuer auf die Servicegebühr und Aufbewahrung der Belegfotos. Inhaber bestätigt die Abweichungen (Abschnitt 10) | **offen.** Entwürfe: `docs/drafts/agb-beleg-abrechnung.md`, `docs/drafts/datenschutz-belege.md`. P9 bis P15 stehen in `docs/policies.md` (markiert als „gilt erst ab Einschalten") |
 | 2 | **Richtpreise je Richtung**, Großraum-Zuschlag, `fare_low`/`fare_high` für alle Strecken; Ziel: höchstens 10 % der Belege über der Obergrenze | **erledigt** im Code (Migration `20261215100000`, Anhang A). Offen: Kiel und Oldenburg mit niedriger Sicherheit, Termine für Tarifänderungen (Anhang A) |
-| 3 | **Stripe** (Sandbox und live): Plattform-Auszahlungen **manuell**, Kundenmails für Erstattungen aus, AGB-Link für Checkout gesetzt, `node scripts/stripe-bootstrap.mjs` ergänzt die Events `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.closed`, `charge.dispute.funds_reinstated` am bestehenden Endpoint, danach `--verify` grün | **offen.** Script fertig und getestet, nie gegen Stripe gelaufen. Schritte in `docs/stripe-setup.md`, „Beleg-Abrechnung" |
+| 3 | **Stripe** (Sandbox und live): Plattform-Auszahlungen **manuell**, Kundenmails für Erstattungen aus, AGB-Link für Checkout gesetzt, `node scripts/stripe-bootstrap.mjs` ergänzt die Events `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.closed`, `charge.dispute.funds_reinstated` und für die Nachbelastung `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.requires_action`, `payment_intent.processing` am bestehenden Endpoint, danach `--verify` grün | **offen.** Script fertig und getestet, nie gegen Stripe gelaufen. Schritte in `docs/stripe-setup.md`, „Beleg-Abrechnung" |
 | 4 | **Migrationen** anwenden, in Dateinamen-Reihenfolge, jede einzeln (MCP `apply_migration`, nie `supabase db push`): `20261215100000_receipt_settlement.sql`, `20261215110000_settlement_lifecycle.sql`, `20261215120000_settlement_frontend.sql`, `20261215130000_account_settlement.sql`. Alle wiederholbar; Start mit `receipt_model_enabled = false`, `review_mode = 'manual'`, `legal_gate_version = 0` | **erledigt 14.12.2026** (pg_net-Lader, md5 geprüft, Trockenlauf vorher). Bricht die erste mit einer Liste von Zahlungen ab, deren Betrag nicht Anteil + Gebühr + Puffer ist: Liste klären, nicht die Prüfung entfernen. Hinweise `NOTICE` zu Strecken ohne Richtpreis lesen |
 | 5 | **`stripe-webhook`** deployen. Muss live sein, bevor es die erste Abrechnungs-Erstattung geben kann (er erkennt unsere Erstattungen und öffnet sonst Fälle) | **erledigt 14.12.2026** (`cc1a366`) |
 | 6 | **Alle 41 Functions** (die 25 bestehenden und die 16 neuen), nicht nur die geänderten: die geteilten Module (`_shared/emails.ts`, `email-layout.ts`, `account.ts`, `config.ts`, `customers.ts`, `stripe-checkout.ts` u. a.) haben sich geändert und stecken in mehr Functions, als eine Liste geänderter Functions zeigt. `verify_jwt = false` nur für die Cron- und Webhook-Functions (`supabase/config.toml`; neu: `cron-settlement`, `cron-receipt-retention`, `extract-receipt`), sonst ruft jeder Cron-Lauf 401. Alle am selben SHA, und zwar dem **zusammengeführten** aus dem Tor oben, nie direkt von `settlement-build` (Einzeiler-Import, `docs/ROADMAP.md`, Betriebs-Wissen). Vault: `ADMIN_ALERT_EMAIL` und `SUPPORT_EMAIL` | **Functions erledigt 14.12.2026** (alle 41 an `cc1a366`); Vault-Adressen offen. Ohne `ADMIN_ALERT_EMAIL` gehen Admin-Hinweise nur ins Log. Bis die Functions deployt sind, ruft der neue Cron `taxiteilen-settlement` ins Leere (404 in `net._http_response`, harmlos) |
 | 7 | **Frontend**: beide Modelle, Preisanzeige, Upload-, Mitfahrer- und Admin-Ansicht (Reiter „Belege" in `/admin`), AGB-Abfrage über `accept-terms`, „Zu erledigen" | **erledigt 14.12.2026** (Vercel `dpl_6Q9tcrro3Gjn1BCQAZyXEZfJJSP8`). Mit Schalter aus sieht die App aus wie heute |
-| 8 | **AGB-Mitteilung** an alle Nutzer, mindestens **30 Tage vor Schritt 10** | **offen.** Text: `docs/drafts/agb-beleg-abrechnung.md`, Abschnitt 6. Es gibt dafür noch keine Mail-Vorlage und keinen Versandweg an alle Nutzer (Abschnitt 5) |
+| 8 | **Migration `20261217100000_democratic_settlement.sql`** anwenden und alle Functions neu deployen (neu: `topup-checkout`, `admin-topup-action`, beide mit JWT); Stripe-Events der Nachbelastung (Schritt 3). Eine AGB-Mitteilung mit Frist entfällt: es gibt noch keine echten Nutzer (Entscheidung Inhaber 17.12.2026) | **offen** |
 | 9 | **Probelauf in der Sandbox** (Protokoll unten) | **offen** |
 | 10 | **Einschalten** (Abschnitt 6). Ab dann gilt: jeder Beleg entschieden vor `settle_due_at`, Blind-Lesung bei 100 % | |
 | 11 | **KI liest mit** (`ai_shadow = true`) nach Datenschutz-Folgenabschätzung, Auftragsverarbeitungsvertrag und `legal_gate_version = 2` | später; KI-Anbieter nicht gebaut |
@@ -211,10 +243,19 @@ wird als Fast-Forward auf den Live-Branch, nie mit `--force`.
 `docs/stripe-setup.md`:
 
 1. Schalter in der Sandbox an, Kiel-Fahrt (160 €, 4 Plätze) mit drei
-   Test-Mitfahrern; Checkout zeigt zwei Posten (46,00 € und 4,60 €).
-2. Drei Fahrten mit Belegen über 120 €, 163 € und 190 €: je Mitfahrer
-   16,10 € bzw. 3,74 € bzw. 0 € zurück (Endbetrag 34,50 € bzw. 46,86 € bzw.
-   50,60 €); 190 € wird von der Regel bis 176 € gedeckelt (P13).
+   Test-Mitfahrern; Checkout zeigt zwei Posten (46,00 € und 9,20 €), die
+   Einwilligung zur Nachbelastung (höchstens 13,80 €) und speichert die Karte
+   (auch mit Apple Pay und Google Pay prüfen: `payment_mandates.wallet`).
+2. Drei Fahrten mit Belegen über 120 €, 160 € und 192 €: je Mitfahrer
+   20,70 € bzw. 9,20 € bzw. 0 € zurück (Endbetrag 34,50 € bzw. 46,00 € bzw.
+   55,20 €).
+2a. Beleg über 210 €: der Admin muss die Nachbelastung bestätigen; nach der
+   Einspruchsfrist bucht der Lauf je Mitfahrer 5,18 € nach; der Initiator
+   bekommt 144,00 € und danach 3 × 4,50 €. Einmal mit der Testkarte, die eine
+   Authentifizierung verlangt (`4000 0027 6000 3184`): Mail mit Zahlungslink,
+   Bezahlung über `/nachzahlung/<id>`; einmal ohne Bezahlung bis zum
+   Fristablauf (Strike, Vorschuss an den Initiator, offene Forderung sperrt
+   neue Buchungen).
 3. Spät stornierter Platz, der neu gebucht wird: der Stornierende bekommt
    seinen Anteil zurück, die Gebühr bleibt.
 4. Meldung eines Mitfahrers mit Stellungnahme des Initiators.
@@ -240,8 +281,9 @@ solange der Schalter aus ist.
    `20261213100000_account.sql` liest das Frontend `profiles` nur mit festen
    Spalten (`PROFILE_CLIENT_COLUMNS`), `select("*")` auf `profiles` scheitert
    für Nutzer mit „permission denied" (geprüft im SQL-Test).
-2. **AGB-Mitteilung an alle:** Mail-Vorlage und ein einmaliger Versand über die
-   Mail-Queue (gedrosselt) fehlen.
+2. **AGB-Mitteilung an alle:** entfällt (Entscheidung Inhaber 17.12.2026: noch
+   keine echten Nutzer, die Beleg-Abrechnung startet als einziges Modell für
+   neue Fahrten).
 3. **PDF „Abrechnungsbeleg"** für Mitfahrer (`get-settlement-document`, H.5)
    ist nicht gebaut; Inhalt hängt von der Entscheidung des Steuerberaters zur
    Umsatzsteuer ab. Bis dahin enthält die Mail `settlement_result_rider` die
@@ -311,8 +353,7 @@ solange der Schalter aus ist.
 
 ## 6. Einschalten und Ausschalten
 
-**Einschalten** (SQL-Editor, nach Schritt 1 bis 9 und frühestens 30 Tage nach
-der AGB-Mitteilung):
+**Einschalten** (SQL-Editor, nach Schritt 1 bis 9):
 
 ```sql
 update public.settlement_config set value = 'true'::jsonb, updated_at = now()
@@ -468,6 +509,53 @@ nach dem Upload reicht also fast immer.
 „Abrechnung hängt" (Anhang B). Wöchentlich: „Wochenzahlen" und
 `settlement_reconciliation` ohne Abweichung.
 
+### Nachbelastungen (Regelversion 2)
+
+**Freigabe über der Obergrenze.** `review-receipt` verlangt bei einem Betrag
+über Richtpreis + 20 % `confirm_topup: true` und `trip_matches: true`
+(Checkliste „Datum, Uhrzeit, Start und Ziel auf dem Beleg passen zur Fahrt“).
+Fehlt das, antwortet es `422 topup_confirmation_required` mit der Vorschau
+je Buchung (`details.topups`: `payment_id`, `persons`, `amount_cents`). Über
+Richtpreis × 1,5: `approve_at_limit` (bis zur Grenze verteilen, den Rest
+trägt der Initiator), anpassen oder ablehnen. Regeln und KI geben nie einen
+Betrag über der Obergrenze frei. Ab dem zweiten solchen Beleg eines
+Initiators in 180 Tagen kommt der Hinweis `topup_initiator_pattern`.
+
+**Ablauf.** Die Mitfahrer bekommen mit der Mitteilung des Betrags den Beleg,
+ihre Nachbelastung und den frühesten Abbuchungstag. Nach der Einspruchsfrist
+bucht der Abrechnungslauf zuerst die Erstattungen und Transfers aus der
+Buchung, dann je Buchung die Nachbelastung off-session (Schlüssel
+`topup-<id>-offsession-<n>`, höchstens 3 Versuche, Lease 5 min je
+Nachbelastung). Erfolg: Transfer des Anteil-Teils an den Initiator.
+Abgelehnt oder Bestätigung nötig: Status `action_required`, Mail
+`topup_payment_required` mit Link `/nachzahlung/<id>` (7 Tage), Erinnerungen
+`topup_reminder` nach 2 und 6 Tagen, danach `defaulted` (Strike
+`topup_unpaid`, Mail `topup_defaulted_rider`, Vorschuss nach Schalter). Die
+Abrechnung ist erst `settled`, wenn jede Nachbelastung für den Initiator
+erledigt ist (`ride_settlements.topups_done_at`).
+
+**Admin-Liste.** `admin-list-settlements` liefert im Abschnitt `topups` alle
+offenen Nachbelastungen (und bezahlte mit offener Rückbuchung), sortiert nach
+Frist, mit dem, was dem Initiator noch zusteht. Aktionen über
+`admin-topup-action` (immer mit `expected_version`):
+
+| Aktion | Wirkung |
+|---|---|
+| `resend_link` | Zahlungslink noch einmal schicken |
+| `extend_deadline` (`days`) | Frist verlängern |
+| `retry_off_session` | Abbuchung noch einmal versuchen (zurück auf `scheduled`) |
+| `mark_paid_out_of_band` (`cents` = offener Betrag) | außerhalb von Stripe bezahlt |
+| `waive` (`reason`) | erlassen; die Plattform zahlt dem Initiator den Anteil |
+| `reduce_claim` (`share_cents`, `fee_cents`) | Forderung senken (z. B. nach einer Meldung), 0 = streichen |
+| `cancel` | streichen, nur vor jeder Abbuchung |
+
+Eine Korrektur nach der Abrechnung (`settlement-correction`) erstattet zuerst
+aus der Nachbelastung (`correction_topup`), dann aus der Buchung; solange die
+Nachbelastung offen ist, lehnt sie mit `topup_open` ab (dann `reduce_claim`
+oder `waive`). Der nächtliche Abgleich prüft Nachbelastungen der letzten 7
+Tage gegen Stripe (`reconcileRecentTopups`, Sicht
+`settlement_topup_reconciliation`).
+
 ## 8. Aufwand (K.2, Schätzung)
 
 Annahmen: unauffälliger Beleg 1,2 min (davon etwa 15 s Blind-Lesung),
@@ -561,7 +649,10 @@ menschliche Prüfung weiter (`ai_disabled`).
    - Wer sagt, die Fahrt fand nicht statt, löst bei fehlendem Beleg die
      Auflösung aus (keine Abrechnung ohne Beleg).
    - Der Großraum-Zuschlag gilt nicht für den Betrag ohne Beleg (`fare_low`).
-5. **AGB-Mitteilung:** wer verschickt sie, über welchen Weg (Abschnitt 5)?
+5. **Vorschuss bei unbezahlter Nachbelastung** (`topup_default_advance_enabled`,
+   Voreinstellung an): soll die Plattform dem Initiator nach Fristablauf den
+   offenen Anteil vorstrecken (höchstens die Gebühren der Fahrt), oder trägt
+   er das Ausfallrisiko? Und: Strike nach Fristablauf (`topup_default_strike`)?
 6. **Sie-Form in der Datenschutzerklärung:** Abschnitt 5 der bestehenden Seite
    („Ihre Rechte") bei der Gelegenheit auf du umstellen?
 
@@ -572,11 +663,15 @@ N.4: realistische Werte je Richtung, Kiel ohne 150-€-Vorgabe). Die Migration
 `20261215100000` schreibt sie in `routes`, ohne vorhandene Werte zu
 überschreiben; `routes.fixed_price_cents` (Festpreis, `docs/routes.md`)
 bleibt unverändert. Beträge in Euro, jeweils **zum Flughafen / vom
-Flughafen**. Obergrenze = Richtpreis + 10 %, abgerundet auf den Cent.
+Flughafen**. Obergrenze = Richtpreis + 10 %, abgerundet auf den Cent (Stand
+Regelversion 1; neue Fahrten: Richtpreis + 20 %, verteilt wird bis zum
+1,5-fachen, darüber per Nachbelastung).
 „ohne Beleg" ist der Betrag der Regel P11 (ohne Großraum-Zuschlag).
 `fare_high` ist der Startwert für die Plausibilitätsprüfung, bis eine
 Strecke 20 echte Belege hat. (*) = `fare_high` über der Obergrenze: Belege in
-dieser Höhe werden automatisch gedeckelt, der Initiator trägt die Differenz.
+dieser Höhe wurden bei Regelversion 1 gedeckelt (der Initiator trug die
+Differenz); bei Regelversion 2 gibt ein Admin sie frei und der Mehrbetrag wird
+per Nachbelastung auf alle Plätze verteilt.
 
 | Strecke (Flughafen ↔ Stadt) | Schlüssel | Richtpreis | Deckel | ohne Beleg (`fare_low`) | `fare_high` | Großraum | Deckel Großraum | über Deckel (Schätzung) | Sicherheit |
 |---|---|---|---|---|---|---|---|---|---|
