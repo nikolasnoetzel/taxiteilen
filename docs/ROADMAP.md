@@ -1,7 +1,7 @@
 # Roadmap & Handoff
 
-Stand: 14.12.2026 (Session 6: SEO/GEO-Seiten, Preise, Live-Audit, Mein
-Konto, Domain-Umzug; Beleg-Abrechnung ausgerollt, aber ausgeschaltet).
+Stand: 18.12.2026 (Session 7: demokratische Beleg-Abrechnung live in der
+Stripe-Sandbox, Schalter an; Kiel ab Flughafen 170 €).
 Einstieg für die nächste Arbeits-Session: erst `README.md`, dann
 `docs/policies.md`, dann dieses Dokument, dann `docs/go-live.md`; für die
 Beleg-Abrechnung `docs/settlement.md`.
@@ -9,6 +9,27 @@ Beleg-Abrechnung `docs/settlement.md`.
 **Arbeits-Branch:** `claude/taxi-talen-rebuild-rfp67x` — das ist der Stand,
 der auf Vercel und dem neuen Supabase-Projekt läuft. `main` wird noch von
 Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
+
+## Handoff 18.12.2026 (demokratische Abrechnung live, Sandbox)
+
+Ausgerollt am 18.12.2026, alles an SHA `bfb1150`:
+- Migrationen `20261217100000_democratic_settlement` und
+  `20261218100000_kiel_richtpreis` (pg_net-Lader, md5 geprüft, Trockenlauf).
+- Alle 43 Functions (neu: `topup-checkout`, `admin-topup-action`, beide
+  `verify_jwt = true`).
+- Vercel-Produktion `dpl_AJNkypt4i7zvrGeRywrN26qcxiSt` auf www.taxi-teilen.de.
+- Stripe-Sandbox: Plattform-Webhook um 9 Events ergänzt (`refund.*`,
+  `charge.dispute.closed`, `charge.dispute.funds_reinstated`,
+  `payment_intent.*`), `stripe-bootstrap.mjs --verify` grün.
+- Schalter `settlement_config.receipt_model_enabled = true` (Sandbox, kein
+  echtes Geld). Regelversion 2: Puffer 20 %, Nachbelastung bis 150 % des
+  Richtpreises, unter 0,50 € pro Platz verzichtet.
+- Richtpreis Hamburg Airport → Kiel 170 € (vorher 210 €), Gegenrichtung 160 €.
+
+Noch offen vor echtem Geld: Admin-Konto für den Betreiber (Belege werden im
+Modus `manual` von Hand geprüft), Anwalt (AGB, Preisangaben, Zustimmung zur
+Nachbelastung), Steuerberater (Belege für Nachbelastung und Gebühr), Impressum,
+Stripe-Live-Konto mit allen Sandbox-Einstellungen plus Support-Mail.
 
 ## Handoff 14.12.2026 (Pause bis Donnerstag)
 
