@@ -495,8 +495,8 @@ eigener Stripe-Gebühr.
 
 Mit den echten Richtpreisen (Anhang A in `docs/settlement.md`), 4 Plätze,
 1 Person: Kiel → Hamburg Airport (160 €) heute **55,20 €**, voraussichtlich
-46,00 €, höchstens 69,00 €; Hamburg Airport → Kiel (210 €) heute **72,45 €**,
-voraussichtlich 60,38 €, höchstens 90,56 €.
+46,00 €, höchstens 69,00 €; Hamburg Airport → Kiel (170 €, seit 18.12.2026) heute **58,65 €**,
+voraussichtlich 48,88 €, höchstens 73,31 €.
 
 **Regelversion 1** (Fahrten, die vorher mit 10 % Puffer angelegt wurden):
 Richtpreis 150 €, heute 47,44 €; bei 120 € zurück 12,94 €, bei 150 € zurück

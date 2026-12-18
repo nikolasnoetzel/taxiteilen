@@ -102,7 +102,7 @@ durch einen Admin (Regeln und KI vorbereitet, aber aus). Entscheidungen des
 Inhabers vom 12.12.2026: Preisanzeige „Heute zahlst du …" als größte Zahl,
 Beleg nur über der Obergrenze wird automatisch gedeckelt, ohne Beleg
 entscheidet nach 5 Tagen eine Regel, realistische Richtpreise je Richtung für
-alle 28 Strecken (Kiel 160 € / 210 €), alles dunkel bis zur Freigabe durch
+alle 28 Strecken (Kiel 160 € / 210 €, ab Flughafen seit 18.12.2026 170 €), alles dunkel bis zur Freigabe durch
 Anwalt und Steuerberater.
 
 - **Stand:** gemergt auf `settlement-merge` (siehe Handoff oben); gebaut auf

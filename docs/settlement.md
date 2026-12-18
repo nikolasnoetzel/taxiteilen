@@ -85,8 +85,8 @@ sind 4,50 € Anteil (gehen an den Initiator, sobald bezahlt) und 0,68 € Gebü
 Bei 250 € liegt der Beleg über dem 1,5-fachen: ein Admin entscheidet, verteilt
 werden höchstens 240 €, die 10 € darüber trägt der Initiator. Bucht jemand
 zwei Plätze, zahlt er heute 110,40 € (Puffer 18,40 €). Vom Flughafen nach
-Kiel (210 €, Obergrenze 252 €) zahlt man heute 72,45 €, voraussichtlich
-60,38 €, höchstens 90,56 €.
+Kiel (170 € seit 18.12.2026, Obergrenze 204 €) zahlt man heute 58,65 €,
+voraussichtlich 48,88 €, höchstens 73,31 €.
 
 **Zeitlicher Ablauf** (Fahrt Mo 14.12.2026 06:30 nach Hamburg, angenommene
 Fahrzeit 90 min):
