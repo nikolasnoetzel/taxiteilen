@@ -498,7 +498,7 @@ describe("content lint", () => {
     // The Richtpreise differ (Kiel 170 €, Lübeck 165 € from the airport), so no "je".
     const t = (s: string) => fill(s, { route: getSnapRoute("HAM:hamburg"), hubCode: "HAM", where: "test" }).replace(/\u00a0/g, " ");
     const faq = t("{kiel.richtpreis_from_hub} / {luebeck.richtpreis_from_hub}");
-    expect(faq).toBe("210 € / 165 €");
+    expect(faq).toBe("170 € / 165 €");
   });
 
   it("pins the Kiel example of the receipt model (owner decision 17.12.2026)", () => {
