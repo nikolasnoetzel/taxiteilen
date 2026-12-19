@@ -21,6 +21,7 @@ import {
   type TopupStatus,
   TOPUP_PAYMENT_DAYS,
 } from "./settlement.ts";
+import { departureLabel } from "./emails.ts";
 import { loadGroup, loadProfiles } from "./rides.ts";
 import { type Admin, sendMoneyAlert, sendOnce } from "./stripe-settlement-notify.ts";
 
@@ -29,7 +30,13 @@ export const TOPUP_LEASE_SECONDS = 300;
 export const TOPUP_MAX_OFFSESSION_ATTEMPTS = 3;
 /** Runs with an unexpected error before the admin alert topup_error. */
 export const TOPUP_ERROR_ALERT_RUNS = 3;
-/** Statement descriptor suffix of the top-up charge (only when prefix + suffix fit in 22 characters). */
+/**
+ * Statement descriptor suffix of every card top-up charge (off-session and
+ * the payment link). Stripe shows "<prefix>* <suffix>" and cuts the end of a
+ * descriptor longer than 22 characters instead of refusing it; with a prefix
+ * of 10 characters (TAXI TEILEN shortened) the statement reads
+ * "TAXI TEILE* NACHZAHLUN".
+ */
 export const TOPUP_DESCRIPTOR_SUFFIX = "NACHZAHLUNG";
 
 export interface TopupRow {
@@ -148,11 +155,15 @@ export function topupStatusOfIntent(pi: { status?: string | null }): TopupStatus
   }
 }
 
-/** Amendment 12: the account prefix plus our suffix must fit in Stripe's 22 characters. */
-export function descriptorSuffix(prefix: string | null | undefined): string | null {
-  const p = (prefix ?? "").trim();
-  if (!p) return null;
-  return p.length + 1 + TOPUP_DESCRIPTOR_SUFFIX.length <= 22 ? TOPUP_DESCRIPTOR_SUFFIX : null;
+/**
+ * Amendment 12, fixed after the E2E run (the suffix was never sent, because
+ * no caller knew the account prefix): the suffix of a top-up charge. Dynamic
+ * suffixes exist for card payments only; Stripe validates the suffix on its
+ * own (at most 22 characters) and truncates a complete descriptor that gets
+ * too long, so the prefix does not decide whether it is sent.
+ */
+export function descriptorSuffix(paymentMethodType: string | null | undefined = "card"): string | null {
+  return (paymentMethodType ?? "card") === "card" ? TOPUP_DESCRIPTOR_SUFFIX : null;
 }
 
 /** Idempotency key of off-session attempt n (amendment 5). */
@@ -316,11 +327,6 @@ export async function topupChargeBlocker(admin: Admin, topup: Pick<TopupRow, "pa
   return null;
 }
 
-function berlinDateLabel(iso: string): string {
-  return new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric" })
-    .format(new Date(iso));
-}
-
 async function riderEmail(admin: Admin, userId: string): Promise<string | null> {
   const profiles = await loadProfiles(admin, [userId]);
   return profiles.get(userId)?.email ?? null;
@@ -372,7 +378,7 @@ export async function markTopupActionRequired(
     // Not notified: no charge was tried; this mail is the amount notice (receipt link, objection path).
     const variant = fresh.failure_code === "not_notified" ? "not_notified" : "failed";
     await sendTopupMail(admin, fresh, `topup_link:${fresh.id}`, "topup_payment_required",
-      (ctx) => [ctx, fresh.id, fresh.amount_cents, berlinDateLabel(fresh.due_at as string), variant, fresh.ride_group_id]);
+      (ctx) => [ctx, fresh.id, fresh.amount_cents, departureLabel(fresh.due_at as string), variant, fresh.ride_group_id]);
     await sendMoneyAlert(admin, "topup_failed", {
       rideId: topup.ride_group_id, paymentId: topup.payment_id,
       detail: `Nachbelastung ${fresh.amount_cents} Cent nicht abgebucht (${fresh.failure_code ?? "?"}). Zahlungslink verschickt, Frist ${fresh.due_at}.`,
@@ -437,7 +443,6 @@ export async function recordTopupIntent(admin: Admin, topup: TopupRow, pi: Strip
 
 export interface ChargeContext {
   descriptionLabel: string;
-  descriptorPrefix?: string | null;
   config?: TopupConfig;
   now?: Date;
 }
@@ -484,7 +489,8 @@ export async function chargeTopupOffSession(
     await recordTopupIntent(admin, topup, found);
     return topupStatusOfIntent(found) === "succeeded" ? "succeeded" : "processing";
   }
-  const suffix = descriptorSuffix(ctx.descriptorPrefix);
+  const pmType = mandate.pm_type && /^[a-z_]{1,32}$/.test(mandate.pm_type) ? mandate.pm_type : "card";
+  const suffix = descriptorSuffix(pmType);
   try {
     const pi = await stripe.paymentIntents.create({
       amount: topup.amount_cents,
@@ -493,7 +499,7 @@ export async function chargeTopupOffSession(
       payment_method: mandate.stripe_payment_method_id as string,
       off_session: true,
       confirm: true,
-      payment_method_types: [mandate.pm_type && /^[a-z_]{1,32}$/.test(mandate.pm_type) ? mandate.pm_type : "card"],
+      payment_method_types: [pmType],
       description: `TaxiTeilen: Nachzahlung ${ctx.descriptionLabel}`,
       ...(suffix ? { statement_descriptor_suffix: suffix } : {}),
       transfer_group: topup.ride_group_id,
@@ -726,11 +732,16 @@ export async function refundDuplicateTopup(admin: Admin, stripe: Stripe, topup: 
 // Mandate end (amendment 15)
 // ---------------------------------------------------------------------------
 
-/** The consent "für diese Fahrt" is used up: end it and detach the method unless it is needed elsewhere. */
-export async function endMandate(admin: Admin, stripe: Stripe | null, paymentId: string, now: Date = new Date()): Promise<void> {
+/**
+ * The consent "für diese Fahrt" is used up: end it and detach the method
+ * unless it is needed elsewhere. ended_at and detached_at are the time of
+ * the write, never the start of the cron run: the mandate ends after the
+ * top-up it was used for succeeded (audit order, E2E fix).
+ */
+export async function endMandate(admin: Admin, stripe: Stripe | null, paymentId: string): Promise<void> {
   const mandate = await readMandate(admin, paymentId);
   if (!mandate || mandate.ended_at) return;
-  await admin.from("payment_mandates").update({ ended_at: now.toISOString() }).eq("payment_id", paymentId).is("ended_at", null);
+  await admin.from("payment_mandates").update({ ended_at: new Date().toISOString() }).eq("payment_id", paymentId).is("ended_at", null);
   const pm = mandate.stripe_payment_method_id;
   if (!stripe || !pm || mandate.pm_saved_before || mandate.detached_at) return;
   const { data: others } = await admin.from("payment_mandates").select("payment_id")
@@ -738,7 +749,7 @@ export async function endMandate(admin: Admin, stripe: Stripe | null, paymentId:
   if ((others ?? []).length > 0) return;
   try {
     await stripe.paymentMethods.detach(pm);
-    await admin.from("payment_mandates").update({ detached_at: now.toISOString() }).eq("payment_id", paymentId);
+    await admin.from("payment_mandates").update({ detached_at: new Date().toISOString() }).eq("payment_id", paymentId);
   } catch (err) {
     console.warn("Payment method not detached (kept, retried never)", { payment: paymentId, error: (err as Error).message });
   }

@@ -16,6 +16,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { type Stripe, stripeClient } from "../_shared/stripe.ts";
+import { departureLabel } from "../_shared/emails.ts";
 import { loadGroup } from "../_shared/rides.ts";
 import { requireAdmin, requireNoConflictOfInterest } from "../_shared/settlement-io.ts";
 import {
@@ -42,11 +43,6 @@ const RESEND_HOURS = 24;
 
 const conflict = () => new ApiError("version_conflict", 409, "Jemand hat die Nachzahlung gerade bearbeitet. Bitte neu laden.");
 const notAllowed = () => new ApiError("action_not_allowed", 409, "Das geht in diesem Zustand nicht.");
-
-function berlinDateLabel(iso: string): string {
-  return new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric" })
-    .format(new Date(iso));
-}
 
 /** Amendment 10: "paid" when the session completed (recorded), "clear" when none is open any more, else "wait". */
 async function settleOpenSession(admin: ReturnType<typeof adminClient>, stripe: Stripe, topup: TopupRow): Promise<"paid" | "clear" | "wait"> {
@@ -117,7 +113,7 @@ serve(handler(async (req) => {
         await sendTopupMail(admin, t, `topup_link_resend:${t.id}:${now.slice(0, 13)}`, "topup_payment_required",
           (c) => overdue
             ? [c, t.id, t.amount_cents, "", "overdue", t.ride_group_id]
-            : [c, t.id, t.amount_cents, berlinDateLabel(t.due_at as string), "failed", t.ride_group_id]);
+            : [c, t.id, t.amount_cents, departureLabel(t.due_at as string), "failed", t.ride_group_id]);
         await setTopupStatus(admin, t.id, t.status, { link_sent_at: now }, actor);
         return { outcome: "sent" };
       }

@@ -170,7 +170,7 @@ export interface MoneyAlertInfo {
 }
 
 export const MONEY_ALERT_TITLES: Record<MoneyAlertKind, string> = {
-  balance_low: "Guthaben reicht nicht für die Erstattungen",
+  balance_low: "Guthaben reicht nicht für eine Überweisung aus dem Plattform-Guthaben",
   settlement_refund_failed: "Abrechnungs-Erstattung fehlgeschlagen",
   capacity_invariant: "Abrechnung gestoppt: mehr Plätze bezahlt als angeboten",
   settlement_amount_invalid: "Abrechnung gestoppt: Betrag fehlt oder passt nicht",
@@ -244,9 +244,16 @@ export function renderMoneyAlert(kind: MoneyAlertKind, info: MoneyAlertInfo, url
   });
 }
 
+/** Marker that records "this alert was logged without a recipient" (keeps the mail marker free). */
+export function loggedAlertMarker(marker: string): string {
+  return `${marker}:logged`;
+}
+
 /**
  * Urgent admin alert (spec E.4 admin_settlement_urgent). With `marker`, at
- * most once per (ride, marker). Without ADMIN_ALERT_EMAIL it is only logged.
+ * most once per (ride, marker). Without ADMIN_ALERT_EMAIL it is only logged,
+ * and with a marker only once: the claim goes to `<marker>:logged`, so the
+ * mail marker stays free and the alert is mailed once the address is set.
  * Never throws: an alert must not undo the money step that raised it.
  */
 export async function sendMoneyAlert(
@@ -256,14 +263,18 @@ export async function sendMoneyAlert(
   opts: { marker?: string } = {},
 ): Promise<boolean> {
   try {
-    console.error(`settlement alert ${kind}`, { ride: info.rideId ?? null, payment: info.paymentId ?? null, detail: info.detail });
     const to = adminAlertEmail();
+    const marked = !!(opts.marker && info.rideId);
+    const logLine = () =>
+      console.error(`settlement alert ${kind}`, { ride: info.rideId ?? null, payment: info.paymentId ?? null, detail: info.detail });
     if (!to) {
+      if (marked && !(await claimMarker(admin, info.rideId!, loggedAlertMarker(opts.marker!)))) return false;
+      logLine();
       console.error("ADMIN_ALERT_EMAIL is not configured: settlement alert only logged", { kind });
       return false;
     }
-    const marked = !!(opts.marker && info.rideId);
     if (marked && !(await claimMarker(admin, info.rideId!, opts.marker!))) return false;
+    logLine();
     const url = adminRideUrl(info.rideId);
     const fn = templateFn("admin_settlement_urgent");
     let rendered: Rendered | null = null;

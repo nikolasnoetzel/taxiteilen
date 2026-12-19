@@ -243,18 +243,14 @@ describe("J.3 chargebacks", () => {
 });
 
 describe("J.3 balance, overlap and races", () => {
-  it("balance short: execution does not start, one alert per day", async () => {
+  it("balance short: refunds and source_transaction transfers still go out, no alert (E2E S1)", async () => {
     const r = await dueRide();
     w.stripe.availableEur = 100;
-    await w.advanceWithCrons(30 * HOUR, 30);
-    expect(w.settlement(r.ride).status).toBe("approved");
-    expect(w.stripe.refundList).toHaveLength(0);
-    const alerts = w.adminMails().filter((m) => /Guthaben|Balance|balance/.test(m.subject + m.text));
-    expect(alerts.length).toBeGreaterThanOrEqual(1);
-    expect(alerts.length).toBeLessThanOrEqual(2);
-    w.stripe.availableEur = 10_000_000;
     await settle(w, r, 6);
     expect(w.settlement(r.ride).status).toBe("settled");
+    for (const ch of charges(r)) expect(settlementRefunds(ch)).toHaveLength(1);
+    expect(w.stripe.transferList.every((t) => t.source_transaction != null)).toBe(true);
+    expect(w.adminMails().filter((m) => /Guthaben/.test(m.subject + m.text))).toHaveLength(0);
     checkMoney(w, r);
   });
 

@@ -544,10 +544,13 @@ Mitfahrer mit gehaltener Zahlung.
 
 1. **Start** (`approved` → `executing`): nur wenn `settle_due_at` erreicht ist,
    kein Fall (P8) und keine Meldung offen, der Initiator nicht gesperrt und die
-   Fahrt `locked` ist. Davor prüft der Guthaben-Wächter, ob das verfügbare
-   Stripe-Guthaben für die anstehenden Erstattungen und Transfers ohne
-   `source_transaction` reicht; sonst startet die Fahrt nicht und der Admin
-   bekommt einen Hinweis.
+   Fahrt `locked` ist. Das verfügbare Stripe-Guthaben hält den Start nicht
+   auf: Erstattungen gehen sofort an Stripe (bei zu wenig Guthaben bleiben sie
+   dort `pending`), Transfers mit `source_transaction` brauchen kein Guthaben.
+   Nur ein Transfer, den die Plattform aus dem eigenen Guthaben vorstreckt
+   (Charge schon von Hand erstattet, erlassene oder gedeckelte Nachbelastung),
+   wartet auf Guthaben; dann bekommt der Admin einmal den Hinweis
+   `balance_low`.
 2. **Einfrieren** (einmal pro Zahlung, vor jedem Geld-Aufruf): Charge bei
    Stripe lesen. Läuft eine Rückbuchung, wird die Zahlung `blocked_chargeback`,
    sonst `prior_refunded_cents` = bisher erstattet. Beträge nach den Formeln

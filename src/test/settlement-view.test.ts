@@ -82,7 +82,7 @@ describe("initiator texts (F.3, F.4, F.6)", () => {
   it("live preview at 120 € with three riders", () => {
     const p = uploadPreview({ terms: kiel, totalCents: 12000, tipCents: 0, privateExtraCents: 0, otherPersons: 3 })!;
     expect(plain(uploadPreviewText(p))).toBe(
-      "Verteilt werden 120,00 €. Pro Platz 30,00 €. Du bekommst voraussichtlich 90,00 €. Deine Mitfahrer bekommen je 12,94 € zurück.",
+      "Verteilt werden 120,00 €. Pro Platz 30,00 €. Du bekommst voraussichtlich 90,00 €. Deine Mitfahrer bekommen pro Platz 12,94 € zurück.",
     );
   });
 
@@ -174,7 +174,18 @@ describe("rider texts (F.5, F.9)", () => {
     expect(isSettledPayment({ ...p, settlement_refund_status: "pending" })).toBe(false);
     expect(isSettledPayment({ ...p, final_share_cents: null })).toBe(false);
     expect(plain(settledMoneyText(p))).toBe("47,44 € gezahlt, 12,94 € zurück");
-    expect(plain(receiptPastBookingText("cancelled_late", p)!)).toBe("Gezahlt 34,50 €, 12,94 € erstattet.");
+    // E2E S6: what was charged, what came back, and the net cost (not "Gezahlt <net>, <refund> erstattet")
+    expect(plain(receiptPastBookingText("cancelled_late", p)!)).toBe("Gezahlt 47,44 €, 12,94 € erstattet. Deine Kosten: 34,50 €.");
+    expect(plain(receiptPastBookingText("cancelled_late", { ...p, amount_cents: 5520, final_share_cents: 3725, final_fee_cents: 559, settlement_refund_cents: 1236 })!))
+      .toBe("Gezahlt 55,20 €, 12,36 € erstattet. Deine Kosten: 42,84 €.");
+    expect(plain(receiptPastBookingText("no_show", { ...p, settlement_refund_status: "pending" })!))
+      .toBe("Gezahlt 47,44 €, 12,94 € kommen zurück. Deine Kosten: 34,50 €.");
+    expect(plain(receiptPastBookingText("no_show", { ...p, settlement_refund_cents: 0, settlement_refund_status: "none" })!))
+      .toBe("Gezahlt 47,44 €. Deine Kosten: 34,50 €.");
+    expect(plain(receiptPastBookingText("cancelled_late", { ...p, settlement_refund_cents: 0 }, { status: "succeeded", amount_cents: 518 })!))
+      .toBe("Gezahlt 47,44 €, 5,18 € nachgezahlt. Deine Kosten: 34,50 €.");
+    expect(plain(receiptPastBookingText("cancelled_late", { ...p, settlement_refund_cents: 0 }, { status: "action_required", amount_cents: 518 })!))
+      .toBe("Gezahlt 47,44 €. Deine Kosten: 34,50 €. Nachzahlung offen: 5,18 €.");
     expect(receiptPastBookingText("no_show", null)).toBe("Abgerechnet wird nach dem Beleg.");
     expect(receiptPastBookingText("cancelled_free", p)).toBeNull();
   });

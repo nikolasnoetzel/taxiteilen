@@ -13,7 +13,7 @@ import { useMyTopup } from "@/hooks/use-settlement";
 import { api } from "@/lib/api";
 import { formatDepartureShort } from "@/lib/format";
 import { formatEuro } from "@/lib/pricing";
-import { formatDeadline } from "@/lib/settlement-view";
+import { formatDeadline, topupStatusLabel } from "@/lib/settlement-view";
 import type { MyTopupView } from "@/integrations/supabase/types";
 
 /** How often the page asks again after the return from Checkout (the webhook may lag). */
@@ -98,7 +98,7 @@ export default function Nachzahlung() {
             {topup.departure_at ? ` · ${formatDepartureShort(topup.departure_at)}` : ""}
           </p>
           <div className="mt-3 flex items-baseline justify-between gap-3">
-            <span className="min-w-0 font-semibold">Offen</span>
+            <span className="min-w-0 font-semibold" data-testid="topup-status">{topupStatusLabel(topup.status)}</span>
             <span className="shrink-0 whitespace-nowrap font-display text-3xl font-bold" data-testid="topup-amount">
               {amount}
             </span>

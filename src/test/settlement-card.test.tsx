@@ -90,7 +90,7 @@ describe("SettlementCard", () => {
     expect(screen.getByText(nb("Taxipreis laut Beleg: 125,00 €, verteilt: 120,00 €"))).toBeInTheDocument();
     expect(screen.getByText(nb("Dein Anteil: 30,00 € + 4,50 € Gebühr"))).toBeInTheDocument();
     expect(screen.getByText(nb("Du bekommst voraussichtlich 12,94 € zurück"))).toBeInTheDocument();
-    expect(screen.getByText("Frist: Mi, 16.12., 08:56")).toBeInTheDocument();
+    expect(screen.getByText("Frist: Mi, 16.12., 08:56 Uhr")).toBeInTheDocument();
     const thumb = await screen.findByRole("button", { name: "Beleg groß anzeigen" });
     expect(within(thumb).getByRole("img")).toHaveAttribute("alt", expect.stringMatching(nb("Taxibeleg, hochgeladen am 14.12.2026, Betrag laut Lena: 120,00 €")));
     expect(screen.getByRole("button", { name: "Stimmt etwas nicht?" })).toBeInTheDocument();

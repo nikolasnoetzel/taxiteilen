@@ -1216,7 +1216,7 @@ export const settlementTemplates = {
         trip(ctx),
         button("Ja", settlementUrl(groupId, { fahrt: "ja" })),
         linkLine(t`${inlineLink("Nein", settlementUrl(groupId, { fahrt: "nein" }))} · ${inlineLink("War nicht dabei", settlementUrl(groupId, { fahrt: "nicht-dabei" }))}`),
-        note(t`Deine Zahlung liegt bis zur Abrechnung bei uns. Was dir zusteht, kommt spätestens nach dem ${strong(backstopLabel)} automatisch zurück.`),
+        note(t`Deine Zahlung liegt bis zur Abrechnung bei uns. Spätestens am ${strong(backstopLabel)} rechnen wir ab. Was dir zusteht, kommt danach automatisch zurück.`),
       ],
       reason: WHY.rider,
     });
@@ -1270,7 +1270,15 @@ export const settlementTemplates = {
   payout_sent_receipt(
     ctx: RideEmailContext,
     amountCents: number,
-    a: { totalCents: number | null; countedCents: number; seatShareCents: number; paidSeats: number; nettedCents?: number },
+    a: {
+      totalCents: number | null;
+      countedCents: number;
+      seatShareCents: number;
+      paidSeats: number;
+      nettedCents?: number;
+      /** part of the seat shares that comes with the riders' top-ups (transferred separately) */
+      topupShareCents?: number;
+    },
   ): Rendered {
     const amount = formatEuro(amountCents);
     const blocks: Block[] = [
@@ -1280,6 +1288,9 @@ export const settlementTemplates = {
         ? t`Taxipreis laut Beleg ${formatEuro(a.totalCents)}, verteilt ${formatEuro(a.countedCents)}, pro Platz ${formatEuro(a.seatShareCents)}, ${a.paidSeats} ${a.paidSeats === 1 ? "Platz" : "Plätze"} bezahlt.`
         : t`Abgerechnet ohne Beleg: verteilt ${formatEuro(a.countedCents)}, pro Platz ${formatEuro(a.seatShareCents)}, ${a.paidSeats} ${a.paidSeats === 1 ? "Platz" : "Plätze"} bezahlt.`),
     ];
+    if (a.topupShareCents && a.topupShareCents > 0) {
+      blocks.push(note(t`${strong(formatEuro(a.topupShareCents))} davon kommen aus den Nachzahlungen deiner Mitfahrer. Diesen Teil überweisen wir getrennt, sobald die Nachzahlungen bezahlt sind. Dazu bekommst du eine eigene E-Mail.`));
+    }
     if (a.nettedCents && a.nettedCents > 0) {
       blocks.push(note(t`Davon haben wir ${strong(formatEuro(a.nettedCents))} mit einer offenen Korrektur aus einer früheren Fahrt verrechnet.`));
     }
@@ -1380,7 +1391,7 @@ export const settlementTemplates = {
     }
     if (variant === "overdue") {
       return renderMail({
-        subject: `Bitte zahl ${amount} für deine Fahrt nach`,
+        subject: `Deine Nachzahlung über ${amount} ist noch offen (${ctx.routeName})`,
         preheader: "Deine Nachzahlung ist noch offen. Der Link funktioniert weiter.",
         kicker: { label: "Nachzahlung", tone: "warning" },
         headline: "Deine Nachzahlung ist noch offen",
@@ -1394,7 +1405,7 @@ export const settlementTemplates = {
       });
     }
     return renderMail({
-      subject: `Bitte zahl ${amount} für deine Fahrt nach`,
+      subject: `Bitte zahl ${amount} nach (${ctx.routeName})`,
       preheader: `Die Nachbuchung hat nicht geklappt. Bitte zahl bis ${dueLabel}.`,
       kicker: { label: "Nachzahlung", tone: "warning" },
       headline: "Bitte zahl deinen Anteil nach",

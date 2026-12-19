@@ -379,7 +379,7 @@ export function uploadPreview(input: {
   privateExtraCents: number;
   /** persons of every other held booking (riders), for the payout estimate */
   otherPersons: number;
-  /** persons of one typical rider booking for "bekommen je" (usually 1) */
+  /** persons the rider amounts are computed for (default 1: the texts say "pro Platz") */
   riderPersons?: number;
 }): UploadPreview | null {
   const { terms, totalCents, tipCents, privateExtraCents } = input;
@@ -430,14 +430,14 @@ export function uploadPreviewText(p: UploadPreview): string {
       return (
         distributed +
         `Pro Platz ${formatEuro(p.seatShareCents)}, auch für deinen. ` +
-        `Du bekommst jetzt voraussichtlich ${formatEuro(p.payoutNowCents ?? 0)} und je ${formatEuro(p.payoutPerSeatLaterCents ?? 0)}, sobald die Nachzahlungen da sind. ` +
-        `Deine Mitfahrer zahlen je ${formatEuro(p.riderTopupCents ?? 0)} nach. Wir prüfen den Beleg vorher von Hand.`
+        `Du bekommst jetzt voraussichtlich ${formatEuro(p.payoutNowCents ?? 0)} und pro Platz ${formatEuro(p.payoutPerSeatLaterCents ?? 0)} mehr, sobald die Nachzahlungen da sind. ` +
+        `Deine Mitfahrer zahlen pro Platz ${formatEuro(p.riderTopupCents ?? 0)} nach. Wir prüfen den Beleg vorher von Hand.`
       );
     }
     return (
       distributed +
       `Pro Platz ${formatEuro(p.seatShareCents)}, auch für deinen. ` +
-      `Du bekommst voraussichtlich ${formatEuro(p.payoutCents)}. Deine Mitfahrer bekommen je ${formatEuro(p.riderRefundCents)} zurück.`
+      `Du bekommst voraussichtlich ${formatEuro(p.payoutCents)}. Deine Mitfahrer bekommen pro Platz ${formatEuro(p.riderRefundCents)} zurück.`
     );
   }
   const distributed = p.countedCents < p.sharedCents
@@ -446,7 +446,7 @@ export function uploadPreviewText(p: UploadPreview): string {
   return (
     distributed +
     `Pro Platz ${formatEuro(p.seatShareCents)}. ` +
-    `Du bekommst voraussichtlich ${formatEuro(p.payoutCents)}. Deine Mitfahrer bekommen je ${formatEuro(p.riderRefundCents)} zurück.`
+    `Du bekommst voraussichtlich ${formatEuro(p.payoutCents)}. Deine Mitfahrer bekommen pro Platz ${formatEuro(p.riderRefundCents)} zurück.`
   );
 }
 
@@ -508,7 +508,7 @@ export function formatDeadline(iso: string | null | undefined): string {
   const weekday = new Intl.DateTimeFormat("de-DE", { weekday: "short", timeZone: "Europe/Berlin" }).format(d).replace(".", "");
   const day = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", timeZone: "Europe/Berlin" }).format(d);
   const time = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" }).format(d);
-  return `${weekday}, ${day}, ${time}`;
+  return `${weekday}, ${day}, ${time} Uhr`;
 }
 
 /** "Mi, 16.12." */
@@ -544,7 +544,49 @@ export interface SettlementExtra {
   receipt_total_cents: number | null;
   /** min(F, R_cap) once approved (what is distributed) */
   counted_amount_cents?: number | null;
+  /** approved/settled without a receipt (decision settle_no_receipt); missing before 20261218120000 */
+  settled_without_receipt?: boolean;
   open_objections: { id: string; reason_code: ObjectionReasonCode; created_at: string; respond_until: string; responded: boolean }[];
+}
+
+/** Ends a sentence after a name without doubling the period ("Ina I." stays "Ina I."). */
+export function endSentence(text: string): string {
+  return /[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`;
+}
+
+/**
+ * Settled or approved without a receipt: from get_ride_settlement_extra, or,
+ * before that field exists, when the ride has no active receipt at all.
+ */
+export function settledWithoutReceipt(
+  extra: Pick<SettlementExtra, "settled_without_receipt"> | null | undefined,
+  receipts: unknown[] | null | undefined,
+): boolean {
+  if (typeof extra?.settled_without_receipt === "boolean") return extra.settled_without_receipt;
+  return (receipts ?? []).length === 0;
+}
+
+/** Price line of the rider card once the amount is known (F.5). */
+export function riderPriceLine(input: {
+  withoutReceipt: boolean;
+  receiptTotalCents: number | null | undefined;
+  sharedCents: number;
+  countedCents: number | null | undefined;
+  capped: boolean;
+}): string {
+  const distributed = input.capped && input.countedCents != null ? input.countedCents : input.sharedCents;
+  if (input.withoutReceipt) return `Abgerechnet ohne Beleg: verteilt ${formatEuro(distributed)}`;
+  if (input.capped || (input.receiptTotalCents != null && input.receiptTotalCents !== input.sharedCents)) {
+    return `Taxipreis laut Beleg: ${formatEuro(input.receiptTotalCents ?? input.sharedCents)}, verteilt: ${formatEuro(distributed)}`;
+  }
+  return `Taxipreis laut Beleg: ${formatEuro(input.sharedCents)}`;
+}
+
+/** Expected refund line of the rider card; no "0,00 € zurück". */
+export function riderRefundLine(expectedRefundCents: number): string {
+  return expectedRefundCents > 0
+    ? `Du bekommst voraussichtlich ${formatEuro(expectedRefundCents)} zurück`
+    : "Vom Puffer wird voraussichtlich alles gebraucht, es kommt nichts zurück";
 }
 
 export const ACTIVE_SETTLEMENT_STATUSES: SettlementStatus[] = [
@@ -574,6 +616,10 @@ export function riderStatusText(input: {
   refundStatus?: string | null;
   /** escalated after "kein Beleg": the no-receipt rules apply (isNoReceiptHold) */
   noReceiptHold?: boolean;
+  /** settled: what the ride costs this booking in the end (final share + fee, top-up included) */
+  finalCents?: number | null;
+  /** settled: the booking's top-up, if there is one */
+  topup?: Pick<MyTopupSummary, "status" | "amount_cents"> | null;
 }): string | null {
   const name = input.initiatorName;
   const status = input.noReceiptHold ? "no_receipt_hold" : input.status;
@@ -591,21 +637,37 @@ export function riderStatusText(input: {
     case "no_receipt_hold":
       return (
         "Der Beleg fehlt noch. Deine Zahlung liegt bis zur Abrechnung bei uns." +
-        (input.backstopAt ? ` Was dir zusteht, kommt spätestens nach dem ${formatDay(input.backstopAt).replace(/^[^,]+, /, "")} automatisch zurück.` : "")
+        (input.backstopAt
+          ? ` Spätestens am ${formatDay(input.backstopAt).replace(/^[^,]+, /, "")} rechnen wir ab. Was dir zusteht, kommt danach automatisch zurück.`
+          : "")
       );
     case "executing":
       return "Wird gerade abgerechnet.";
     case "settled": {
       const cents = input.refundedCents ?? 0;
-      if (cents <= 0) return "Abgerechnet. Vom Puffer wurde alles gebraucht, es kommt nichts zurück.";
+      const cost = input.finalCents != null && input.finalCents > 0
+        ? ` Insgesamt kostet dich die Fahrt ${formatEuro(input.finalCents)}.`
+        : "";
+      const t = input.topup;
+      if (t && t.amount_cents > 0 && t.status !== "canceled") {
+        // Above the cap: the buffer was used up, the top-up decides the rest.
+        const amount = formatEuro(t.amount_cents);
+        if (t.status === "succeeded") return `Abgerechnet.${cost} Darin ist deine Nachzahlung über ${amount} enthalten.`;
+        if (t.status === "waived") return `Abgerechnet. Vom Puffer wurde alles gebraucht. Die Nachzahlung über ${amount} musst du nicht zahlen.`;
+        if (t.status === "scheduled" || t.status === "processing") {
+          return `Abgerechnet.${cost} Deine Nachzahlung über ${amount} buchen wir noch nach.`;
+        }
+        return `Abgerechnet.${cost} Deine Nachzahlung über ${amount} ist noch offen.`;
+      }
+      if (cents <= 0) return `Abgerechnet.${cost} Vom Puffer wurde alles gebraucht, es kommt nichts zurück.`;
       // Only a refund Stripe confirmed (or one we paid by hand) is "zurück".
       if (input.refundStatus === "succeeded" || input.refundStatus === "manual_paid") {
-        return `Abgerechnet. ${formatEuro(cents)} sind zurück auf deiner Karte (5 bis 10 Werktage).`;
+        return `Abgerechnet.${cost} ${formatEuro(cents)} sind zurück auf deiner Karte (5 bis 10 Werktage).`;
       }
       if (input.refundStatus === "failed" || input.refundStatus === "canceled" || input.refundStatus === "blocked_chargeback") {
-        return `Abgerechnet. Deine Erstattung über ${formatEuro(cents)} verzögert sich. Wir kümmern uns darum und melden uns bei dir.`;
+        return `Abgerechnet.${cost} Deine Erstattung über ${formatEuro(cents)} verzögert sich. Wir kümmern uns darum und melden uns bei dir.`;
       }
-      return `Abgerechnet. ${formatEuro(cents)} sind auf dem Weg zurück auf deine Karte (5 bis 10 Werktage).`;
+      return `Abgerechnet.${cost} ${formatEuro(cents)} sind auf dem Weg zurück auf deine Karte (5 bis 10 Werktage).`;
     }
     default:
       return null;
@@ -642,7 +704,7 @@ export function initiatorStatusText(input: {
     : " Über der Obergrenze trägst du den Rest.";
   const payoutText = (cents: number | null | undefined) =>
     split
-      ? ` Du bekommst jetzt voraussichtlich ${euro(split.nowCents)} und je ${euro(split.perSeatLaterCents)}, sobald die Nachzahlungen da sind`
+      ? ` Du bekommst jetzt voraussichtlich ${euro(split.nowCents)} und pro Platz ${euro(split.perSeatLaterCents)} mehr, sobald die Nachzahlungen da sind`
       : cents != null
         ? ` Voraussichtliche Auszahlung: ${euro(cents)}`
         : "";
@@ -772,12 +834,27 @@ export function settledMoneyText(p: ReceiptPaymentFields, topup?: TopupBrief): s
     : base;
 }
 
-/** "Deine letzte Buchung" for a late cancel or no-show on a receipt ride (F.9). */
-export function receiptPastBookingText(membership: MembershipStatus, p: ReceiptPaymentFields | null): string | null {
+/**
+ * "Deine letzte Buchung" for a late cancel or no-show on a receipt ride (F.9):
+ * what was charged, what comes back, and the net cost of the booking, e.g.
+ * "Gezahlt 55,20 €, 12,36 € erstattet. Deine Kosten: 42,84 €."
+ */
+export function receiptPastBookingText(
+  membership: MembershipStatus,
+  p: ReceiptPaymentFields | null,
+  topup?: TopupBrief,
+): string | null {
   if (membership !== "cancelled_late" && membership !== "no_show") return null;
   if (p && p.final_share_cents != null) {
-    const paid = (p.final_share_cents ?? 0) + (p.final_fee_cents ?? 0);
-    return `Gezahlt ${formatEuro(paid)}, ${formatEuro(p.settlement_refund_cents ?? 0)} erstattet.`;
+    const cost = (p.final_share_cents ?? 0) + (p.final_fee_cents ?? 0);
+    const back = p.settlement_refund_cents ?? 0;
+    const refundDone = p.settlement_refund_status === "succeeded" || p.settlement_refund_status === "manual_paid";
+    const parts = [`Gezahlt ${formatEuro(p.amount_cents)}`];
+    if (back > 0) parts.push(refundDone ? `${formatEuro(back)} erstattet` : `${formatEuro(back)} kommen zurück`);
+    const topupCents = topup?.amount_cents ?? 0;
+    if (topup?.status === "succeeded" && topupCents > 0) parts.push(`${formatEuro(topupCents)} nachgezahlt`);
+    const open = topupOpen(topup) && topupCents > 0 ? ` Nachzahlung offen: ${formatEuro(topupCents)}.` : "";
+    return `${parts.join(", ")}. Deine Kosten: ${formatEuro(cost)}.${open}`;
   }
   return "Abgerechnet wird nach dem Beleg.";
 }
@@ -878,6 +955,22 @@ export interface RiderTopupState {
   topupId: string | null;
 }
 
+/** Badge next to the amount on /nachzahlung/:id. */
+export function topupStatusLabel(status: MyTopupSummary["status"]): string {
+  switch (status) {
+    case "succeeded":
+      return "Bezahlt";
+    case "waived":
+    case "canceled":
+      return "Entfällt";
+    case "scheduled":
+    case "processing":
+      return "Wird nachgebucht";
+    default:
+      return "Offen";
+  }
+}
+
 /**
  * The rider's top-up state. Before the freeze only the announcement exists
  * (expected_topup_cents); after it, the settlement_topups row.
@@ -917,7 +1010,8 @@ export function riderTopupState(input: {
       };
     case "succeeded":
       return {
-        title: "Nachgebucht",
+        // "Nachgebucht" means "we charged your card": only for off-session.
+        title: t.paid_via === "off_session" ? "Nachgebucht" : "Nachzahlung bezahlt",
         text:
           t.paid_via === "off_session"
             ? `Wir haben ${amount} von deiner hinterlegten Zahlungsart nachgebucht.`

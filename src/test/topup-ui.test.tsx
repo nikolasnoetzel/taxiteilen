@@ -172,8 +172,8 @@ describe("initiator texts never promise money not collected (amendment 21)", () 
     const p = uploadPreview({ terms: kiel, totalCents: 21000, tipCents: 0, privateExtraCents: 0, otherPersons: 3 })!;
     expect(plain(uploadPreviewText(p))).toBe(
       "Verteilt werden 210,00 €. Pro Platz 52,50 €, auch für deinen. " +
-        "Du bekommst jetzt voraussichtlich 144,00 € und je 4,50 €, sobald die Nachzahlungen da sind. " +
-        "Deine Mitfahrer zahlen je 5,18 € nach. Wir prüfen den Beleg vorher von Hand.",
+        "Du bekommst jetzt voraussichtlich 144,00 € und pro Platz 4,50 € mehr, sobald die Nachzahlungen da sind. " +
+        "Deine Mitfahrer zahlen pro Platz 5,18 € nach. Wir prüfen den Beleg vorher von Hand.",
     );
     expect(payoutSplitAt(kiel, 3, 21000)).toEqual({ nowCents: 14400, perSeatLaterCents: 450, laterCents: 1350 });
   });
@@ -181,7 +181,7 @@ describe("initiator texts never promise money not collected (amendment 21)", () 
   it("upload preview below the cap: refund per rider", () => {
     const p = uploadPreview({ terms: kiel, totalCents: 12000, tipCents: 0, privateExtraCents: 0, otherPersons: 3 })!;
     expect(plain(uploadPreviewText(p))).toBe(
-      "Verteilt werden 120,00 €. Pro Platz 30,00 €, auch für deinen. Du bekommst voraussichtlich 90,00 €. Deine Mitfahrer bekommen je 20,70 € zurück.",
+      "Verteilt werden 120,00 €. Pro Platz 30,00 €, auch für deinen. Du bekommst voraussichtlich 90,00 €. Deine Mitfahrer bekommen pro Platz 20,70 € zurück.",
     );
   });
 
@@ -199,7 +199,7 @@ describe("initiator texts never promise money not collected (amendment 21)", () 
         payoutSplit: payoutSplitAt(kiel, 3, 21000),
       }),
     );
-    expect(text).toMatch(/Du bekommst jetzt voraussichtlich 144,00 € und je 4,50 €, sobald die Nachzahlungen da sind\./);
+    expect(text).toMatch(/Du bekommst jetzt voraussichtlich 144,00 € und pro Platz 4,50 € mehr, sobald die Nachzahlungen da sind\./);
     expect(text).not.toMatch(/157,50/);
     expect(text).not.toMatch(/trägst du den Rest/);
   });

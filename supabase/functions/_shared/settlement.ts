@@ -553,6 +553,22 @@ export function finalCharge(input: FinalChargeInput): FinalCharge {
   };
 }
 
+/**
+ * Amendment 8 alert topup_capped: true only when the notice or consent cap
+ * lowered a top-up that would otherwise have been charged. A top-up below the
+ * minimum is waived by the rule itself (topup_min_cents), with or without a
+ * cap, and is no cap event (E2E S5: 29 cents with a notified 0).
+ */
+export function topupCapApplied(
+  fc: Pick<FinalCharge, "topup_cents" | "topup_waived_cents">,
+  topupMinCents: number,
+  capCents: number | null | undefined,
+): boolean {
+  if (capCents == null) return false;
+  const due = (fc.topup_cents ?? 0) + (fc.topup_waived_cents ?? 0);
+  return due >= topupMinCents && due > capCents;
+}
+
 /** Booking kinds that hold a seat for the settlement (A.6). */
 export type HeldBookingKind = "active" | "no_show" | "cancelled_late";
 
@@ -1656,10 +1672,31 @@ export function autoCapEligible(checks: CheckResult[], rulesVersion: RulesVersio
   return failed.length === 1 && failed[0] === "amount_within_cap";
 }
 
-/** D2: the only hard failures are the amount limits (v2 above-cap receipts that are otherwise clean). */
+/**
+ * amount_plausible failed on the HIGH side: the fare is above the plausible
+ * range (seed: fare_high * 1.1; stats: above the median). On most routes that
+ * range ends below R_cap = 1.2 * R, so every v2 receipt above the cap fails
+ * it as well; it is then an amount limit, not a sign of a wrong receipt.
+ */
+export function plausibleFailedHigh(checks: CheckResult[]): boolean {
+  const c = checks.find((x) => x.code === "amount_plausible");
+  if (!c || c.result !== "fail" || typeof c.observed !== "number") return false;
+  const e = (c.expected ?? {}) as { high?: unknown; median?: unknown };
+  if (typeof e.high === "number") return c.observed > e.high;
+  if (typeof e.median === "number") return c.observed > e.median;
+  return false;
+}
+
+/**
+ * D2: the only hard failures are the amount limits (v2 above-cap receipts
+ * that are otherwise clean). amount_plausible counts as an amount limit when
+ * it failed on the high side (plausibleFailedHigh).
+ */
 function onlyAmountLimitsFailed(checks: CheckResult[]): boolean {
   const hard = failedChecks(checks, "hard");
-  return hard.length > 0 && hard.every((c) => c === "amount_within_cap" || c === "amount_within_topup_limit");
+  const high = plausibleFailedHigh(checks);
+  return hard.length > 0 && hard.every((c) =>
+    c === "amount_within_cap" || c === "amount_within_topup_limit" || (high && c === "amount_plausible"));
 }
 
 export interface ReceiptRouting {
@@ -1766,9 +1803,11 @@ export function recommend(input: {
   if (version === 2 && F > input.terms.rCapCents && onlyAmountLimitsFailed(input.checks)) {
     // D2.D3: an admin decides; the recommendation names the Nachbelastung.
     if (handwrittenHigh) return make("adjust", input.routeMedianCents as number, ["handwritten_unconfirmed_above_median"]);
+    // Above the plausible range as well: named, so the admin looks twice.
+    const extra = plausibleFailedHigh(input.checks) ? ["amount_above_plausible_range"] : [];
     const rMax = input.terms.rMaxCents;
-    if (rMax != null && F > rMax) return make("approve_at_limit", rMax, ["topup_over_limit"]);
-    return make("approve", F, ["topup_required"]);
+    if (rMax != null && F > rMax) return make("approve_at_limit", rMax, ["topup_over_limit", ...extra]);
+    return make("approve", F, ["topup_required", ...extra]);
   }
   if (hard.length) return make("escalate", null, hard);
   if (handwrittenHigh) {
