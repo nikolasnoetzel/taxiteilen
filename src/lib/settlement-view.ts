@@ -3,6 +3,7 @@
 // math in src/lib/settlement.ts (re-export of _shared/settlement.ts); this file
 // only picks the inputs and words. Fixed-price rides never call into it.
 import { formatEuro } from "@/lib/pricing";
+import { noShowMarkRule, seatRuleText, topupLimitsOf } from "@/lib/settlement-copy";
 import {
   countedFare,
   divRound,
@@ -220,11 +221,16 @@ export function rangeText(terms: SettlementTerms, range: FareRange, persons = 1)
   );
 }
 
-/** v2 closing line of the example table; null for v1 rides ("Mehr zahlst du nie" stays in their rows). */
+/**
+ * v2 closing line of the example table; null for v1 rides ("Mehr zahlst du
+ * nie" stays in their rows). Every receipt is checked by staff (AGB § 6
+ * Abs. 4), so the line names the Höchstgrenze instead (§ 5 Abs. 3 c).
+ */
 export function maxPriceText(terms: SettlementTerms, persons = 1): string | null {
-  if (!isDemocratic(terms)) return null;
+  if (!isDemocratic(terms) || terms.rMaxCents == null) return null;
   return (
-    `Kostet das Taxi mehr als ${exactEuroLabel(terms.rCapCents)}, prüfen wir den Beleg immer von Hand. ` +
+    `Kostet das Taxi mehr als ${exactEuroLabel(terms.rCapCents)}, teilen alle den Mehrbetrag zu gleichen Teilen, ` +
+    `bis zur Höchstgrenze von ${exactEuroLabel(terms.rMaxCents)}. ` +
     `Höchstens zahlst du ${formatEuro(maxTotal(terms, persons))}.`
   );
 }
@@ -282,19 +288,31 @@ export function bufferExplainer(initiatorName: string, bufferCents: number, demo
   );
 }
 
-/** PolicyNote, P2 dialog (F.9): cancelling less than 24 h before departure. */
-export const RECEIPT_LATE_CANCEL_TEXT =
-  "Weniger als 24 Stunden vor Abfahrt: Stornierst du jetzt, zahlst du deinen Anteil nach dem Taxibeleg plus Gebühr. " +
-  "Den Puffer und was nicht gebraucht wird, bekommst du zurück. Wird dein Platz neu gebucht, bekommst du auch deinen Anteil zurück.";
+/**
+ * PolicyNote, P2 dialog (F.9): cancelling less than 24 h before departure
+ * (AGB § 8 Abs. 1 and 3). The same wording as the e-mails; `terms` and
+ * `persons` name the Puffergrenze and the Höchstbetrag der Nachzahlung of
+ * this booking (rules version 2). Without terms the limits are named without
+ * numbers.
+ */
+export function receiptLateCancelText(terms: SettlementTerms | null | undefined, persons = 1): string {
+  return seatRuleText("cancelNow", terms ? topupLimitsOf(terms, Math.max(1, persons)) : undefined);
+}
 
 export const RECEIPT_DUTY_LABEL = "Ich lasse mir eine Taxameter-Quittung geben und lade sie nach der Fahrt hoch.";
 
 export const RECEIPT_MASKING_HINT =
   "Adressen, Kartennummer und Fahrername darfst du abdecken. Betrag, Datum, Uhrzeit und Taxi-Nummer müssen lesbar bleiben.";
 
-export function noShowDialogText(name: string): string {
-  return `${name} zahlt den Anteil nach dem Beleg.`;
+/** Initiator's no-show dialog (AGB § 8 Abs. 1 and 6): how the seat is settled and when someone counts as not shown up. */
+export function noShowDialogText(name: string | null | undefined): string {
+  const seat = name ? `Der Platz von ${name}` : "Der Platz dieser Person";
+  return `${seat} wird nach dem Taxibeleg abgerechnet wie ein Platz, der mitgefahren ist. ${noShowMarkRule()}`;
 }
+
+/** AGB § 4 Abs. 3: a fixed price only where the taxi tariff offers one. */
+export const FIXED_PRICE_TIP =
+  "Tipp: Bietet die Taxizentrale für deine Strecke einen Festpreis an, lass ihn dir bei der Bestellung nennen und trag ihn ein.";
 
 export function createRideSummary(input: {
   from: string;
@@ -310,9 +328,11 @@ export function createRideSummary(input: {
       `Richtpreis ${input.from} → ${input.to}: ${formatEuro(input.richtpreisCents)}. Anteil pro Platz: ${formatEuro(input.seatShareCents)}. ` +
       "So läuft die Abrechnung: Lass dir im Taxi eine Quittung vom Taxameter geben und fotografiere sie direkt nach der Fahrt in der App. " +
       "Wir verteilen den echten Preis gleichmäßig auf alle Plätze, auch auf deinen. " +
-      `Kostet das Taxi mehr als ${formatEuro(input.rCapCents)}, zahlen alle den Mehrbetrag zu gleichen Teilen, bis ${formatEuro(input.rMaxCents)}. ` +
-      "Du trägst nur deinen Platz. " +
-      "Tipp: Lass dir bei der Bestellung einen Festpreis der Taxizentrale nennen und trag ihn ein."
+      `Kostet das Taxi mehr als ${formatEuro(input.rCapCents)}, zahlen alle den Mehrbetrag zu gleichen Teilen, ` +
+      `bis zur Höchstgrenze von ${formatEuro(input.rMaxCents)}. ` +
+      "Du trägst den Anteil deiner eigenen und der frei gebliebenen Plätze, das Trinkgeld, Kosten nur für dich " +
+      `und was über ${formatEuro(input.rMaxCents)} liegt. ` +
+      FIXED_PRICE_TIP
     );
   }
   return (
@@ -320,7 +340,7 @@ export function createRideSummary(input: {
     "So läuft die Abrechnung: Lass dir im Taxi eine Quittung vom Taxameter geben und fotografiere sie direkt nach der Fahrt in der App. " +
     "Wir verteilen den echten Preis auf alle Plätze. " +
     `Bis 10 % über dem Richtpreis (hier ${formatEuro(input.rCapCents)}) tragen die Mitfahrer ihren Teil mit. Darüber trägst du den Rest selbst. ` +
-    "Tipp: Lass dir bei der Bestellung einen Festpreis nennen und trag ihn ein."
+    FIXED_PRICE_TIP
   );
 }
 
@@ -482,7 +502,8 @@ export function amountWarnings(input: {
   if (input.rMaxCents != null) {
     if (input.sharedCents > input.rMaxCents) {
       out.push(
-        `Über ${formatEuro(input.rMaxCents)} verteilen wir nicht automatisch. Wir prüfen den Beleg von Hand und melden uns, bevor jemand nachzahlt.`,
+        `Mehr als die Höchstgrenze von ${formatEuro(input.rMaxCents)} verteilen wir nicht, den Teil darüber trägst du. ` +
+          `Den Mehrbetrag über ${formatEuro(input.rCapCents)} teilen alle zu gleichen Teilen, auch du. Wir prüfen den Beleg vorher von Hand.`,
       );
     } else if (input.sharedCents > input.rCapCents) {
       out.push(
@@ -770,7 +791,7 @@ export function initiatorStatusText(input: {
   const split = v2 && input.payoutSplit && input.payoutSplit.perSeatLaterCents > 0 ? input.payoutSplit : null;
   const cappedNote = v2
     ? ` Den Teil über ${euro(input.rMaxCents)} trägst du.`
-    : " Über der Obergrenze trägst du den Rest.";
+    : " Über der Puffergrenze trägst du den Rest.";
   const payoutText = (cents: number | null | undefined) =>
     split
       ? ` Du bekommst jetzt voraussichtlich ${euro(split.nowCents)} und pro Platz ${euro(split.perSeatLaterCents)} mehr, sobald die Nachzahlungen da sind`
@@ -790,7 +811,7 @@ export function initiatorStatusText(input: {
       return (
         `Beleg eingereicht: ${euro(total)}, verteilt ${euro(capped ? input.countedCents : input.sharedCents)}.` +
         (capped ? cappedNote : "") +
-        (split ? " Den Mehrbetrag über der Obergrenze zahlen alle zu gleichen Teilen nach." : "") +
+        (split ? " Den Mehrbetrag über der Puffergrenze zahlen alle zu gleichen Teilen nach." : "") +
         " Wir prüfen ihn." +
         payoutText(input.expectedPayoutCents) +
         // formatDay already ends with a dot ("Mi, 16.12.")
@@ -814,7 +835,7 @@ export function initiatorStatusText(input: {
         (capped
           ? v2
             ? `Freigegeben: ${euro(input.countedCents)} (Beleg ${euro(input.sharedCents)}, den Teil über ${euro(input.rMaxCents)} trägst du).`
-            : `Freigegeben: ${euro(input.countedCents)} (Beleg ${euro(input.sharedCents)}, über der Obergrenze trägst du den Rest).`
+            : `Freigegeben: ${euro(input.countedCents)} (Beleg ${euro(input.sharedCents)}, über der Puffergrenze trägst du den Rest).`
           : `Freigegeben: ${euro(input.sharedCents)}.`) +
         (split ? `${payoutText(null)}.` : "") +
         (input.settleDueAt ? ` Auszahlung voraussichtlich ${formatDay(input.settleDueAt)}` : "")
@@ -1057,7 +1078,7 @@ export function riderTopupState(input: {
     return {
       title: "Nachbelastung angekündigt",
       text:
-        "Das Taxi war teurer als die Obergrenze. Den Mehrbetrag teilen sich alle Plätze gleich, auch der Initiator. " +
+        "Das Taxi war teurer als die Puffergrenze. Den Mehrbetrag teilen sich alle Plätze gleich, auch der Initiator. " +
         `Wir buchen ${formatEuro(cents)} von deiner hinterlegten Zahlungsart nach` +
         (input.chargeFromAt ? `, frühestens am ${formatDay(input.chargeFromAt)}` : "") +
         (input.chargeFromAt ? " Stimmt etwas nicht? Dann melde dich vorher." : ". Stimmt etwas nicht? Dann melde dich vorher."),
@@ -1096,7 +1117,7 @@ export function riderTopupState(input: {
         return {
           title: "Bitte nachzahlen",
           text:
-            "Das Taxi war teurer als die Obergrenze, den Mehrbetrag teilen sich alle Plätze gleich. " +
+            "Das Taxi war teurer als die Puffergrenze, den Mehrbetrag teilen sich alle Plätze gleich. " +
             `Von deiner Zahlungsart haben wir dafür nichts abgebucht. Bitte zahl ${amount}` +
             (t.due_at ? ` bis ${formatDeadline(t.due_at)}.` : ".") +
             " Schau dir vorher den Beleg an. Stimmt etwas nicht, melde dich bei uns.",

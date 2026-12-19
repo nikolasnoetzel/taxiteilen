@@ -122,7 +122,7 @@ describe("F13: the real admin card carries the v2 fields", () => {
     expect(preview.map((t) => t.amount_cents)).toEqual([518, 518, 518]);
   });
 
-  it("AdminReceipts shows the top-up confirmation, offers no 'Bis Obergrenze' and shows the abuse context", async () => {
+  it("AdminReceipts shows the top-up confirmation, offers no 'Bis Puffergrenze' and shows the abuse context", async () => {
     const card = await realCard(21000, 3);
     const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
     const { RevealedCard } = await import("@/components/settlement/AdminReceipts");
@@ -132,10 +132,10 @@ describe("F13: the real admin card carries the v2 fields", () => {
         <RevealedCard card={card as never} onDecided={vi.fn()} startedAt={Date.now()} shortcut={null} />
       </QueryClientProvider>,
     );
-    expect(screen.queryByText("Bis Obergrenze")).toBeNull();
+    expect(screen.queryByText("Bis Puffergrenze")).toBeNull();
     expect(screen.getByText("Höchstens verteilt")).toBeTruthy();
     expect(screen.getByText("Spanne laut Recherche")).toBeTruthy();
-    expect(screen.getByText("Initiator über Obergrenze (180 Tage)")).toBeTruthy();
+    expect(screen.getByText("Initiator über Puffergrenze (180 Tage)")).toBeTruthy();
     fireEvent.click(screen.getByText("Freigeben"));
     const box = screen.getByTestId("topup-confirm");
     expect(plain(box.textContent ?? "")).toMatch(/Buchung 1 \(1 P\.\): 5,18 €/);
@@ -153,7 +153,7 @@ describe("F13: the real admin card carries the v2 fields", () => {
       </QueryClientProvider>,
     );
     expect(screen.getByText("Bis Höchstgrenze verteilen")).toBeTruthy();
-    expect(screen.queryByText("Initiator über Obergrenze (180 Tage)")).toBeNull();
+    expect(screen.queryByText("Initiator über Puffergrenze (180 Tage)")).toBeNull();
   });
 });
 

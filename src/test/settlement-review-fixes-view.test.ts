@@ -55,7 +55,7 @@ describe("U4/U5: above the cap the distributed amount is min(F, R_cap)", () => {
 
   it("approved text shows the counted amount", () => {
     expect(plain(initiatorStatusText({ status: "approved", richtpreisCents: 15000, expectedAtRichtpreisCents: 11250, sharedCents: 19000, countedCents: 16500 })!))
-      .toBe("Freigegeben: 165,00 € (Beleg 190,00 €, über der Obergrenze trägst du den Rest).");
+      .toBe("Freigegeben: 165,00 € (Beleg 190,00 €, über der Puffergrenze trägst du den Rest).");
     expect(plain(initiatorStatusText({ status: "approved", richtpreisCents: 15000, expectedAtRichtpreisCents: 11250, sharedCents: 12000, countedCents: 12000 })!))
       .toBe("Freigegeben: 120,00 €.");
   });

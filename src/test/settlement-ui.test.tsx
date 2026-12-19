@@ -123,8 +123,15 @@ describe("PolicyNote (F.9)", () => {
     // Live copy (audit): "… bis zur Abfahrt. Bei Stornierung wird der Betrag einbehalten."
     expect(screen.getByText(/Bei Stornierung wird der Betrag einbehalten/)).toBeInTheDocument();
     rerender(<PolicyNote departureAt={soon} receipt />);
-    expect(screen.getByText(/zahlst du deinen Anteil nach dem Taxibeleg plus Gebühr/)).toBeInTheDocument();
+    // AGB § 8 Abs. 1: settled like a seat that rode along; without terms the limits are named without numbers
+    expect(screen.getByText(/rechnen wir deinen Platz nach dem Taxibeleg ab, als wärst du mitgefahren/)).toBeInTheDocument();
+    expect(screen.getByText(/höchstens den Höchstbetrag der Nachzahlung/)).toBeInTheDocument();
     expect(screen.queryByText(/einbehalten/)).not.toBeInTheDocument();
+    // with the frozen terms of a v2 ride (Kiel 160 €, 4 seats): Puffergrenze and Höchstbetrag of this booking
+    const kiel = settlementTerms(16000, 4);
+    rerender(<PolicyNote departureAt={soon} receipt terms={kiel} persons={2} />);
+    expect(screen.getByText(nb("Kostet das Taxi mehr als 192,00 €, zahlst du wie alle deinen Teil nach, höchstens 27,60 €."))).toBeInTheDocument();
+    expect(screen.getByText(/Wird dein Platz neu gebucht, bekommst du deinen Fahrtanteil zurück; die Servicegebühr bleibt bei uns\./)).toBeInTheDocument();
   });
 });
 

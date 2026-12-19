@@ -14,7 +14,7 @@ import { CANCEL_CUTOFF_HOURS } from "../_shared/policy.ts";
 import { dissolveRide } from "../_shared/money.ts";
 import { loadGroup, loadProfiles } from "../_shared/rides.ts";
 import { enqueueEmail, settlementTemplates, templates } from "../_shared/emails.ts";
-import { voidSettlementFirst } from "../_shared/settlement-io.ts";
+import { rideTopupLimits, voidSettlementFirst } from "../_shared/settlement-io.ts";
 import { alertVoidOnLiveRide } from "../_shared/settlement-flow.ts";
 
 async function markEventOnce(admin: ReturnType<typeof adminClient>, groupId: string, event: string): Promise<boolean> {
@@ -104,7 +104,7 @@ serve(handler(async (req) => {
           const email = profiles.get(m.user_id)?.email;
           if (email) {
             await enqueueEmail(admin, email, receipt
-              ? settlementTemplates.ride_locked_rider_receipt(emailCtx, group.meeting_point)
+              ? settlementTemplates.ride_locked_rider_receipt(emailCtx, group.meeting_point, rideTopupLimits(group, m.num_persons))
               : templates.ride_locked_rider(emailCtx, group.meeting_point), "ride_locked_rider");
           }
         }

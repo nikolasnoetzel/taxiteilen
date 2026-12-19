@@ -28,6 +28,7 @@ import {
   VOIDABLE_STATUSES,
 } from "./settlement.ts";
 import type { GroupContext } from "./rides.ts";
+import { type TopupInfo, topupLimitsOf } from "./settlement-copy.ts";
 
 /** Payment statuses whose money is still on the platform account (money.ts HELD_STATUSES). */
 export const HELD_PAYMENT_STATUSES = ["paid", "retained", "transfer_failed"];
@@ -173,6 +174,41 @@ export function termsOf(
     seatCapCents: settlement.seat_cap_cents,
     rMaxCents: rulesVersion === 2 ? settlement.r_max_cents ?? terms.rMaxCents : null,
   };
+}
+
+/**
+ * Puffergrenze and Höchstbetrag der Nachzahlung of a booking of `persons`
+ * for the rider mails (AGB § 5 Abs. 8, § 8 Abs. 1), from the terms frozen on
+ * the ride row (loadGroup selects *), computed like join-ride does for the
+ * Checkout. null for fixed and version 1 rides (no top-up). undefined when a
+ * version 2 row cannot be read: the mail then names the limits without
+ * numbers, it never fails over them.
+ */
+export function rideTopupLimits(
+  group: Partial<ReceiptGroupFields> & { seats_total?: number | null; seat_price_cents?: number | null },
+  persons: number | null | undefined,
+): TopupInfo {
+  if (!isReceiptRide(group)) return null;
+  try {
+    if (rulesVersionOf(group.settlement_rules_version ?? 1) !== 2) return null;
+    if (!group.richtpreis_cents || !group.seat_cap_cents || !group.seat_price_cents || !group.seats_total || !persons) {
+      return undefined;
+    }
+    const terms = settlementTerms(Number(group.richtpreis_cents), Number(group.seats_total), Number(group.fee_pct ?? 15),
+      Number(group.buffer_pct), {
+        rulesVersion: 2,
+        topupMaxPct: group.topup_max_pct ?? undefined,
+        topupMinCents: group.topup_min_cents ?? undefined,
+      });
+    const limits = topupLimitsOf(
+      { ...terms, seatShareCents: Number(group.seat_price_cents), seatCapCents: Number(group.seat_cap_cents) },
+      Number(persons),
+    );
+    return limits ?? undefined;
+  } catch (err) {
+    console.warn("rideTopupLimits: terms not readable, mail without top-up numbers", { error: (err as Error).message });
+    return undefined;
+  }
 }
 
 // ---------------------------------------------------------------------------

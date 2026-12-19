@@ -12,7 +12,7 @@ import { isFreeCancellation } from "../_shared/policy.ts";
 import { expireCheckout, refundPayment, PaymentRow } from "../_shared/money.ts";
 import { loadGroup, loadProfile, firstName } from "../_shared/rides.ts";
 import { enqueueEmail, settlementTemplates, templates } from "../_shared/emails.ts";
-import { isReceiptRide } from "../_shared/settlement-io.ts";
+import { isReceiptRide, rideTopupLimits } from "../_shared/settlement-io.ts";
 
 /** The seat or its payment changed while we were cancelling (webhook, dissolve, second tab). */
 function changedMeanwhile(): ApiError {
@@ -131,8 +131,11 @@ serve(handler(async (req) => {
   // point: a notification problem (e.g. a missing profile) must not answer it
   // with an error — the rider would retry and get not_a_member for a seat
   // that is already cancelled.
+  // Receipt rides name the Puffergrenze and the Höchstbetrag der Nachzahlung
+  // of this booking (AGB § 8 Abs. 1); rideTopupLimits never throws.
   const lateMail = isReceiptRide(group as { settlement_model?: string | null })
-    ? settlementTemplates.cancelled_late_receipt
+    ? (ctx: typeof emailCtx, amountCents: number) =>
+      settlementTemplates.cancelled_late_receipt(ctx, amountCents, rideTopupLimits(group, membership.num_persons))
     : templates.cancelled_late;
   try {
     const riderProfile = await loadProfile(admin, user.id);

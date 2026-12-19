@@ -37,7 +37,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   topup_already_paid: "Diese Nachzahlung ist schon bezahlt. Danke!",
   topup_not_found: "Diese Nachzahlung gibt es nicht oder sie gehört zu einem anderen Konto.",
   topup_confirmation_required:
-    "Der Betrag liegt über der Obergrenze. Bitte bestätige die Nachbelastung und prüfe, ob Datum, Uhrzeit, Start und Ziel auf dem Beleg zur Fahrt passen.",
+    "Der Betrag liegt über der Puffergrenze. Bitte bestätige die Nachbelastung und prüfe, ob Datum, Uhrzeit, Start und Ziel auf dem Beleg zur Fahrt passen.",
   decision_not_allowed: "Diese Entscheidung passt nicht zu den Regeln dieser Fahrt.",
   // Admin: Nachzahlungen (admin-topup-action)
   action_not_allowed: "Das geht im jetzigen Zustand der Nachzahlung nicht. Bitte lade die Liste neu.",

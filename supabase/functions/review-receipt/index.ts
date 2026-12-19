@@ -559,7 +559,7 @@ async function alertTopupPattern(admin: SupabaseClient, group: ReceiptGroup): Pr
       .filter((r) => (r.counted_amount_cents ?? 0) > r.r_cap_cents).length;
     if (above >= 2) {
       await adminAlert(admin, "topup_initiator_pattern", [
-        `Die Initiator:in dieser Fahrt hat in ${TOPUP_PATTERN_DAYS} Tagen ${above} Belege über der Obergrenze eingereicht.`,
+        `Die Initiator:in dieser Fahrt hat in ${TOPUP_PATTERN_DAYS} Tagen ${above} Belege über der Puffergrenze eingereicht.`,
         "Belege und Fahrten gemeinsam prüfen (Missbrauch, Amendment 20).",
       ], group.id);
     }

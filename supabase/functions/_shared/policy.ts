@@ -21,6 +21,15 @@ export const PENDING_PAYMENT_TTL_MINUTES = 45;
 export const MIN_LEAD_TIME_MINUTES = 60;
 /** Strikes until an initiator is blocked (P5). */
 export const STRIKES_UNTIL_BLOCKED = 3;
+/**
+ * AGB receipt-2 § 8 Abs. 6: a rider counts as not having shown up when not at
+ * the meeting point within this many minutes after the agreed departure time.
+ * With a delayed flight (flight number entered, ride from the airport) the
+ * wait ends this many minutes after the landing ...
+ */
+export const NO_SHOW_WAIT_MINUTES = 15;
+/** ... but at the latest this many minutes after the agreed departure time (§ 8 Abs. 6). */
+export const NO_SHOW_WAIT_MAX_MINUTES = 60;
 
 export function hoursToDeparture(departureAtIso: string, now: Date = new Date()): number {
   return (new Date(departureAtIso).getTime() - now.getTime()) / 3_600_000;

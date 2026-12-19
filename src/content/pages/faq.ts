@@ -3,7 +3,7 @@ import type { FaqPageContent } from "../types";
 /** /faq. Answers with numbers use placeholders; rules from docs/policies.md. */
 const faq: FaqPageContent = {
   status: "ready",
-  updated: "2026-12-17",
+  updated: "2026-12-19",
   seo: {
     title: "Fragen und Antworten zum Taxi teilen | TaxiTeilen",
     description:
@@ -46,7 +46,7 @@ const faq: FaqPageContent = {
         },
         {
           q: "Was ist, wenn das Taxi am Ende mehr oder weniger kostet?",
-          a: "Den Fahrer zahlt der Initiator. Abgerechnet wird der echte Preis laut Beleg, geteilt durch alle Plätze. Zeigt der Taxameter weniger als den Richtpreis, bekommst du mehr zurück. Bis zum Richtpreis plus {buffer_percent} deckt der Puffer alles ab. Wird es noch teurer, teilen alle den Mehrbetrag zu gleichen Teilen, höchstens bis zum {topup_limit}n des Richtpreises; deinen Teil davon buchen wir von deiner gespeicherten Karte nach. Jeden Beleg über dem Puffer prüfen wir von Hand, und du kannst ihn vorher ansehen und dich melden.",
+          a: "Den Fahrer zahlt der Initiator. Abgerechnet wird der echte Preis laut Beleg, geteilt durch alle Plätze. Zeigt der Taxameter weniger als den Richtpreis, bekommst du mehr zurück. Bis zum Richtpreis plus {buffer_percent} deckt der Puffer alles ab. Wird es noch teurer, teilen alle den Mehrbetrag zu gleichen Teilen, höchstens bis zum {topup_limit}n des Richtpreises; deinen Teil davon buchen wir von deiner gespeicherten Karte nach. Jeden Beleg prüft ein Mitarbeiter, bevor abgerechnet wird, und du kannst ihn vorher ansehen und dich melden.",
         },
         {
           q: "Wie viele Plätze hat eine Fahrt?",
@@ -58,7 +58,7 @@ const faq: FaqPageContent = {
         },
         {
           q: "Was zahlt der Initiator?",
-          a: "Er zahlt das Taxi direkt beim Fahrer, lädt danach ein Foto vom Taxibeleg hoch und bekommt frühestens 48 Stunden nach der Abfahrt die Anteile der Mitfahrer. Eine Servicegebühr zahlt er nicht. Den Taxipreis trägt er zu gleichen Teilen wie alle anderen, bei vier Plätzen von Kiel zum Flughafen und {HAM:kiel.richtpreis_to_hub} also {HAM:kiel.p4_seat}. Wird das Taxi teurer, teilen alle den Mehrbetrag zu gleichen Teilen, bis zur Höchstgrenze von {HAM:kiel.max_fare_to_hub} automatisch; was darüber liegt, prüfen wir und entscheiden im Einzelfall. Einen freien Platz trägt er mit. Um eine Fahrt anzulegen, richtest du einmal ein Auszahlungskonto bei unserem Zahlungsdienstleister Stripe ein.",
+          a: "Er zahlt das Taxi direkt beim Fahrer, lädt danach ein Foto vom Taxibeleg hoch und bekommt frühestens 48 Stunden nach der Abfahrt die Anteile der Mitfahrer. Eine Servicegebühr zahlt er nicht. Den Taxipreis trägt er zu gleichen Teilen wie alle anderen, bei vier Plätzen von Kiel zum Flughafen und {HAM:kiel.richtpreis_to_hub} also {HAM:kiel.p4_seat}. Kostet das Taxi mehr als die Puffergrenze von {HAM:kiel.cap_to_hub}, teilen alle den Mehrbetrag zu gleichen Teilen, bis zur Höchstgrenze von {HAM:kiel.max_fare_to_hub}. Was darüber liegt, trägt der Initiator; auf die Mitfahrenden wird nie mehr als die Höchstgrenze verteilt. Einen freien Platz trägt er mit, ebenso das Trinkgeld und Kosten nur für ihn. Um eine Fahrt anzulegen, richtest du einmal ein Auszahlungskonto bei unserem Zahlungsdienstleister Stripe ein.",
         },
         {
           q: "Wie bezahle ich?",
@@ -76,11 +76,11 @@ const faq: FaqPageContent = {
       items: [
         {
           q: "Kann ich stornieren?",
-          a: "Bis 24 Stunden vor der Abfahrt kostenlos, du bekommst alles zurück, was du bezahlt hast. Danach behalten wir den Betrag ein: Dein Anteil am echten Taxipreis geht an den Initiator, der mit dir geplant hat, die Gebühr bleibt bei uns, den übrigen Puffer bekommst du zurück.",
+          a: "Bis 24 Stunden vor der Abfahrt kostenlos, du bekommst alles zurück, was du bezahlt hast. Stornierst du später, rechnen wir deinen Platz nach dem Taxibeleg ab, als wärst du mitgefahren. Was von deiner Vorauszahlung nicht gebraucht wird, bekommst du zurück. Kostet das Taxi mehr als die Puffergrenze (Richtpreis plus {buffer_percent}), zahlst du wie alle deinen Teil nach, höchstens den Höchstbetrag der Nachzahlung, den wir dir bei der Buchung nennen. Wird dein Platz neu gebucht, bekommst du deinen Fahrtanteil zurück; die Servicegebühr bleibt bei uns.",
         },
         {
           q: "Was passiert, wenn ich zur Abfahrt nicht komme?",
-          a: "Das gilt wie eine späte Stornierung: Dein Anteil am echten Taxipreis geht an den Initiator, die Gebühr bleibt bei uns, den übrigen Puffer bekommst du zurück. Der Initiator kann das bis 48 Stunden nach der Abfahrt melden. Du bekommst dann eine E-Mail und kannst widersprechen, wenn es nicht stimmt.",
+          a: "Dann rechnen wir deinen Platz nach dem Taxibeleg ab, als wärst du mitgefahren. Was von deiner Vorauszahlung nicht gebraucht wird, bekommst du zurück. Kostet das Taxi mehr als die Puffergrenze (Richtpreis plus {buffer_percent}), zahlst du wie alle deinen Teil nach, höchstens den Höchstbetrag der Nachzahlung, den wir dir bei der Buchung nennen. Nicht erschienen ist, wer nicht innerhalb von {wait_minutes} nach der Abfahrtszeit am Treffpunkt ist. Hast du bei einer Fahrt vom Flughafen deine Flugnummer eingetragen und landet dein Flug später, endet die Wartezeit {wait_minutes} nach der Landung, spätestens {wait_max_minutes} nach der Abfahrtszeit. Der Initiator kann das bis 48 Stunden nach der Abfahrt melden. Du bekommst dann eine E-Mail und kannst widersprechen, wenn es nicht stimmt.",
         },
         {
           q: "Was passiert, wenn der Initiator absagt?",
@@ -98,7 +98,7 @@ const faq: FaqPageContent = {
         },
         {
           q: "Was ist, wenn mein Flug Verspätung hat?",
-          a: "Trag deine Flugnummer in der Fahrt ein, damit die anderen wissen, wann du landest. Wird es später, sag im Gruppenchat Bescheid. Kommst du gar nicht, gilt das wie eine späte Stornierung, und dein Anteil wird nicht erstattet. Plan deshalb beim Anlegen oder Buchen etwas Puffer zwischen Landung und Abfahrt ein.",
+          a: "Trag deine Flugnummer in der Fahrt ein, damit die anderen wissen, wann du landest. Landet dein Flug später, wartet die Gruppe bis {wait_minutes} nach der Landung, spätestens bis {wait_max_minutes} nach der Abfahrtszeit. Wird es noch später, sag im Gruppenchat Bescheid; eine längere Wartezeit könnt ihr dort vereinbaren. Kommst du gar nicht, rechnen wir deinen Platz wie bei einer späten Stornierung nach dem Taxibeleg ab. Plan deshalb beim Anlegen oder Buchen etwas Puffer zwischen Landung und Abfahrt ein.",
         },
       ],
     },

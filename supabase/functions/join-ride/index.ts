@@ -306,7 +306,7 @@ serve(handler(async (req) => {
   let content: ReturnType<typeof checkoutContent>;
   try {
     // v2: the consent names the most this booking can be charged later (D2.A4 invariant 8).
-    let v2: { capFareCents: number; maxTopupCents: number } | null = null;
+    let v2: { capFareCents: number; maxFareCents: number; maxTopupCents: number } | null = null;
     if (receipt && rulesVersion === 2) {
       const terms = settlementTerms(Number(settlement.richtpreis_cents), Number(group.seats_total), Number(settlement.fee_pct ?? 15),
         Number(settlement.buffer_pct), {
@@ -315,7 +315,7 @@ serve(handler(async (req) => {
           topupMinCents: settlement.topup_min_cents ?? undefined,
         });
       const frozen = { ...terms, seatShareCents: group.seat_price_cents, seatCapCents: Number(settlement.seat_cap_cents) };
-      v2 = { capFareCents: terms.rCapCents, maxTopupCents: maxTopup(frozen, productPersons) };
+      v2 = { capFareCents: terms.rCapCents, maxFareCents: Number(terms.rMaxCents), maxTopupCents: maxTopup(frozen, productPersons) };
     }
     content = checkoutContent({
       model: receipt ? "receipt" : "fixed",

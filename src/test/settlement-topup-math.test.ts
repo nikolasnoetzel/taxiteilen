@@ -388,7 +388,7 @@ describe("Checkout of a rules version 2 ride (C.1)", () => {
     model: "receipt" as const, routeName: "Kiel → Hamburg Airport", persons: 1, amountCents: charge.amount_cents,
     shareCents: charge.share_cents, feeCents: charge.fee_cents, bufferCents: charge.buffer_cents, feePct: 15,
     freeCancellation: true, siteUrl: "https://www.taxi-teilen.de", rulesVersion: 2 as const,
-    capFareCents: KIEL.rCapCents, maxTopupCents: maxTopup(KIEL, 1), consentVersion: "topup-1",
+    capFareCents: KIEL.rCapCents, maxFareCents: KIEL.rMaxCents!, maxTopupCents: maxTopup(KIEL, 1), consentVersion: "topup-1",
   };
 
   it("saves the payment method for this ride (setup_future_usage off_session) and names the maximum", () => {
@@ -408,6 +408,31 @@ describe("Checkout of a rules version 2 ride (C.1)", () => {
 
   it("a v2 Checkout without the maximum is refused", () => {
     expect(() => checkoutContent({ ...input, maxTopupCents: undefined })).toThrow(/maxTopupCents/);
+  });
+
+  it("P12: the top-up hint names the Puffergrenze, the Höchstgrenze and the Höchstbetrag (AGB § 5 Abs. 3 and 8)", () => {
+    const submit = checkoutContent(input).custom_text!.submit.message.replace(/\u00a0/g, " ");
+    expect(submit).toContain(
+      "Kostet das Taxi mehr als 192,00 €, teilen sich alle Plätze den Mehrbetrag zu gleichen Teilen, auch die des Initiators, " +
+        "bis zu einem Fahrpreis von 240,00 €. Deinen Teil buchen wir dann nach, höchstens 13,80 €.",
+    );
+    // Stripe limits custom_text messages to 1200 characters
+    expect(submit.length).toBeLessThanOrEqual(1200);
+    expect(() => checkoutContent({ ...input, maxFareCents: undefined })).toThrow(/maxFareCents/);
+    expect(() => checkoutContent({ ...input, maxFareCents: KIEL.rCapCents - 1 })).toThrow(/maxFareCents/);
+  });
+
+  it("P12: the late cancellation note of a v2 ride mentions the possible top-up; the AGB reference stays", () => {
+    const late = checkoutContent({ ...input, freeCancellation: false });
+    expect(late.line_items[0].price_data.product_data.description).toContain(
+      "Weniger als 24 Stunden bis zur Abfahrt: Stornierst du, rechnen wir deinen Platz trotzdem nach dem Taxibeleg ab; eine Nachzahlung ist möglich.",
+    );
+    expect(late.custom_text!.terms_of_service_acceptance.message).toContain("insbesondere § 5 (Abrechnung nach Beleg).");
+    const v1 = checkoutContent({
+      ...input, freeCancellation: false, rulesVersion: undefined, capFareCents: undefined, maxFareCents: undefined, maxTopupCents: undefined,
+    });
+    expect(v1.line_items[0].price_data.product_data.description).toMatch(/nach dem Taxibeleg ab\.$/);
+    expect(v1.line_items[0].price_data.product_data.description).not.toMatch(/Nachzahlung/);
   });
 
   it("the platform webhook receives the PaymentIntent events of top-ups", () => {

@@ -48,7 +48,7 @@ serve(handler(async (req) => {
       ![1, 2].includes(next.settlement_rules_version) || !Number.isInteger(next.topup_min_cents);
     if (pairBroken) {
       throw new ApiError("config_invalid", 400,
-        `Die Obergrenze der Nachbelastung muss mindestens 100 % plus Puffer und höchstens ${TOPUP_MAX_PCT_LIMIT} % betragen.`);
+        `Die Höchstgrenze muss mindestens 100 % plus Puffer und höchstens ${TOPUP_MAX_PCT_LIMIT} % des Richtpreises betragen.`);
     }
   }
 

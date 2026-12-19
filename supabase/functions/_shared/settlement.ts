@@ -1339,7 +1339,7 @@ export const CHECK_DEFS = {
   duplicate_exact: { severity: "hard", label: "Gleiche Datei schon bei anderer Fahrt" },
   duplicate_content: { severity: "hard", label: "Gleicher Beleg schon bei anderer Fahrt" },
   duplicate_near: { severity: "soft", label: "Ähnliches Bild bei anderer Fahrt (Hinweis)" },
-  amount_within_cap: { severity: "hard", label: "Höchstens Obergrenze (Richtpreis + Puffer), darüber nur mit Admin" },
+  amount_within_cap: { severity: "hard", label: "Höchstens Puffergrenze (Richtpreis + Puffer), darüber nur mit Admin" },
   amount_within_topup_limit: { severity: "hard", label: "Höchstens 1,5-facher Richtpreis" },
   amount_within_quote: { severity: "hard", label: "Höchstens zugesagter Preis + 5 %" },
   amount_plausible: { severity: "hard", label: "Passt zu echten Fahrten dieser Strecke" },

@@ -6,6 +6,7 @@ import { formatEuro } from "./pricing.ts";
 import { siteUrl, supportEmail } from "./config.ts";
 import { PAYOUT_DELAY_HOURS, STRIKES_UNTIL_BLOCKED } from "./policy.ts";
 import { EMAIL_CHANGE_CODE_TTL_MINUTES, isOptionalMail, maskEmail, shouldSendMail } from "./account.ts";
+import { riderWaitingText, seatRuleText, type TopupInfo, topupLimitSentence } from "./settlement-copy.ts";
 import {
   type Block,
   both,
@@ -970,7 +971,7 @@ const ALERT_LABEL: Record<SettlementAlertKind, string> = {
   topup_duplicate_refunded: "Doppelte Nachzahlung erstattet",
   topup_error: "Nachbelastung hängt",
   topup_capped: "Nachbelastung gekürzt (Mitteilung oder Einwilligung)",
-  topup_initiator_pattern: "Initiator: wiederholt Belege über der Obergrenze",
+  topup_initiator_pattern: "Initiator: wiederholt Belege über der Puffergrenze",
   other: "Hinweis",
 };
 
@@ -1099,7 +1100,7 @@ export const settlementTemplates = {
     if (topup > 0) facts.push({ label: "Nachbelastung", value: formatEuro(topup), wide: true, big: true });
     else facts.push({ label: "Zurück an dich (voraussichtlich)", value: refund, wide: true, big: true });
     const topupText = topup > 0
-      ? t`Das Taxi hat laut Beleg ${strong(formatEuro(a.totalCents ?? a.sharedCents))} gekostet, mehr als die Obergrenze von ${formatEuro(a.rCapCents)}. Den Mehrbetrag teilen sich alle Plätze gleich, auch der Initiator. Dein Anteil: ${formatEuro(a.shareCents)} plus ${formatEuro(a.feeCents)} Servicegebühr. Bezahlt hast du ${formatEuro(a.upfrontCents ?? 0)}, wir buchen also ${strong(formatEuro(topup))} von deiner hinterlegten Zahlungsart nach${a.chargeDateLabel ? `, frühestens am ${a.chargeDateLabel}` : ""}.`
+      ? t`Das Taxi hat laut Beleg ${strong(formatEuro(a.totalCents ?? a.sharedCents))} gekostet, mehr als die Puffergrenze von ${formatEuro(a.rCapCents)}. Den Mehrbetrag teilen sich alle Plätze gleich, auch der Initiator. Dein Anteil: ${formatEuro(a.shareCents)} plus ${formatEuro(a.feeCents)} Servicegebühr. Bezahlt hast du ${formatEuro(a.upfrontCents ?? 0)}, wir buchen also ${strong(formatEuro(topup))} von deiner hinterlegten Zahlungsart nach${a.chargeDateLabel ? `, frühestens am ${a.chargeDateLabel}` : ""}.`
       : null;
     const blocks: Block[] = [
       topupText ? para(topupText) : noReceipt
@@ -1260,7 +1261,7 @@ export const settlementTemplates = {
       ]),
     ];
     if (topup > 0) {
-      blocks.push(para(t`Das Taxi war teurer als die Obergrenze. Alle teilen den Mehrbetrag zu gleichen Teilen. Wir haben ${strong(formatEuro(topup))} von deiner hinterlegten Zahlungsart nachgebucht.`));
+      blocks.push(para(t`Das Taxi war teurer als die Puffergrenze. Alle teilen den Mehrbetrag zu gleichen Teilen. Wir haben ${strong(formatEuro(topup))} von deiner hinterlegten Zahlungsart nachgebucht.`));
     }
     if (a.refundCents > 0) {
       const expected = a.refundState === "waiting" ? dateLabelDe(a.refundExpectedOn) : "";
@@ -1337,14 +1338,14 @@ export const settlementTemplates = {
   settlement_capped_initiator(ctx: RideEmailContext, groupId: string, capCents: number): Rendered {
     const cap = formatEuro(capCents);
     return renderMail({
-      subject: "Dein Beleg lag über der Obergrenze",
+      subject: "Dein Beleg lag über der Puffergrenze",
       preheader: `Wir können höchstens ${cap} auf alle Plätze verteilen.`,
-      kicker: { label: "Obergrenze", tone: "warning" },
-      headline: "Dein Beleg lag über der Obergrenze",
+      kicker: { label: "Puffergrenze", tone: "warning" },
+      headline: "Dein Beleg lag über der Puffergrenze",
       blocks: [
         para(t`Wir können höchstens ${strong(cap)} auf alle Plätze verteilen (Richtpreis plus 10 %). Den Rest trägst du selbst.`),
         trip(ctx, [{ label: "Höchstens verteilt", value: cap, wide: true }]),
-        note(t`Lass dir vorher einen Festpreis von der Zentrale nennen und trag ihn ein.`, { label: "Tipp für das nächste Mal" }),
+        note(t`Bietet die Taxizentrale für deine Strecke einen Festpreis an, lass ihn dir bei der Bestellung nennen und trag ihn ein.`, { label: "Tipp für das nächste Mal" }),
         button("Zur Fahrt", settlementUrl(groupId)),
       ],
       reason: WHY.initiator,
@@ -1361,7 +1362,7 @@ export const settlementTemplates = {
     const now = formatEuro(a.collectedNowCents);
     const per = formatEuro(a.topupShareCents);
     const blocks: Block[] = [
-      para(t`Dein Beleg lag über der Obergrenze. Alle zahlen den Mehrbetrag zu gleichen Teilen, auch du für deinen Platz.`),
+      para(t`Dein Beleg lag über der Puffergrenze. Alle zahlen den Mehrbetrag zu gleichen Teilen, auch du für deinen Platz.`),
       trip(ctx, [{ label: "Kommt mit der Abrechnung", value: now, wide: true, big: true }]),
       para(a.riders > 0 && a.topupShareCents > 0
         ? t`Du bekommst ${strong(now)} mit der Abrechnung und dazu je ${strong(per)}, sobald die Nachzahlungen der Mitfahrer da sind.`
@@ -1375,7 +1376,7 @@ export const settlementTemplates = {
     }
     blocks.push(button("Zur Fahrt", settlementUrl(groupId)));
     return renderMail({
-      subject: "Dein Beleg lag über der Obergrenze",
+      subject: "Dein Beleg lag über der Puffergrenze",
       preheader: "Alle teilen den Mehrbetrag zu gleichen Teilen.",
       kicker: { label: "Nachbelastung", tone: "neutral" },
       headline: "Alle teilen den Mehrbetrag",
@@ -1403,11 +1404,11 @@ export const settlementTemplates = {
     if (variant === "not_notified") {
       return renderMail({
         subject: `Mehrkosten laut Taxibeleg: dein Anteil ${amount}`,
-        preheader: `Das Taxi war teurer als die Obergrenze. Bitte zahl deinen Anteil bis ${dueLabel}.`,
+        preheader: `Das Taxi war teurer als die Puffergrenze. Bitte zahl deinen Anteil bis ${dueLabel}.`,
         kicker: { label: "Nachzahlung", tone: "neutral" },
-        headline: "Das Taxi war teurer als die Obergrenze",
+        headline: "Das Taxi war teurer als die Puffergrenze",
         blocks: [
-          para(t`Laut geprüftem Taxibeleg hat die Fahrt mehr gekostet als die Obergrenze. Den Mehrbetrag teilen sich alle Plätze zu gleichen Teilen, auch der Initiator. Dein Anteil mit Servicegebühr: ${strong(amount)}.`),
+          para(t`Laut geprüftem Taxibeleg hat die Fahrt mehr gekostet als die Puffergrenze. Den Mehrbetrag teilen sich alle Plätze zu gleichen Teilen, auch der Initiator. Dein Anteil mit Servicegebühr: ${strong(amount)}.`),
           para(t`Wir haben dafür noch nichts von deiner Zahlungsart abgebucht. Bitte zahl ${strong(amount)} bis ${strong(dueLabel)} über diesen Link.`),
           trip(ctx, [{ label: "Dein Anteil", value: amount, wide: true, big: true }]),
           button("Jetzt bezahlen", topupUrl(topupId)),
@@ -1438,7 +1439,7 @@ export const settlementTemplates = {
       kicker: { label: "Nachzahlung", tone: "warning" },
       headline: "Bitte zahl deinen Anteil nach",
       blocks: [
-        para(t`Das Taxi war teurer als die Obergrenze, alle teilen den Mehrbetrag. Die Nachbuchung von deiner Zahlungsart hat nicht geklappt. Bitte zahl ${strong(amount)} bis ${strong(dueLabel)} über diesen Link.`),
+        para(t`Das Taxi war teurer als die Puffergrenze, alle teilen den Mehrbetrag. Die Nachbuchung von deiner Zahlungsart hat nicht geklappt. Bitte zahl ${strong(amount)} bis ${strong(dueLabel)} über diesen Link.`),
         trip(ctx, [{ label: "Offen", value: amount, wide: true, big: true }]),
         button("Jetzt bezahlen", topupUrl(topupId)),
         fine(t`Bis die Nachzahlung da ist, kannst du keine neuen Fahrten buchen oder anlegen.`),
@@ -1521,10 +1522,23 @@ export const settlementTemplates = {
 
   // ----- F.9: receipt-ride versions of existing mails -----
 
-  /** join_confirmed for receipt rides: today's amount first (N.1), the expected amount below. */
-  join_confirmed_receipt(ctx: RideEmailContext, amountCents: number, expectedCents: number, freeCancel = true): Rendered {
+  /**
+   * join_confirmed for receipt rides: today's amount first (N.1), the expected
+   * amount below. `limits` (rules version 2) names the Puffergrenze and the
+   * Höchstbetrag der Nachzahlung (AGB § 5 Abs. 8). Only null (version 1, no
+   * top-up) keeps the promise that the upfront payment is the most the rider
+   * pays; unknown limits (undefined) are named without numbers.
+   */
+  join_confirmed_receipt(
+    ctx: RideEmailContext,
+    amountCents: number,
+    expectedCents: number,
+    freeCancel = true,
+    limits?: TopupInfo,
+  ): Rendered {
     const amount = formatEuro(amountCents);
     const expected = formatEuro(expectedCents);
+    const topup = topupLimitSentence(limits);
     return renderMail({
       subject: `Du bist dabei: ${ctx.routeName}`,
       preheader: `Deine Zahlung über ${amount} ist eingegangen, dein Platz ist reserviert.`,
@@ -1533,18 +1547,18 @@ export const settlementTemplates = {
       blocks: [
         para(t`Deine Zahlung über ${strong(amount)} ist eingegangen. Dein Platz für diese Fahrt ist reserviert.`),
         trip(ctx, [{ label: "Heute bezahlt", value: amount, big: true }, { label: "Voraussichtlich", value: expected }]),
-        para(t`Abgerechnet wird nach dem Taxibeleg. Voraussichtlich zahlst du ${strong(expected)}, den Rest bekommst du nach der Fahrt zurück. Mehr als ${amount} zahlst du nie.`),
-        note(freeCancel
-          ? t`Kostenlos stornieren kannst du bis 24 Stunden vor Abfahrt. Danach zahlst du deinen Anteil nach dem Taxibeleg plus Gebühr. Den Puffer und was nicht gebraucht wird, bekommst du zurück.`
-          : t`Weniger als 24 Stunden vor Abfahrt: Stornierst du jetzt, zahlst du deinen Anteil nach dem Taxibeleg plus Gebühr. Den Puffer und was nicht gebraucht wird, bekommst du zurück. Wird dein Platz neu gebucht, bekommst du auch deinen Anteil zurück.`),
+        para(limits === null
+          ? t`Abgerechnet wird nach dem Taxibeleg. Voraussichtlich zahlst du ${strong(expected)}, den Rest bekommst du nach der Fahrt zurück. Mehr als ${amount} zahlst du nie.`
+          : t`Abgerechnet wird nach dem Taxibeleg. Voraussichtlich zahlst du ${strong(expected)}, was vom Puffer nicht gebraucht wird, bekommst du nach der Fahrt zurück.${topup ? ` ${topup}` : ""}`),
+        note(t`${seatRuleText(freeCancel ? "cancelLater" : "cancelNow", limits)}`),
         button("Zur Fahrt", ctx.rideUrl),
       ],
       reason: WHY.rider,
     });
   },
 
-  /** cancelled_late for receipt rides (P2): nothing is final before the receipt. */
-  cancelled_late_receipt(ctx: RideEmailContext, amountCents: number): Rendered {
+  /** cancelled_late for receipt rides (P2): nothing is final before the receipt (AGB § 8 Abs. 1 and 3). */
+  cancelled_late_receipt(ctx: RideEmailContext, amountCents: number, limits?: TopupInfo): Rendered {
     const amount = formatEuro(amountCents);
     return renderMail({
       subject: `Storno erhalten: ${ctx.routeName}`,
@@ -1554,14 +1568,14 @@ export const settlementTemplates = {
       blocks: [
         para(t`Deine Teilnahme an dieser Fahrt wurde storniert.`),
         trip(ctx, [{ label: "Bezahlt", value: amount }]),
-        para(t`Weniger als 24 Stunden vor Abfahrt: Du zahlst deinen Anteil nach dem Taxibeleg plus Gebühr. Den Puffer und was nicht gebraucht wird, bekommst du zurück. Wird dein Platz neu gebucht, bekommst du auch deinen Anteil zurück.`),
+        para(t`${seatRuleText("cancelled", limits)}`),
       ],
       reason: WHY.rider,
     });
   },
 
-  /** ride_locked_rider for receipt rides. */
-  ride_locked_rider_receipt(ctx: RideEmailContext, meetingPoint: string | null): Rendered {
+  /** ride_locked_rider for receipt rides: waiting time and no-show rule (AGB § 8 Abs. 1 and 6). */
+  ride_locked_rider_receipt(ctx: RideEmailContext, meetingPoint: string | null, limits?: TopupInfo): Rendered {
     const meeting = meetingPoint ? oneLine(meetingPoint) : "";
     return renderMail({
       subject: `Fahrt ist fix: ${ctx.routeName}`,
@@ -1571,7 +1585,7 @@ export const settlementTemplates = {
       blocks: [
         para(t`Deine Fahrt ist jetzt verbindlich. Abgerechnet wird nach dem Taxibeleg, den Rest bekommst du nach der Fahrt zurück.`),
         trip(ctx, meeting ? [{ label: "Treffpunkt", value: meeting, wide: true }] : []),
-        note(t`Bitte sei pünktlich. Erscheinst du nicht, zahlst du deinen Anteil nach dem Beleg plus Gebühr; der Puffer kommt zurück.`),
+        note(t`Bitte sei pünktlich. ${riderWaitingText()} ${seatRuleText("noShowIf", limits)}`),
         button("Details & Gruppenchat", ctx.rideUrl),
       ],
       reason: WHY.rider,
@@ -1618,8 +1632,8 @@ export const settlementTemplates = {
     });
   },
 
-  /** no_show_marked for receipt rides. */
-  no_show_marked_receipt(ctx: RideEmailContext, groupId: string, amountCents: number): Rendered {
+  /** no_show_marked for receipt rides (AGB § 8 Abs. 1 and 6). */
+  no_show_marked_receipt(ctx: RideEmailContext, groupId: string, amountCents: number, limits?: TopupInfo): Rendered {
     const amount = formatEuro(amountCents);
     return renderMail({
       subject: `Nichterscheinen vermerkt: ${ctx.routeName}`,
@@ -1627,7 +1641,7 @@ export const settlementTemplates = {
       kicker: { label: "Nichterscheinen", tone: "warning" },
       headline: "Nichterscheinen vermerkt",
       blocks: [
-        para(t`Der Initiator hat vermerkt, dass du bei dieser Fahrt nicht erschienen bist. Du zahlst deinen Anteil nach dem Beleg plus Gebühr; der Puffer kommt zurück.`),
+        para(t`Der Initiator hat vermerkt, dass du bei dieser Fahrt nicht erschienen bist. ${seatRuleText("noShowMarked", limits)}`),
         trip(ctx, [{ label: "Bezahlt", value: amount }]),
         note(t`Dann melde dich über die Fahrtseite (Stimmt etwas nicht?), bevor abgerechnet wird.`, { label: "Stimmt das nicht?" }),
         button("Stimmt etwas nicht?", settlementUrl(groupId, { antwort: "stimmt-nicht" })),

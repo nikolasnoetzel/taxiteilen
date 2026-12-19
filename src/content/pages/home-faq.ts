@@ -7,7 +7,7 @@ import type { HomeFaqContent } from "../types";
  * (HOME_RENDERS_CONTENT_FAQ in src/content/catalog.ts).
  */
 const homeFaq: HomeFaqContent = {
-  updated: "2026-12-17",
+  updated: "2026-12-19",
   exampleRouteKey: "HAM:kiel",
   items: [
     {
@@ -28,7 +28,7 @@ const homeFaq: HomeFaqContent = {
     },
     {
       q: "Was zahlt der Initiator?",
-      a: "Er zahlt das Taxi direkt beim Fahrer, lädt danach ein Foto vom Taxibeleg hoch und bekommt frühestens 48 Stunden nach der Abfahrt die Anteile der Mitfahrer. Eine Servicegebühr zahlt er nicht. Den Taxipreis trägt er zu gleichen Teilen wie alle anderen, bei vier Plätzen von Kiel zum Flughafen und {HAM:kiel.richtpreis_to_hub} also {HAM:kiel.p4_seat}. Wird das Taxi teurer, teilen alle den Mehrbetrag zu gleichen Teilen, bis zur Höchstgrenze von {HAM:kiel.max_fare_to_hub} automatisch; was darüber liegt, prüfen wir und entscheiden im Einzelfall. Einen freien Platz trägt er mit. Um eine Fahrt anzulegen, richtest du einmal ein Auszahlungskonto bei unserem Zahlungsdienstleister Stripe ein.",
+      a: "Er zahlt das Taxi direkt beim Fahrer, lädt danach ein Foto vom Taxibeleg hoch und bekommt frühestens 48 Stunden nach der Abfahrt die Anteile der Mitfahrer. Eine Servicegebühr zahlt er nicht. Den Taxipreis trägt er zu gleichen Teilen wie alle anderen, bei vier Plätzen von Kiel zum Flughafen und {HAM:kiel.richtpreis_to_hub} also {HAM:kiel.p4_seat}. Kostet das Taxi mehr als die Puffergrenze von {HAM:kiel.cap_to_hub}, teilen alle den Mehrbetrag zu gleichen Teilen, bis zur Höchstgrenze von {HAM:kiel.max_fare_to_hub}. Was darüber liegt, trägt der Initiator; auf die Mitfahrenden wird nie mehr als die Höchstgrenze verteilt. Einen freien Platz trägt er mit, ebenso das Trinkgeld und Kosten nur für ihn. Um eine Fahrt anzulegen, richtest du einmal ein Auszahlungskonto bei unserem Zahlungsdienstleister Stripe ein.",
     },
     {
       q: "Wie bezahle ich?",
@@ -36,11 +36,11 @@ const homeFaq: HomeFaqContent = {
     },
     {
       q: "Kann ich stornieren?",
-      a: "Bis 24 Stunden vor der Abfahrt kostenlos, du bekommst alles zurück, was du bezahlt hast. Danach behalten wir den Betrag ein: Dein Anteil am echten Taxipreis geht an den Initiator, der mit dir geplant hat, die Gebühr bleibt bei uns, den übrigen Puffer bekommst du zurück.",
+      a: "Bis 24 Stunden vor der Abfahrt kostenlos, du bekommst alles zurück, was du bezahlt hast. Stornierst du später, rechnen wir deinen Platz nach dem Taxibeleg ab, als wärst du mitgefahren. Was von deiner Vorauszahlung nicht gebraucht wird, bekommst du zurück. Kostet das Taxi mehr als die Puffergrenze (Richtpreis plus {buffer_percent}), zahlst du wie alle deinen Teil nach, höchstens den Höchstbetrag der Nachzahlung, den wir dir bei der Buchung nennen. Wird dein Platz neu gebucht, bekommst du deinen Fahrtanteil zurück; die Servicegebühr bleibt bei uns.",
     },
     {
       q: "Was ist, wenn mein Flug Verspätung hat?",
-      a: "Trag deine Flugnummer in der Fahrt ein, damit die anderen wissen, wann du landest. Wird es später, sag im Gruppenchat Bescheid. Kommst du gar nicht, gilt das wie eine späte Stornierung, und dein Anteil wird nicht erstattet. Plan deshalb beim Anlegen oder Buchen etwas Puffer zwischen Landung und Abfahrt ein.",
+      a: "Trag deine Flugnummer in der Fahrt ein, damit die anderen wissen, wann du landest. Landet dein Flug später, wartet die Gruppe bis {wait_minutes} nach der Landung, spätestens bis {wait_max_minutes} nach der Abfahrtszeit. Wird es noch später, sag im Gruppenchat Bescheid; eine längere Wartezeit könnt ihr dort vereinbaren. Kommst du gar nicht, rechnen wir deinen Platz wie bei einer späten Stornierung nach dem Taxibeleg ab. Plan deshalb beim Anlegen oder Buchen etwas Puffer zwischen Landung und Abfahrt ein.",
     },
     {
       q: "Welche Strecken gibt es?",

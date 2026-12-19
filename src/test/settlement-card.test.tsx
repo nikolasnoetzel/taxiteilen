@@ -209,7 +209,7 @@ describe("SettlementCard review fixes", () => {
       view: { model: "receipt", status: "approved", is_initiator: true, amount_final: true, shared_amount_cents: 19000, receipts: [], initiator: init },
       extra: { ...noExtra, counted_amount_cents: 16500 },
     });
-    expect(screen.getByRole("status")).toHaveTextContent(nb("Freigegeben: 165,00 € (Beleg 190,00 €, über der Obergrenze trägst du den Rest)."));
+    expect(screen.getByRole("status")).toHaveTextContent(nb("Freigegeben: 165,00 € (Beleg 190,00 €, über der Puffergrenze trägst du den Rest)."));
     unmount();
     renderCard({
       view: { model: "receipt", status: "settled", is_initiator: true, receipts: [], initiator: { ...init, expected_payout_cents: 3750, expected_label: "ausgezahlt", netted_cents: 500 } },

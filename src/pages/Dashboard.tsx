@@ -108,7 +108,11 @@ const Dashboard = () => {
         : isInitiator
           ? null
           : outcome === "kept"
-            ? `${amount} einbehalten`
+            ? receipt
+              // AGB § 8 Abs. 1: a late cancel or no-show of a receipt ride is
+              // settled by the receipt, nothing is simply kept
+              ? `${amount} gezahlt, abgerechnet wird nach dem Beleg`
+              : `${amount} einbehalten`
             : outcome === "processing"
               ? `${amount} in Bearbeitung`
               : outcome === "paid"
