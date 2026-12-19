@@ -338,4 +338,55 @@ describe("SettlementCard with a top-up", () => {
     expect(screen.getByText(/2 von 3 Mitfahrern haben nachgezahlt/)).toBeInTheDocument();
     expect(screen.getByText(/bis zu unserer Servicegebühr/)).toBeInTheDocument();
   });
+
+  it("review fix: settled with top-ups, the transfer line says it covers the bookings only", async () => {
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const { MemoryRouter } = await import("react-router-dom");
+    const { SettlementCard } = await import("@/components/settlement/SettlementCard");
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const card = (topups: unknown) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <SettlementCard
+            rideId="g1"
+            extra={{ open_objections: [], payout_transferred_cents: 14400, payout_available_on: "2026-12-25" } as never}
+            terms={kiel}
+            initiatorName="Lena"
+            departureAt={new Date(Date.now() - 96 * 3_600_000).toISOString()}
+            durationMin={75}
+            otherPersons={3}
+            fareLowCents={14900}
+            onChanged={vi.fn()}
+            view={{
+              model: "receipt",
+              status: "settled",
+              is_initiator: true,
+              rules_version: 2,
+              r_max_cents: 24000,
+              amount_final: true,
+              shared_amount_cents: 21000,
+              receipts: [],
+              initiator: {
+                expected_payout_cents: 15750,
+                expected_label: "endgültig",
+                objections_open: 0,
+                can_upload: false,
+                next_action: null,
+                topups,
+              } as never,
+            }}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { unmount } = render(card({ count: 3, total_cents: 1350, collected_cents: 1350, open_count: 0, open_until: null, transferred_cents: 1350, advanced_cents: 0, owed_cents: 0 }));
+    expect(screen.getByText(nb("Ausgezahlt: 157,50 €"))).toBeInTheDocument();
+    expect(screen.getByText(/144,00\s€ aus den Buchungen deiner Mitfahrer sind an dein Auszahlungskonto/)).toBeInTheDocument();
+    expect(screen.getByText(/Den Anteil aus den Nachzahlungen überweisen wir getrennt/)).toBeInTheDocument();
+    unmount();
+    // no top-ups: the plain line
+    render(card(null));
+    expect(screen.getByText(/144,00\s€ sind an dein Auszahlungskonto/)).toBeInTheDocument();
+    expect(screen.queryByText(/aus den Buchungen deiner Mitfahrer/)).toBeNull();
+  });
 });

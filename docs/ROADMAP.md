@@ -26,7 +26,17 @@ Auszahlung an den Initiator warteten beide auf verfügbares Plattform-Guthaben
   `settlement_refund_attempt`, `settlement_refund_pending_reason`,
   `settlement_refund_checked_at`), Tabellen `money_waits` und
   `platform_funds_state`, die RPCs dazu, `get_ride_settlement_extra` mit
-  `my_refund`, `payout_available_on`, `payout_transferred_cents`.
+  `my_refund`, `payout_available_on`, `payout_transferred_cents` (und
+  `settled_without_receipt` aus den E2E-Fixes), `finish_topup_transfer` setzt
+  bei einem abgelehnten Vorschuss `advance_shortfall_cents` zurück.
+  **Reihenfolge:** zuerst `20261218120000_e2e_fixes.sql`, dann diese
+  Migration (sie baut `get_ride_settlement_extra` auf dem Stand der E2E-Fixes
+  auf; andersherum fehlen die neuen Schlüssel).
+- Review 19.12.2026: Ein von Stripe abgelehnter Vorschuss wird mit neuem
+  Schlüssel erneut versucht und hält die Fahrt offen (vorher galt er als
+  erledigt), mit einer Admin-Mail je Nachbelastung. Eine Warte-Zeile schließt
+  erst, wenn der Posten wirklich bewegt ist. /admin zeigt Datum und Uhrzeit
+  des Guthaben-Stands und warnt ab 30 Minuten Alter.
 - Functions: alle, die `_shared` nutzen, an einem SHA; zuerst
   `stripe-webhook`, dann `cron-payout` und `cron-settlement`, dann der Rest,
   danach das Frontend. Erst nach dem laufenden Live-E2E.

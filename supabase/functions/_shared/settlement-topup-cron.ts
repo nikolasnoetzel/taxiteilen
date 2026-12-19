@@ -242,8 +242,21 @@ export async function topupStep(admin: Admin, stripe: Stripe, topupId: string, c
         const out = await transferTopupPart(admin, stripe, topup, kind, ctx.destination);
         if (out.outcome === "created" || out.outcome === "recovered") result.transferredCents += out.amountCents;
         // Payout decoupling, amendment 5: an advance that waits for the
-        // platform balance (or failed at Stripe) is no "budget used up"; a
-        // reservation without budget ('nothing', 0 Cent) still alerts.
+        // platform balance is no "budget used up"; a reservation without
+        // budget ('nothing', 0 Cent) still alerts.
+        if (kind === "advance" && out.outcome === "failed") {
+          // Review fix: a refused advance is retried (finish_topup_transfer
+          // reset advance_shortfall_cents), the ride stays open; one alert
+          // per top-up so the operator sees it.
+          const f = out.failure;
+          const cents = f?.amountCents ?? 0;
+          const detail = f && !f.definite
+            ? `Vorschuss über ${cents} Cent an die Initiator:in: Antwort von Stripe fehlt, die Reservierung bleibt offen. Bitte in Stripe prüfen, ob die Überweisung existiert.`
+            : `Vorschuss über ${cents} Cent an die Initiator:in: Stripe hat die Überweisung abgelehnt (${f?.code ?? "ohne Code"}). Der nächste Lauf versucht es mit neuem Schlüssel erneut, die Fahrt bleibt bis dahin offen.`;
+          await sendMoneyAlert(admin, "topup_error", {
+            rideId: topup.ride_group_id, paymentId: topup.payment_id, detail,
+          }, { marker: `alert:topup_advance_failed:${topup.id}` });
+        }
         if (kind === "advance" && out.outcome !== "waiting" && out.outcome !== "failed") {
           const owed = topup.share_cents - topupTransferredCents(transfers);
           if (out.amountCents < owed) {

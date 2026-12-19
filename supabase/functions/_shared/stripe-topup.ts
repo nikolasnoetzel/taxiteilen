@@ -558,6 +558,25 @@ export async function chargeTopupOffSession(
 
 export type TopupTransferOutcome = "created" | "recovered" | "nothing" | "waiting" | "failed";
 
+/** Result of one top-up transfer step; `failure` only with outcome 'failed'. */
+export interface TopupTransferResult {
+  outcome: TopupTransferOutcome;
+  amountCents: number;
+  failure?: {
+    /** the reserved amount that did not move */
+    amountCents: number;
+    /** Stripe error code, if any */
+    code: string | null;
+    /** true: Stripe refused (row 'failed', retried under attempt + 1); false: outcome unknown (row stays 'pending') */
+    definite: boolean;
+  };
+}
+
+/** The top-up part moved or nothing is owed any more: its money_waits row may close. */
+export function topupTransferSettled(out: Pick<TopupTransferResult, "outcome">): boolean {
+  return out.outcome === "created" || out.outcome === "recovered" || out.outcome === "nothing";
+}
+
 interface Reservation {
   reserved: boolean;
   created?: boolean;
@@ -617,7 +636,7 @@ export async function transferTopupPart(
   topup: TopupRow,
   kind: "share" | "advance" | "waive",
   destinationAccount: string,
-): Promise<{ outcome: TopupTransferOutcome; amountCents: number }> {
+): Promise<TopupTransferResult> {
   const adopted = await adoptUnrecordedTopupTransfers(admin, stripe, topup);
   if (adopted.some((a) => a.kind !== kind)) return { outcome: "waiting", amountCents: 0 };
   const fresh = (await readTopup(admin, topup.id)) ?? topup;
@@ -642,10 +661,10 @@ export async function transferTopupPart(
   const amount = own?.status === "pending" ? own.amount_cents : await previewTopupTransferCents(admin, fresh, rows, kind);
   // Nothing to move (nothing owed, no advance budget): the reservation records it as today.
   if (amount <= 0) return await reserveAndTransferTopupPart(admin, stripe, fresh, kind, destinationAccount);
-  const gate = await withPlatformFunds(admin, stripe, {
+  const gate = await withPlatformFunds<TopupTransferResult>(admin, stripe, {
     kind: waitKind, itemId: topup.id, rideId: topup.ride_group_id, amountCents: amount,
     excludeTopupTransferId: own?.status === "pending" ? own.id : null,
-  }, () => reserveAndTransferTopupPart(admin, stripe, fresh, kind, destinationAccount), new Date());
+  }, () => reserveAndTransferTopupPart(admin, stripe, fresh, kind, destinationAccount), new Date(), topupTransferSettled);
   return gate.status === "waiting" ? { outcome: "waiting", amountCents: 0 } : gate.value;
 }
 
@@ -698,7 +717,7 @@ async function reserveAndTransferTopupPart(
   topup: TopupRow,
   kind: "share" | "advance" | "waive",
   destinationAccount: string,
-): Promise<{ outcome: TopupTransferOutcome; amountCents: number }> {
+): Promise<TopupTransferResult> {
   const { data, error } = await admin.rpc("reserve_topup_transfer", { p_topup: topup.id, p_kind: kind });
   if (error) throw new Error(`reserve_topup_transfer failed (${topup.id}, ${kind}): ${error.message}`);
   const r = (data ?? { reserved: false }) as Reservation;
@@ -736,10 +755,14 @@ async function reserveAndTransferTopupPart(
       console.error("Top-up transfer refused by Stripe: reserved again next run (new key)", {
         topup: topup.id, kind, code: stripeErrorCode(err),
       });
+      // 'failed' makes the next reservation use attempt + 1 (new key). For an
+      // advance, finish_topup_transfer also clears advance_shortfall_cents,
+      // so the advance is undecided again and the next tick retries it
+      // (before 20261219100000 a refused advance counted as done).
       await finishTopupTransfer(admin, topup, r.id, "failed", null, null);
       if (isBalanceRefusal(err, "transfer")) {
         // Stripe and our numbers disagree (or a sourced share needs available
-        // balance): the item waits; the next reservation uses attempt + 1.
+        // balance): the item waits until a retry moves it.
         const now = new Date();
         await noteMoneyWait(admin, {
           kind: `topup_${kind}` as MoneyWaitKind, itemId: topup.id, rideId: topup.ride_group_id,
@@ -749,12 +772,12 @@ async function reserveAndTransferTopupPart(
           kind: `topup_${kind}` as MoneyWaitKind, amountCents: r.amount_cents, reason: "stripe_balance_refused",
         }, now);
       }
-    } else {
-      console.error("Top-up transfer outcome unknown: reservation stays pending, looked up next run", {
-        topup: topup.id, kind, error: (err as Error).message,
-      });
+      return { outcome: "failed", amountCents: 0, failure: { amountCents: r.amount_cents, code: stripeErrorCode(err) ?? null, definite: true } };
     }
-    return { outcome: "failed", amountCents: 0 };
+    console.error("Top-up transfer outcome unknown: reservation stays pending", {
+      topup: topup.id, kind, error: (err as Error).message,
+    });
+    return { outcome: "failed", amountCents: 0, failure: { amountCents: r.amount_cents, code: stripeErrorCode(err) ?? null, definite: false } };
   }
 }
 

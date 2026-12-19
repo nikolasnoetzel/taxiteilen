@@ -576,13 +576,14 @@ Mitfahrer mit gehaltener Zahlung.
 
 **Geld aus dem Plattform-Guthaben** (seit 19.12.2026,
 `20261219100000_payout_decoupling.sql`): Erstattungen und Transfers mit
-`source_transaction` warten nie auf das Guthaben. Vorher geprüft werden nur
-Bewegungen, die die Plattform aus ihrem eigenen Guthaben zahlt:
+`source_transaction` warten nicht vorab auf das Guthaben, sie gehen im ersten
+Lauf an Stripe. Vorher geprüft werden nur Bewegungen, die die Plattform aus
+ihrem eigenen Guthaben zahlt:
 
 | Bewegung | Quelle | wartet auf |
 |---|---|---|
-| Abrechnungs-Erstattung, Stornoerstattung | die Charge der Buchung | nichts (Stripe verrechnet sie mit der Charge oder hält sie zurück) |
-| Transfer an den Initiator mit `source_transaction` | die Charge der Buchung | nichts |
+| Abrechnungs-Erstattung, Stornoerstattung | die Charge der Buchung, solange sie noch nicht verbucht ist; sonst das verfügbare Plattform-Guthaben (dort als `gebunden` reserviert, bis die Erstattung raus ist) | keine Vorprüfung; der einzelne Posten wartet nur, wenn Stripe mangels Guthaben ablehnt (`stripe_balance_refused`) oder die Erstattung zurückhält (`stripe_refund_pending`) |
+| Transfer an den Initiator mit `source_transaction` | die Charge der Buchung, solange sie noch nicht verbucht ist; sonst das verfügbare Plattform-Guthaben (als `gebunden` reserviert, bis der Transfer raus ist) | keine Vorprüfung; der einzelne Posten wartet nur, wenn Stripe mangels Guthaben ablehnt (`stripe_balance_refused`) |
 | Transfer ohne `source_transaction` (Plattform trägt eine Teilerstattung) | Plattform-Guthaben | freies Guthaben |
 | Vorschuss, Verzicht auf eine Nachzahlung | Plattform-Guthaben | freies Guthaben |
 | Anteil einer außerhalb von Stripe bezahlten Nachzahlung | Plattform-Guthaben | freies Guthaben |

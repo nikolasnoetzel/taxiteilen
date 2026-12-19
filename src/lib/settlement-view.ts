@@ -713,16 +713,35 @@ export function refundWaitingText(cents: number, expectedOn?: string | null): st
  * Stripe frees it on the day the riders' payments are settled (availableOn,
  * YYYY-MM-DD, only when ahead) and then pays it out to the bank account.
  */
-export function initiatorPayoutLine(input: { amountCents: number; availableOn?: string | null }): string | null {
+export function initiatorPayoutLine(input: {
+  amountCents: number;
+  availableOn?: string | null;
+  /** review fix: the amount covers the bookings only, the ride has top-ups (transferred separately) */
+  bookingsOnly?: boolean;
+}): string | null {
   if (!(input.amountCents > 0)) return null;
   const amount = formatEuro(input.amountCents);
-  return input.availableOn
-    ? `${amount} sind an dein Auszahlungskonto bei Stripe überwiesen. Stripe gibt das Geld voraussichtlich am ` +
-      `${formatDay(input.availableOn)} frei und zahlt es dann automatisch auf dein Bankkonto aus. ` +
-      "Die Gutschrift dauert danach meist 1 bis 3 Werktage."
-    : `${amount} sind an dein Auszahlungskonto bei Stripe überwiesen. Stripe zahlt das Geld automatisch auf dein ` +
-      "Bankkonto aus. Die Gutschrift dauert meist 1 bis 3 Werktage.";
+  const head = input.bookingsOnly
+    ? `${amount} aus den Buchungen deiner Mitfahrer sind an dein Auszahlungskonto bei Stripe überwiesen.`
+    : `${amount} sind an dein Auszahlungskonto bei Stripe überwiesen.`;
+  const release = input.availableOn
+    ? ` Stripe gibt das Geld voraussichtlich am ${formatDay(input.availableOn)} frei und zahlt es dann automatisch ` +
+      "auf dein Bankkonto aus. Die Gutschrift dauert danach meist 1 bis 3 Werktage."
+    : " Stripe zahlt das Geld automatisch auf dein Bankkonto aus. Die Gutschrift dauert meist 1 bis 3 Werktage.";
+  const tail = input.bookingsOnly
+    ? " Den Anteil aus den Nachzahlungen überweisen wir getrennt, dazu bekommst du eine eigene E-Mail."
+    : "";
+  return head + release + tail;
 }
+
+/**
+ * Fixed rides, payout done (review fix): same sentence as the payout_sent
+ * mail. The transfer goes 48 h after the ride on the booking charges, which
+ * Stripe frees up to 7 days after the booking.
+ */
+export const FIXED_PAYOUT_RELEASE_TEXT =
+  "Stripe gibt das Geld frei, sobald die Zahlungen deiner Mitfahrer dort verbucht sind (bis zu 7 Tage nach der Buchung), " +
+  "und zahlt es dann automatisch auf dein Bankkonto aus.";
 
 export function initiatorStatusText(input: {
   status: SettlementStatus | null;

@@ -16,6 +16,10 @@
 --     (platform_funds_reserved_cents, Grundlage payments.charge_available_on).
 --   * money_waits: je wartendem Posten eine offene Zeile (statt des
 --     fahrtweiten waiting_for_balance).
+--   * Review: ein von Stripe abgelehnter Vorschuss gilt nicht mehr als
+--     erledigt (finish_topup_transfer setzt den Fehlbetrag zurück), und
+--     get_ride_settlement_extra behält settled_without_receipt aus
+--     20261218120000_e2e_fixes.sql. Reihenfolge: e2e_fixes vor dieser Datei.
 --
 -- Wiederholbar: Spalten und Tabellen mit IF NOT EXISTS, benannte Constraints
 -- über pg_temp.add_constraint, Funktionen mit CREATE OR REPLACE, der eine
@@ -263,7 +267,14 @@ BEGIN
        EXISTS (SELECT 1 FROM public.settlement_topup_transfers x
                WHERE x.topup_id = w.item_id AND x.status = 'paid' AND x.kind = substr(w.item_kind, 7))
        OR NOT EXISTS (SELECT 1 FROM public.settlement_topups t WHERE t.id = w.item_id AND (
-            (w.item_kind = 'topup_advance' AND t.advance_shortfall_cents IS NULL
+            -- Vorschuss: offen, solange er noch nicht entschieden ist (kein
+            -- Fehlbetrag festgehalten) oder eine Reservierung unterwegs ist.
+            -- Ein festgehaltener Fehlbetrag allein schließt nicht: eine
+            -- abgelehnte Überweisung setzt ihn zurück (finish_topup_transfer).
+            (w.item_kind = 'topup_advance'
+               AND (t.advance_shortfall_cents IS NULL
+                    OR EXISTS (SELECT 1 FROM public.settlement_topup_transfers x
+                               WHERE x.topup_id = t.id AND x.kind = 'advance' AND x.status = 'pending'))
                AND (t.status = 'defaulted' OR (t.status = 'succeeded' AND t.dispute_status = 'lost')))
          OR (w.item_kind = 'topup_waive' AND t.status = 'waived')
          OR (w.item_kind = 'topup_share' AND t.status = 'succeeded' AND t.dispute_status NOT IN ('open','lost')))))));
@@ -272,9 +283,56 @@ BEGIN
 END $$;
 
 -- ============================================================================
+-- 6b. finish_topup_transfer: ein von Stripe abgelehnter Vorschuss ist wieder
+--     offen (Review 19.12.2026). reserve_topup_transfer('advance') hält beim
+--     Reservieren den Fehlbetrag fest (0 bei vollem Budget). Lehnt Stripe die
+--     Überweisung danach ab (Guthaben, gesperrtes Connect-Konto), galt der
+--     Vorschuss bisher als erledigt: kein neuer Versuch, die Abrechnung lief
+--     durch. Jetzt setzt 'failed' für einen Vorschuss den Fehlbetrag zurück,
+--     der nächste Lauf reserviert neu (attempt + 1, neuer Stripe-Schlüssel).
+--     Sperrfolge wie reserve_topup_transfer: erst die Nachbelastung, dann die
+--     Überweisung. Sonst unverändert (20261217100000_democratic_settlement.sql).
+-- ============================================================================
+CREATE OR REPLACE FUNCTION public.finish_topup_transfer(
+  p_transfer uuid, p_status text, p_stripe_transfer_id text DEFAULT NULL, p_amount integer DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  x public.settlement_topup_transfers%ROWTYPE;
+  v_topup uuid;
+BEGIN
+  IF p_status NOT IN ('paid','failed','reversed') THEN RAISE EXCEPTION 'finish_topup_transfer: invalid status'; END IF;
+  IF p_amount IS NOT NULL AND p_amount <= 0 THEN RAISE EXCEPTION 'finish_topup_transfer: invalid amount'; END IF;
+  SELECT topup_id INTO v_topup FROM public.settlement_topup_transfers WHERE id = p_transfer;
+  IF NOT FOUND THEN RETURN jsonb_build_object('applied', false, 'reason', 'not_found'); END IF;
+  PERFORM 1 FROM public.settlement_topups WHERE id = v_topup FOR UPDATE;
+  SELECT * INTO x FROM public.settlement_topup_transfers WHERE id = p_transfer FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('applied', false, 'reason', 'not_found'); END IF;
+  IF NOT ((x.status = 'pending' AND p_status IN ('paid','failed','reversed'))
+          OR (x.status = 'paid' AND p_status = 'reversed')
+          OR (x.status = 'failed' AND p_status IN ('paid','reversed') AND p_stripe_transfer_id IS NOT NULL)
+          OR x.status = p_status) THEN
+    RETURN jsonb_build_object('applied', false, 'reason', 'not_allowed', 'status', x.status);
+  END IF;
+  UPDATE public.settlement_topup_transfers
+  SET status = p_status, stripe_transfer_id = coalesce(p_stripe_transfer_id, stripe_transfer_id),
+      amount_cents = coalesce(p_amount, amount_cents)
+  WHERE id = p_transfer;
+  IF x.kind = 'advance' AND x.status = 'pending' AND p_status = 'failed' THEN
+    UPDATE public.settlement_topups SET advance_shortfall_cents = NULL
+    WHERE id = x.topup_id AND advance_shortfall_cents IS NOT NULL;
+  END IF;
+  RETURN jsonb_build_object('applied', true, 'status', p_status, 'amount_cents', coalesce(p_amount, x.amount_cents));
+END $$;
+REVOKE EXECUTE ON FUNCTION public.finish_topup_transfer(uuid, text, text, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.finish_topup_transfer(uuid, text, text, integer) TO service_role;
+
+-- ============================================================================
 -- 7. get_ride_settlement_extra: plus my_refund (Mitfahrer:in) und
 --    payout_available_on und payout_transferred_cents (Initiator:in).
---    Bestehende Schlüssel unverändert.
+--    Grundlage ist der Stand aus 20261218120000_e2e_fixes.sql (mit
+--    settled_without_receipt); bestehende Schlüssel unverändert. Diese
+--    Migration muss NACH 20261218120000_e2e_fixes.sql laufen.
 -- ============================================================================
 CREATE OR REPLACE FUNCTION public.get_ride_settlement_extra(p_group uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
@@ -341,7 +399,9 @@ BEGIN
     FROM public.payments p
     WHERE p.ride_group_id = p_group AND p.status = 'transferred'
       AND EXISTS (SELECT 1 FROM public.transfers t WHERE t.payment_id = p.id AND t.status = 'paid' AND t.amount_cents > 0);
-    -- schon überwiesen (Grundanteile, ohne Nachbelastungen)
+    -- schon überwiesen: nur die Grundanteile aus den Buchungen. Anteile aus
+    -- Nachbelastungen gehen getrennt raus (settlement_topup_transfers, eigene
+    -- Mail); die Karte nennt sie deshalb nicht in dieser Zeile.
     SELECT coalesce(sum(t.amount_cents), 0) INTO v_payout_cents
     FROM public.transfers t WHERE t.ride_group_id = p_group AND t.status = 'paid';
   ELSE
@@ -373,6 +433,10 @@ BEGIN
     'resubmit_reason', CASE WHEN s.status = 'resubmit_requested' THEN s.decision_reason_code END,
     'no_receipt_declared', s.no_receipt_declared_reason IS NOT NULL,
     'settled_at', s.settled_at,
+    -- Abgerechnet ohne Beleg (Entscheidung settle_no_receipt): die Karte zeigt
+    -- dann "Abgerechnet ohne Beleg" statt "Taxipreis laut Beleg".
+    'settled_without_receipt', s.status IN ('approved','executing','settled')
+                                AND coalesce(s.decision = 'settle_no_receipt', false),
     -- Betrag auf dem Beleg inkl. Trinkgeld ("Taxipreis laut Beleg", F.5); das
     -- Frontend zeigt ihn nur zusammen mit dem verteilten Betrag aus
     -- get_ride_settlement, also nie vor dessen Freigaberegel.

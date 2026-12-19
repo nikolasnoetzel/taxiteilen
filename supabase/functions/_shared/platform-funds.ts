@@ -307,6 +307,10 @@ export type GateOutcome<T> =
  * amount. Reserved is read BEFORE the Stripe balance: a refund or sourced
  * transfer landing between the two reads can only make free smaller. `fn` may
  * throw; the caller classifies the error. Lease busy: no wait row, no alert.
+ * The item's wait is closed only when `isDone(value)` says the money moved or
+ * nothing is owed any more; a value that means "not moved" (Stripe refused,
+ * row changed meanwhile) keeps the wait open, so /admin, the stuck rule and
+ * the payout rule still see the item (review 19.12.2026).
  */
 export async function withPlatformFunds<T>(
   admin: Admin,
@@ -321,6 +325,7 @@ export async function withPlatformFunds<T>(
   },
   fn: () => Promise<T>,
   now: Date,
+  isDone: (value: T) => boolean,
 ): Promise<GateOutcome<T>> {
   const token = crypto.randomUUID();
   const { data: claimed, error: claimError } = await admin.rpc("claim_platform_funds_lease", {
@@ -349,7 +354,7 @@ export async function withPlatformFunds<T>(
       return { status: "waiting", reason: "platform_balance", availableCents: available, reservedCents: reserved };
     }
     const value = await fn();
-    await resolveMoneyWait(admin, item.kind, item.itemId);
+    if (isDone(value)) await resolveMoneyWait(admin, item.kind, item.itemId);
     return { status: "done", value };
   } finally {
     try {

@@ -34,7 +34,11 @@ const all = (): [string, Rendered][] => [
   ["settlement_delayed_rider", s.settlement_delayed_rider(ctx, ID, "Di., 22. Dez. um 06:30 Uhr")],
   ["settlement_result_rider", s.settlement_result_rider(ctx, ID, amounts)],
   ["settlement_result_rider_resold", s.settlement_result_rider(ctx, ID, { ...amounts, resold: true })],
+  // payout decoupling: the refund waits for the charge to settle at Stripe (with and without a date)
+  ["settlement_result_rider_waiting", s.settlement_result_rider(ctx, ID, { ...amounts, refundState: "waiting", refundExpectedOn: "2026-12-25" })],
+  ["settlement_result_rider_pending", s.settlement_result_rider(ctx, ID, { ...amounts, refundState: "waiting", refundExpectedOn: null })],
   ["payout_sent_receipt", s.payout_sent_receipt(ctx, 11250, { totalCents: 15000, countedCents: 15000, seatShareCents: 3750, paidSeats: 3 })],
+  ["payout_sent_receipt_available", s.payout_sent_receipt(ctx, 11250, { totalCents: 15000, countedCents: 15000, seatShareCents: 3750, paidSeats: 3, availableOn: "2026-12-25" })],
   ["settlement_capped_initiator", s.settlement_capped_initiator(ctx, ID, 17600)],
   ["join_confirmed_receipt", s.join_confirmed_receipt(ctx, 4744, 4313)],
   ["cancelled_late_receipt", s.cancelled_late_receipt(ctx, 4744)],
@@ -66,7 +70,7 @@ const RIDER_AND_INITIATOR = (name: string) => !name.startsWith("admin_");
 
 describe("settlement templates", () => {
   it("cover every settlement template", () => {
-    const names = new Set(all().map(([n]) => n.replace(/_(1|2|capped|resold|topup)$/, "")));
+    const names = new Set(all().map(([n]) => n.replace(/_(1|2|capped|resold|topup|waiting|pending|available)$/, "")));
     expect([...names].sort()).toEqual(Object.keys(s).sort());
   });
 
@@ -157,6 +161,43 @@ describe("settlement templates", () => {
     const mail = s.receipt_present_rider(ctx, ID, `<img src=x onerror=alert(1)>"Lena"`, false);
     expect(mail.html).not.toContain("<img");
     expect(mail.html).toMatch(/&lt;img/);
+  });
+
+  it("payout decoupling: a waiting refund is not labelled as refunded, with or without a date", () => {
+    const label = (m: Rendered) => m.text.match(/Erstatt\w+/g) ?? [];
+    const sent = s.settlement_result_rider(ctx, ID, amounts);
+    expect(sent.text).toContain("Erstattet");
+    for (const expectedOn of ["2026-12-25", null]) {
+      const m = s.settlement_result_rider(ctx, ID, { ...amounts, refundState: "waiting", refundExpectedOn: expectedOn });
+      expect(m.text).not.toContain("Erstattet");
+      expect(m.html).not.toContain("Erstattet");
+      expect(label(m)).toContain("Erstattung");
+      expect(m.text).toContain("4,31 €");
+      expect(m.text).not.toContain("auf deine Karte erstattet");
+      if (expectedOn) expect(m.text).toContain("voraussichtlich am 25.12.2026");
+      else expect(m.text).toContain("in den nächsten Tagen");
+    }
+  });
+
+  it("payout decoupling: payout_sent_receipt names Stripe's release date when it is ahead", () => {
+    const m = s.payout_sent_receipt(ctx, 11250, { totalCents: 15000, countedCents: 15000, seatShareCents: 3750, paidSeats: 3, availableOn: "2026-12-25" });
+    expect(m.text).toContain("Stripe gibt das Geld voraussichtlich am 25.12.2026 für dich frei");
+    const now = s.payout_sent_receipt(ctx, 11250, { totalCents: 15000, countedCents: 15000, seatShareCents: 3750, paidSeats: 3 });
+    expect(now.text).not.toContain("voraussichtlich am");
+    expect(now.text).toContain("Stripe zahlt das Geld automatisch auf dein Bankkonto aus.");
+  });
+
+  it("review fix: the top-up payout mail does not promise 1 to 3 business days for money Stripe still holds", () => {
+    const m = s.topup_payout_initiator(ctx, ID, 1350);
+    expect(m.text).not.toMatch(/1 bis 3 Werktage/);
+    expect(m.text).toContain("Stripe gibt das Geld frei, sobald die Zahlungen dafür dort verbucht sind (bis zu 7 Tage nach der Zahlung)");
+  });
+
+  it("review fix: the fixed-ride card uses the sentence of the payout_sent mail", async () => {
+    const { FIXED_PAYOUT_RELEASE_TEXT } = await import("@/lib/settlement-view");
+    const mail = fixed.payout_sent(ctx, 11250);
+    expect(mail.text.replace(/\s+/g, " ")).toContain(FIXED_PAYOUT_RELEASE_TEXT);
+    expect(FIXED_PAYOUT_RELEASE_TEXT).not.toMatch(/1 bis 3 Werktage|[—–]/);
   });
 
   it("escapes admin alert lines", () => {

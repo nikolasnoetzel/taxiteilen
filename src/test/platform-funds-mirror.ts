@@ -117,8 +117,10 @@ function reconcile(db: MirrorDb): number {
       const paid = tts.some((x) => x.topup_id === w.item_id && x.status === "paid" && x.kind === kind);
       const t = topups.find((x) => x.id === w.item_id);
       const dispute = t?.dispute_status ?? "none";
+      const advancePending = tts.some((x) => x.topup_id === w.item_id && x.kind === "advance" && x.status === "pending");
       const needed = !!t && (
-        (kind === "advance" && t.advance_shortfall_cents == null && (t.status === "defaulted" || (t.status === "succeeded" && dispute === "lost"))) ||
+        (kind === "advance" && (t.advance_shortfall_cents == null || advancePending) &&
+          (t.status === "defaulted" || (t.status === "succeeded" && dispute === "lost"))) ||
         (kind === "waive" && t.status === "waived") ||
         (kind === "share" && t.status === "succeeded" && dispute !== "open" && dispute !== "lost"));
       close = paid || !needed;
@@ -175,7 +177,8 @@ export function platformFundsRpc(db: MirrorDb, fn: string, a: Row): unknown {
 }
 
 // ---------------------------------------------------------------------------
-// Top-up transfer RPCs (20261217100000_democratic_settlement.sql), the subset
+// Top-up transfer RPCs (20261217100000_democratic_settlement.sql, with
+// finish_topup_transfer as replaced in 20261219100000), the subset
 // transferTopupPart and topupStep use.
 // ---------------------------------------------------------------------------
 
@@ -240,9 +243,15 @@ export function topupRpc(db: MirrorDb, fn: string, a: Row): unknown {
         (x.status === "failed" && ["paid", "reversed"].includes(a.p_status) && a.p_stripe_transfer_id) ||
         x.status === a.p_status;
       if (!ok) return { applied: false, reason: "not_allowed", status: x.status };
+      const was = x.status;
       x.status = a.p_status;
       x.stripe_transfer_id = a.p_stripe_transfer_id ?? x.stripe_transfer_id;
       x.amount_cents = a.p_amount ?? x.amount_cents;
+      // 20261219100000 6b: a refused advance is undecided again (shortfall back to NULL)
+      if (x.kind === "advance" && was === "pending" && a.p_status === "failed") {
+        const t = db.table("settlement_topups").find((r) => r.id === x.topup_id);
+        if (t) t.advance_shortfall_cents = null;
+      }
       return { applied: true };
     }
     default:

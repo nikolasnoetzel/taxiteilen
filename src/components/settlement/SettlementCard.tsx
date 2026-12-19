@@ -330,15 +330,19 @@ function InitiatorView(props: SettlementCardProps) {
     connectReady: props.connectReady,
   });
   // Payout decoupling (amendment 9): when Stripe frees the transferred money.
+  // payout_transferred_cents covers the bookings only; on a ride with top-ups
+  // the line says so (review fix: it differs from "Ausgezahlt" above).
   const transferredCents = extra?.payout_transferred_cents ?? null;
+  const bookingsOnly = transferredCents != null && (init?.topups?.count ?? 0) > 0;
   const payoutLine =
     status === "settled" && init?.expected_payout_cents != null
       ? initiatorPayoutLine({
           amountCents: transferredCents ?? init.expected_payout_cents - (init?.netted_cents ?? 0),
           availableOn: extra?.payout_available_on,
+          bookingsOnly,
         })
       : status === "executing" && extra?.payout_available_on && (transferredCents ?? 0) > 0
-        ? initiatorPayoutLine({ amountCents: transferredCents as number, availableOn: extra.payout_available_on })
+        ? initiatorPayoutLine({ amountCents: transferredCents as number, availableOn: extra.payout_available_on, bookingsOnly })
         : null;
   const uploadStates = ["awaiting_receipt", "resubmit_requested", "no_receipt_hold"];
   const canUpload = Boolean(init?.can_upload);

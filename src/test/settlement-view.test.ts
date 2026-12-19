@@ -9,6 +9,7 @@ import {
   exampleRows,
   expectedPayoutAt,
   initiatorPayoutLine,
+  FIXED_PAYOUT_RELEASE_TEXT,
   initiatorStatusText,
   isSettledPayment,
   outcomeAt,
@@ -315,12 +316,27 @@ describe("payout decoupling texts (section 7, amendment 9)", () => {
     expect(initiatorPayoutLine({ amountCents: 0, availableOn: "2026-12-25" })).toBeNull();
   });
 
+  it("review fix: on a ride with top-ups the line says it covers the bookings only", () => {
+    // base transfers 135,00 EUR; "Ausgezahlt" above shows 150,00 EUR with the top-up part
+    const line = plain(initiatorPayoutLine({ amountCents: 13500, availableOn: "2026-12-25", bookingsOnly: true })!);
+    expect(line).toBe(
+      "135,00 € aus den Buchungen deiner Mitfahrer sind an dein Auszahlungskonto bei Stripe überwiesen. Stripe gibt das " +
+        "Geld voraussichtlich am Fr, 25.12. frei und zahlt es dann automatisch auf dein Bankkonto aus. Die Gutschrift " +
+        "dauert danach meist 1 bis 3 Werktage. Den Anteil aus den Nachzahlungen überweisen wir getrennt, dazu bekommst " +
+        "du eine eigene E-Mail.",
+    );
+    expect(plain(initiatorPayoutLine({ amountCents: 13500, bookingsOnly: true })!)).toContain("aus den Buchungen deiner Mitfahrer");
+    expect(plain(initiatorPayoutLine({ amountCents: 13500, bookingsOnly: false })!)).not.toContain("Nachzahlungen");
+  });
+
   it("no wrong promises and no dashes in the new texts", () => {
     const texts = [
       refundWaitingText(1294, "2026-12-25"),
       refundWaitingText(1294, null),
       initiatorPayoutLine({ amountCents: 11250, availableOn: "2026-12-25" })!,
       initiatorPayoutLine({ amountCents: 11250 })!,
+      initiatorPayoutLine({ amountCents: 11250, availableOn: "2026-12-25", bookingsOnly: true })!,
+      FIXED_PAYOUT_RELEASE_TEXT,
     ];
     for (const t of texts) {
       expect(t).not.toMatch(/[—–]/);

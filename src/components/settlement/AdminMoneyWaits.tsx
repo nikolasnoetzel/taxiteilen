@@ -1,14 +1,14 @@
 // Admin, tab "Belege" (payout decoupling): the platform balance as cron-payout
 // last saw it (verfügbar, gebunden für laufende Fahrten, frei) and the items
-// that wait for platform money (money_waits). Refunds and transfers from the
-// riders' payments never wait; only advances, waivers, transfers without
-// source and refunds or transfers Stripe refused or holds show up here.
+// that wait for platform money (money_waits): advances, waivers, transfers
+// without source, and refunds or sourced transfers that Stripe refused or
+// holds (charge already settled, available balance too low).
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Wallet } from "lucide-react";
 import { api } from "@/lib/api";
 import { formatEuro } from "@/lib/pricing";
-import { formatTime } from "@/lib/format";
+import { formatDepartureShort } from "@/lib/format";
 import { formatDay } from "@/lib/settlement-view";
 import type { AdminPlatformMoney, MoneyWaitKind, MoneyWaitReason } from "@/lib/settlement-api";
 
@@ -44,8 +44,22 @@ export function useAdminPlatformMoney(enabled: boolean) {
 
 const euroOrDash = (cents: number | null) => (cents == null ? "unbekannt" : formatEuro(cents));
 
-export function AdminMoneyWaitsView({ money }: { money: AdminPlatformMoney }) {
+/** Older than this, the snapshot of cron-payout no longer counts as current (review fix). */
+export const PLATFORM_MONEY_STALE_MINUTES = 30;
+
+export const PLATFORM_MONEY_STALE_TEXT =
+  "Dieser Stand ist älter als 30 Minuten. Prüf das Guthaben in Stripe, bevor du etwas auszahlst.";
+
+/** No snapshot, or one older than 30 minutes (cron-payout or its balance read failed). */
+export function platformMoneyStale(checkedAt: string | null | undefined, now: number = Date.now()): boolean {
+  if (!checkedAt) return true;
+  const t = Date.parse(checkedAt);
+  return !Number.isFinite(t) || now - t > PLATFORM_MONEY_STALE_MINUTES * 60_000;
+}
+
+export function AdminMoneyWaitsView({ money, now }: { money: AdminPlatformMoney; now?: number }) {
   const waits = money.waits ?? [];
+  const stale = platformMoneyStale(money.checked_at, now);
   return (
     <section className="rounded-xl border border-border bg-card p-4" aria-labelledby="platform-money-heading">
       <div className="mb-2 flex items-center gap-2">
@@ -54,8 +68,13 @@ export function AdminMoneyWaitsView({ money }: { money: AdminPlatformMoney }) {
       </div>
       <p className="text-sm text-foreground">
         Verfügbar {euroOrDash(money.available_cents)}, gebunden für laufende Fahrten {euroOrDash(money.reserved_cents)},
-        frei {euroOrDash(money.free_cents)}.{money.checked_at ? ` Stand ${formatTime(money.checked_at)}.` : ""}
+        frei {euroOrDash(money.free_cents)}.{money.checked_at ? ` Stand ${formatDepartureShort(money.checked_at)}.` : ""}
       </p>
+      {stale && (
+        <p className="mt-1 text-sm font-semibold text-destructive" role="alert">
+          {PLATFORM_MONEY_STALE_TEXT}
+        </p>
+      )}
       <p className="mt-1 text-sm text-muted-foreground">{PLATFORM_PAYOUT_RULE}</p>
       <h3 className="mt-4 text-sm font-semibold">Wartet auf Guthaben ({waits.length})</h3>
       {waits.length === 0 ? (

@@ -489,11 +489,15 @@ prüfen. Eine Fahrt lässt sich nicht nachträglich auf Festpreis umstellen.
   Belege („Wartet auf Guthaben", mit verfügbar, gebunden und frei): Vorschüsse,
   Verzichte, Transfers ohne `source_transaction`, Anteile außerhalb von Stripe
   bezahlter Nachzahlungen und einzelne Erstattungen oder Transfers, die Stripe
-  mangels Guthaben abgelehnt oder zurückgehalten hat. Nicht warten Erstattungen
-  und Transfers mit `source_transaction` (sie gehen im ersten Lauf nach
-  `settle_due_at` raus). Zu tun: abwarten, bis die Zahlungen bei Stripe
-  verbucht sind (die Tage stehen in der Liste); jeder `cron-payout`-Lauf
-  versucht es erneut. Nichts an die eigene Bank auszahlen, das hält genau
+  mangels Guthaben abgelehnt oder zurückgehalten hat. Erstattungen und
+  Transfers mit `source_transaction` werden nicht vorab geprüft (sie gehen im
+  ersten Lauf nach `settle_due_at` an Stripe). Zu tun: abwarten, bis die
+  Zahlungen bei Stripe verbucht sind; jeder `cron-payout`-Lauf versucht es
+  erneut. Ein Datum („voraussichtlich ab") steht nur bei Posten, die Stripe
+  abgelehnt hat (`stripe_balance_refused`, aus `charge_available_on` der
+  Buchung). Posten mit Grund `platform_balance` haben kein Datum: sie warten
+  auf freies Guthaben, wann das reicht, hängt an allen offenen Posten
+  (verfügbar, gebunden und frei stehen oben in der Liste). Nichts an die eigene Bank auszahlen, das hält genau
   diese Posten auf. Eine von Stripe zurückgehaltene Erstattung schickt Stripe
   selbst, sobald das Guthaben reicht; nach 45 Tagen scheitert sie, dann gilt
   der Ablauf für eine gescheiterte Erstattung oben. Regel für Auszahlungen von

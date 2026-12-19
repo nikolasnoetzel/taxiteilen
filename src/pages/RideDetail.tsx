@@ -44,6 +44,7 @@ import { useRideSettlement, useRideSettlementExtra, useSettlementConfig } from "
 import {
   RECEIPT_DUTY_LABEL,
   RECEIPT_LATE_CANCEL_TEXT,
+  FIXED_PAYOUT_RELEASE_TEXT,
   expectedPayoutAt,
   isSettledPayment,
   noShowDialogText,
@@ -973,8 +974,7 @@ const RideDetail = () => {
                         (payoutCents ?? 0) > 0 ? (
                           <>
                             <strong className="text-foreground">{formatEuro(payoutCents ?? 0)}</strong>{" "}
-                            sind an dein Auszahlungskonto bei Stripe überwiesen. Stripe zahlt das Geld automatisch auf dein
-                            Bankkonto aus. Die Gutschrift dauert meist 1 bis 3 Werktage.
+                            sind an dein Auszahlungskonto bei Stripe überwiesen. {FIXED_PAYOUT_RELEASE_TEXT}
                           </>
                         ) : (
                           "Für diese Fahrt gab es nichts auszuzahlen."

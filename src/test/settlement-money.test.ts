@@ -19,6 +19,7 @@ import {
   runReceiptSettlements,
   settlementAmounts,
   settlementTransferCents,
+  settlementTransferMoved,
   withinCapacity,
   type SettlementRunResults,
 } from "../../supabase/functions/_shared/stripe-settlement";
@@ -38,6 +39,7 @@ import {
   divRound,
   nextRefundStatus,
   settlementTerms,
+  topupResolvedForInitiator,
   upfrontCharge,
   type SettlementRefundStatus,
   type SettlementStatus,
@@ -52,7 +54,7 @@ import {
   settlementRefundKey,
   withPlatformFunds,
 } from "../../supabase/functions/_shared/platform-funds";
-import { topupStep } from "../../supabase/functions/_shared/settlement-topup-cron";
+import { planTopupTick, topupStep } from "../../supabase/functions/_shared/settlement-topup-cron";
 import { DEFAULT_TOPUP_CONFIG, endMandate } from "../../supabase/functions/_shared/stripe-topup";
 import { openWaitsOf, PLATFORM_FUNDS_RPCS, platformFundsRpc, TOPUP_TRANSFER_RPCS, topupRpc, type MirrorDb } from "./platform-funds-mirror";
 
@@ -1724,7 +1726,7 @@ describe("payout decoupling: amendments", () => {
     // a held lease makes the item wait without reading the balance or writing a wait row
     db.table("platform_funds_state").push({ id: 1, lease_until: new Date(db.now.getTime() + 60_000).toISOString(), lease_token: "other" });
     const fn = vi.fn(async () => "moved");
-    const out = await withPlatformFunds(admin(), sk(), { kind: "topup_waive", itemId: "t-1", rideId: RIDE, amountCents: 100 }, fn, db.now);
+    const out = await withPlatformFunds(admin(), sk(), { kind: "topup_waive", itemId: "t-1", rideId: RIDE, amountCents: 100 }, fn, db.now, () => true);
     expect(out).toEqual({ status: "waiting", reason: "lease_busy" });
     expect(fn).not.toHaveBeenCalled();
     expect(stripe.balanceReads).toHaveLength(0);
@@ -1732,9 +1734,26 @@ describe("payout decoupling: amendments", () => {
     // the fn throws: the lease is released all the same
     db.one("platform_funds_state", (x) => x.id === 1).lease_until = null;
     await expect(withPlatformFunds(admin(), sk(), { kind: "topup_waive", itemId: "t-1", rideId: RIDE, amountCents: 100 },
-      async () => { throw new Error("boom"); }, db.now)).rejects.toThrow("boom");
+      async () => { throw new Error("boom"); }, db.now, () => true)).rejects.toThrow("boom");
     expect(db.one("platform_funds_state", (x) => x.id === 1)).toMatchObject({ lease_token: null, lease_until: null });
     expect(stripe.balanceReads[0].opts).toEqual({ timeout: 30_000, maxNetworkRetries: 0 });
+  });
+
+  it("review fix: withPlatformFunds closes the wait only when the item moved ('skipped' keeps it)", async () => {
+    const item = { kind: "settlement_transfer" as const, itemId: "pay-x", rideId: RIDE, amountCents: 100 };
+    stripe.availableEur = 0;
+    expect(await withPlatformFunds(admin(), sk(), item, async () => "created" as const, db.now, settlementTransferMoved))
+      .toMatchObject({ status: "waiting" });
+    const since = openWaitsOf(db.mirror)[0].since;
+    stripe.availableEur = 10_000;
+    expect(await withPlatformFunds(admin(), sk(), item, async () => "skipped" as const, db.now, settlementTransferMoved))
+      .toEqual({ status: "done", value: "skipped" });
+    expect(openWaitsOf(db.mirror)).toEqual([expect.objectContaining({ item_id: "pay-x", since })]);
+    await withPlatformFunds(admin(), sk(), item, async () => "created" as const, db.now, settlementTransferMoved);
+    expect(openWaitsOf(db.mirror)).toHaveLength(0);
+    expect(settlementTransferMoved("zero")).toBe(true);
+    expect(settlementTransferMoved("recovered")).toBe(true);
+    expect(settlementTransferMoved("skipped")).toBe(false);
   });
 
   it("amendment 7: a platform-funded transfer whose row changed while waiting for the lease is skipped, not paid twice", async () => {
@@ -1859,6 +1878,99 @@ describe("payout decoupling: top-up advances (amendment 5, regression 7)", () =>
     expect(db.one("settlement_topups", (t) => t.id === TOPUP).advance_shortfall_cents).toBe(900);
     expect(mailsOf("admin_settlement_balance_low")).toHaveLength(0);
     expect(db.table("money_waits")).toHaveLength(0);
+  });
+
+  // Review fix (19.12.2026): an advance Stripe refuses is undecided again and
+  // retried under attempt + 1; the ride's top-up half stays open until it is
+  // paid, and the operator gets one alert per top-up.
+  for (const refusal of [
+    { name: "balance_insufficient", error: () => new StripeError("balance_insufficient"), balance: true },
+    { name: "account_invalid", error: () => new StripeError("account_invalid"), balance: false },
+  ]) {
+    it(`a refused advance (${refusal.name}) is retried under attempt 2 and the top-up stays unresolved until paid`, async () => {
+      withAdminAlerts();
+      seedDefaultedTopup();
+      db.advanceBudgetCents = 5000;
+      stripe.availableEur = 10_000;
+      stripe.fail("transfers.create", "before", refusal.error());
+      await tick();
+      const row = () => db.one("settlement_topups", (t) => t.id === TOPUP);
+      const transfers = () => db.table("settlement_topup_transfers") as any[];
+      expect(transfers()).toEqual([expect.objectContaining({ kind: "advance", status: "failed", attempt: 1 })]);
+      expect(row().advance_shortfall_cents).toBeNull();
+      expect(planTopupTick(row() as any, transfers(), db.now)).toEqual(["advance"]);
+      expect(topupResolvedForInitiator(row() as any, transfers())).toBe(false);
+      const alerts = mailsOf("admin_settlement_topup_error");
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0].text).toContain(`Stripe hat die Überweisung abgelehnt (${refusal.name})`);
+      expect(alerts[0].text).toContain("Der nächste Lauf versucht es mit neuem Schlüssel erneut");
+      expect(mailsOf("admin_settlement_topup_advance_short")).toHaveLength(0);
+      // a balance refusal is an open wait of this item until the retry moves it
+      expect(openWaitsOf(db.mirror)).toEqual(refusal.balance
+        ? [expect.objectContaining({ item_kind: "topup_advance", item_id: TOPUP, reason: "stripe_balance_refused" })]
+        : []);
+      // a reconcile does not close it: the advance is undecided again
+      await db.rpc("reconcile_money_waits", {});
+      expect(openWaitsOf(db.mirror)).toHaveLength(refusal.balance ? 1 : 0);
+      const out = await tick();
+      expect(out?.transferredCents).toBe(900);
+      expect(stripe.of("transfers.create").map((c) => c.key)).toEqual([`topup-advance-${TOPUP}`, `topup-advance-${TOPUP}-a2`]);
+      expect(transfers()).toEqual([expect.objectContaining({ kind: "advance", status: "paid", attempt: 2, amount_cents: 900 })]);
+      expect(row().advance_shortfall_cents).toBe(0);
+      expect(topupResolvedForInitiator(row() as any, transfers())).toBe(true);
+      expect(openWaitsOf(db.mirror)).toHaveLength(0);
+      expect(mailsOf("admin_settlement_topup_error")).toHaveLength(1);
+    });
+  }
+
+  it("a refused advance whose retry finds no budget left records the shortfall and alerts as before", async () => {
+    withAdminAlerts();
+    seedDefaultedTopup();
+    db.advanceBudgetCents = 5000;
+    stripe.availableEur = 10_000;
+    stripe.fail("transfers.create", "before", new StripeError("account_invalid"));
+    await tick();
+    db.advanceBudgetCents = 0;
+    await tick();
+    const t = db.one("settlement_topups", (x) => x.id === TOPUP);
+    expect(t.advance_shortfall_cents).toBe(900);
+    expect(topupResolvedForInitiator(t as any, db.table("settlement_topup_transfers") as any)).toBe(true);
+    expect(mailsOf("admin_settlement_topup_advance_short")).toHaveLength(1);
+    expect(stripe.of("transfers.create")).toHaveLength(1);
+  });
+
+  it("an advance without an answer from Stripe stays pending and alerts once with an honest text", async () => {
+    withAdminAlerts();
+    seedDefaultedTopup();
+    db.advanceBudgetCents = 5000;
+    stripe.availableEur = 10_000;
+    stripe.fail("transfers.create", "before", new Error("network error"));
+    await tick();
+    expect(db.table("settlement_topup_transfers")).toEqual([expect.objectContaining({ kind: "advance", status: "pending", attempt: 1 })]);
+    const alerts = mailsOf("admin_settlement_topup_error");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].text).toContain("Antwort von Stripe fehlt");
+    expect(topupResolvedForInitiator(db.one("settlement_topups", (x) => x.id === TOPUP) as any, db.table("settlement_topup_transfers") as any)).toBe(false);
+  });
+
+  it("a waived or out_of_band share refused by Stripe for balance keeps exactly one open wait until the retry moves it", async () => {
+    for (const over of [{ status: "waived" }, { status: "succeeded", paid_via: "out_of_band", succeeded_at: "2026-12-18T00:00:00Z" }]) {
+      db = new MemDb();
+      stripe = new StripeSim();
+      seedDefaultedTopup(over);
+      stripe.availableEur = 10_000;
+      stripe.fail("transfers.create", "before", new StripeError("balance_insufficient"));
+      await tick();
+      const kind = over.status === "waived" ? "topup_waive" : "topup_share";
+      const open = () => openWaitsOf(db.mirror).filter((w) => w.item_id === TOPUP);
+      expect(open()).toEqual([expect.objectContaining({ item_kind: kind, reason: "stripe_balance_refused", amount_cents: 900 })]);
+      await db.rpc("reconcile_money_waits", {});
+      expect(open()).toHaveLength(1);
+      await tick();
+      expect(stripe.transferList).toEqual([expect.objectContaining({ amount: 900, source_transaction: null })]);
+      expect(open()).toHaveLength(0);
+      expect(db.table("money_waits").filter((w) => w.item_id === TOPUP)).toHaveLength(1);
+    }
   });
 
   it("a waiver transfer waits for free money and keeps the reserved balance of other bookings", async () => {

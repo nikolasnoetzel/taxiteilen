@@ -679,6 +679,11 @@ async function syncReceivable(admin: Admin, receivableId: string): Promise<void>
 
 export type SettlementTransferOutcome = "created" | "recovered" | "zero" | "skipped" | "waiting_balance";
 
+/** The payment's transfer is done (its money_waits row may close); 'skipped' moved nothing. */
+export function settlementTransferMoved(outcome: SettlementTransferOutcome): boolean {
+  return outcome === "created" || outcome === "recovered" || outcome === "zero";
+}
+
 /**
  * transferShare for receipt rides: amount = final_share - netted receivables,
  * metadata kind 'settlement', source_transaction only when the charge still
@@ -796,7 +801,7 @@ export async function transferSettlementShare(
     });
     await recordTransfer(admin, again, transfer);
     return "created";
-  }, new Date());
+  }, new Date(), settlementTransferMoved);
   if (gate.status === "waiting") return "waiting_balance";
   return gate.value;
 }

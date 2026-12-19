@@ -1256,7 +1256,7 @@ export const settlementTemplates = {
         { label: "Servicegebühr", value: formatEuro(a.feeCents) },
         topup > 0
           ? { label: "Nachgebucht", value: formatEuro(topup), wide: true, big: true }
-          : { label: "Erstattet", value: refund, wide: true, big: true },
+          : { label: a.refundState === "waiting" ? "Erstattung" : "Erstattet", value: refund, wide: true, big: true },
       ]),
     ];
     if (topup > 0) {
@@ -1512,7 +1512,7 @@ export const settlementTemplates = {
       blocks: [
         para(t`Wir haben dir ${strong(amount)} für die Mehrkosten laut Beleg überwiesen.`),
         trip(ctx, [{ label: "Überwiesen", value: amount, wide: true, big: true }]),
-        para(t`Stripe zahlt das Geld automatisch auf dein Bankkonto aus. Die Gutschrift dauert meist 1 bis 3 Werktage.`),
+        para(t`Stripe gibt das Geld frei, sobald die Zahlungen dafür dort verbucht sind (bis zu 7 Tage nach der Zahlung), und zahlt es dann automatisch auf dein Bankkonto aus.`),
         button("Zur Fahrt", settlementUrl(groupId)),
       ],
       reason: WHY.payout,
