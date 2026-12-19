@@ -587,8 +587,16 @@ export class MemDb {
   }
   /** Mirror of trigger profiles_deleted_moderation_scrub (20261220100000). */
   private afterDeletedModeration(userId: string) {
-    for (const r of this.all("chat_message_removals", (x) => x.author_id === userId)) r.original_message = null;
+    const gone = "Entfernt (Konto gelöscht)";
+    for (const r of this.all("chat_message_removals", (x) => x.author_id === userId)) {
+      r.original_message = null;
+      r.reason = gone;
+    }
+    const ownMessages = new Set(this.all("chat_messages", (m) => m.user_id === userId).map((m) => m.id));
     for (const r of this.all("chat_message_reports", (x) => x.reporter_id === userId)) r.note = null;
+    for (const r of this.all("chat_message_reports", (x) => x.reporter_id === userId || ownMessages.has(x.message_id))) r.decision_reason = null;
+    for (const e of this.all("sanction_events", (x) => x.user_id === userId)) e.reason = null;
+    for (const s of this.all("strikes", (x) => x.user_id === userId && x.revoked_at != null)) s.revoke_reason = gone;
   }
   /** Mirror of public.revoke_strike (20261220100000). */
   private revokeStrike(a: Row): Row {

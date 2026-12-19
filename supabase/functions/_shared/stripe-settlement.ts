@@ -674,6 +674,41 @@ async function syncReceivable(admin: Admin, receivableId: string): Promise<void>
   if (updateError) throw new Error(`initiator_receivables update failed (${receivableId}): ${updateError.message}`);
 }
 
+/**
+ * A correction booked while the settlement is executing (an objection by
+ * e-mail upheld before the payout, AGB § 6 Abs. 6): its receivable is netted
+ * against the transfer of the corrected payment itself. That transfer then
+ * never asks the charge for more than the refunds leave on it
+ * (source_transaction), and the initiator never receives the corrected part.
+ * Only for a payment that is frozen, still held and not netted yet; otherwise
+ * the receivable stays open and nets against the initiator's next transfer
+ * (netReceivables). Returns the cents pinned to the payment.
+ */
+export async function pinCorrectionRecovery(admin: Admin, correctionId: string, paymentId: string): Promise<number> {
+  const current = await readPaymentRow(admin, paymentId);
+  if (!current || !HELD_STATUSES.includes(current.status) || current.final_share_cents == null) return 0;
+  const { data: netted, error: nettedError } = await admin.from("receivable_recoveries").select("receivable_id").eq("payment_id", current.id);
+  if (nettedError) throw new Error(`receivable_recoveries read failed (${current.id}): ${nettedError.message}`);
+  if ((netted ?? []).length > 0) return 0;
+  const { data: receivable, error } = await admin.from("initiator_receivables")
+    .select("id, amount_cents, status").eq("correction_id", correctionId).maybeSingle();
+  if (error) throw new Error(`initiator_receivables read failed (${correctionId}): ${error.message}`);
+  if (!receivable || receivable.status !== "open") return 0;
+  const take = Math.min(receivable.amount_cents - await recoveredSum(admin, receivable.id), baseShareCents(current));
+  if (take <= 0) return 0;
+  const { error: insertError } = await admin.from("receivable_recoveries")
+    .insert({ receivable_id: receivable.id, payment_id: current.id, amount_cents: take });
+  if (insertError) throw new Error(`receivable_recoveries insert failed: ${insertError.message}`);
+  // A transfer of another ride may have netted the same receivable meanwhile.
+  if (await recoveredSum(admin, receivable.id) > receivable.amount_cents) {
+    await admin.from("receivable_recoveries").delete().eq("receivable_id", receivable.id).eq("payment_id", current.id);
+    console.warn("Correction receivable netted concurrently, not pinned", { receivable: receivable.id, payment: current.id });
+    return 0;
+  }
+  await syncReceivable(admin, receivable.id);
+  return take;
+}
+
 // ---------------------------------------------------------------------------
 // C.2 step 9: the transfer of one frozen payment
 // ---------------------------------------------------------------------------

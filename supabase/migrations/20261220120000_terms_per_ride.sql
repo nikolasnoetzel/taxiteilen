@@ -6,17 +6,38 @@
 -- „Ich habe keinen Beleg“ verlangen nur noch die Zustimmung zu dieser Fassung
 -- (oder einer späteren), nicht mehr zur jeweils aktuellen.
 --
--- Idempotent: ADD COLUMN IF NOT EXISTS, CREATE OR REPLACE, der Nachtrag
--- füllt nur leere Werte.
+-- Die Kennung receipt-2 steht seit 20261217100000 in settlement_config. Bis
+-- zu dieser Fassung zeigte /agb aber noch die Festpreis-AGB vom 12.12.2026:
+-- wer bis jetzt „receipt-2“ zugestimmt hat, hat diesem älteren Text
+-- zugestimmt, nicht den neuen AGB receipt-2 (Stand 19.12.2026). Beim ersten
+-- Lauf (die Spalte terms_version fehlt noch) heißen diese Zustimmungen
+-- deshalb receipt-2-vorab, und Bestandsfahrten der Regelversion 2 bekommen
+-- diese Fassung. Die Zustimmungsschranke fragt die Nutzer dann nach den neuen
+-- AGB (§ 15 Abs. 3); für ihre bestehenden Fahrten gilt weiter die Fassung vom
+-- Anlegen (§ 15 Abs. 2). Spätere Läufe ändern keine Zustimmung mehr.
+--
+-- Idempotent: die Umbenennung nur beim ersten Lauf (Spalte fehlt), sonst
+-- CREATE OR REPLACE, und der Nachtrag füllt nur leere Werte.
 
-ALTER TABLE public.ride_groups ADD COLUMN IF NOT EXISTS terms_version text;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = 'public' AND table_name = 'ride_groups' AND column_name = 'terms_version') THEN
+    ALTER TABLE public.ride_groups ADD COLUMN terms_version text;
+    UPDATE public.terms_acceptances SET version = 'receipt-2-vorab' WHERE version = 'receipt-2';
+    UPDATE public.ride_groups
+       SET terms_version = CASE WHEN settlement_rules_version = 2 THEN 'receipt-2-vorab' ELSE 'receipt-1' END
+     WHERE settlement_model = 'receipt' AND terms_version IS NULL;
+  END IF;
+END $$;
 
 COMMENT ON COLUMN public.ride_groups.terms_version IS
   'AGB-Fassung, die beim Anlegen der Fahrt galt (settlement_config.terms_version_receipt), eingefroren; nur Fahrten nach Beleg (AGB § 15 Abs. 2)';
 
--- Bestand: Regelversion 2 entstand zusammen mit der Fassung receipt-2
--- (20261217100000_democratic_settlement.sql), Regelversion 1 unter receipt-1.
--- Läuft vor dem neuen Guard; der Guard lässt ohnehin nur NULL -> Wert zu.
+-- Nachtrag für Fahrten ohne Fassung, die später noch auftauchen (der erste
+-- Lauf füllt den Bestand oben): Regelversion 2 unter receipt-2, Regelversion
+-- 1 unter receipt-1. Läuft vor dem neuen Guard; der Guard lässt ohnehin nur
+-- NULL -> Wert zu.
 UPDATE public.ride_groups
    SET terms_version = CASE WHEN settlement_rules_version = 2 THEN 'receipt-2' ELSE 'receipt-1' END
  WHERE settlement_model = 'receipt' AND terms_version IS NULL;

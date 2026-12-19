@@ -18,11 +18,19 @@
 --   durch Mitglieder (chat_message_reports), Entfernen durch Admins
 --   (remove_chat_message, Kopie für den Widerspruch in chat_message_removals).
 --
+-- * strikes.revoked_by (welcher Mitarbeiter zurückgenommen hat) lesen Nutzer
+--   nicht: authenticated bekommt SELECT nur auf die übrigen Spalten.
+-- * Konto gelöscht: auch die Freitexte der Mitarbeiter (Begründungen in
+--   sanction_events, strikes, chat_message_reports, chat_message_removals)
+--   werden geleert bzw. ersetzt.
+--
 -- Wiederholbar: Spalten, Tabellen und Indizes mit IF NOT EXISTS, Constraints
 -- über pg_temp.add_constraint bzw. DROP ... IF EXISTS, Funktionen mit CREATE
--- OR REPLACE, Policy und Trigger mit DROP ... IF EXISTS. Ändert keine
--- bestehende Zeile; die Längengrenze des Chats gilt mit NOT VALID nur für neue
--- und geänderte Nachrichten.
+-- OR REPLACE, Policy und Trigger mit DROP ... IF EXISTS. Ändert genau eine
+-- Art bestehender Zeilen: automatisch gesetzte Einspruchssperren ohne
+-- Warn-Mail werden aufgehoben (Abschnitt 6; ein zweiter Lauf findet keine
+-- mehr). Die Längengrenze des Chats gilt mit NOT VALID nur für neue und
+-- geänderte Nachrichten.
 -- ============================================================================
 
 CREATE OR REPLACE FUNCTION pg_temp.add_constraint(p_table regclass, p_name text, p_def text) RETURNS void
@@ -221,6 +229,28 @@ END $$;
 ALTER TABLE public.profile_settlement_private
   ADD COLUMN IF NOT EXISTS objection_warning_sent_at timestamptz;
 
+-- Sperren, die review-receipt bisher automatisch setzte, kamen ohne Warn-Mail.
+-- Nach § 6 Abs. 7 gibt es eine Sperre nur nach der Warnung: diese alten
+-- Sperren enden hier, mit Protokoll. admin-moderation setzt eine Sperre nur,
+-- wenn objection_warning_sent_at gesetzt ist; ein zweiter Lauf findet nichts.
+WITH old_locks AS (
+  SELECT user_id, objections_suspended_until AS until
+  FROM public.profile_settlement_private
+  WHERE objections_suspended_until > now() AND objection_warning_sent_at IS NULL
+  FOR UPDATE
+), lifted AS (
+  UPDATE public.profile_settlement_private p
+  SET objections_suspended_until = NULL, updated_at = now()
+  FROM old_locks o
+  WHERE p.user_id = o.user_id
+  RETURNING p.user_id, o.until
+)
+INSERT INTO public.sanction_events (user_id, kind, reason, payload)
+SELECT user_id, 'objection_lock_lifted',
+       'Automatische Einspruchssperre ohne vorherige Warn-Mail aufgehoben (§ 6 Abs. 7 der AGB).',
+       jsonb_build_object('until', until, 'automatic', true, 'migration', '20261220100000')
+FROM lifted;
+
 -- ============================================================================
 -- 7. Gruppenchat: Höchstlänge, Meldungen, Entfernen (§ 11 Abs. 4 bis 7)
 -- ============================================================================
@@ -309,14 +339,27 @@ BEGIN
 END $$;
 
 -- Konto gelöscht: Kopien entfernter Nachrichten und Freitexte der eigenen
--- Meldungen leeren (wie anonymize_account die Chat-Texte ersetzt).
+-- Meldungen leeren (wie anonymize_account die Chat-Texte ersetzt). Auch die
+-- Begründungen der Mitarbeiter zu diesem Konto können Namen enthalten: sie
+-- werden geleert bzw. (wo die Spalte einen Text verlangt) ersetzt. Es
+-- bleiben Art, Zeitpunkt und Fahrt (Datenschutzerklärung Abschnitt 8).
 CREATE OR REPLACE FUNCTION public.profiles_deleted_moderation_scrub() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
   UPDATE public.chat_message_removals SET original_message = NULL
   WHERE author_id = NEW.user_id AND original_message IS NOT NULL;
+  UPDATE public.chat_message_removals SET reason = 'Entfernt (Konto gelöscht)'
+  WHERE author_id = NEW.user_id AND reason <> 'Entfernt (Konto gelöscht)';
   UPDATE public.chat_message_reports SET note = NULL
   WHERE reporter_id = NEW.user_id AND note IS NOT NULL;
+  UPDATE public.chat_message_reports r SET decision_reason = NULL
+  WHERE r.decision_reason IS NOT NULL
+    AND (r.reporter_id = NEW.user_id
+         OR EXISTS (SELECT 1 FROM public.chat_messages m WHERE m.id = r.message_id AND m.user_id = NEW.user_id));
+  UPDATE public.sanction_events SET reason = NULL
+  WHERE user_id = NEW.user_id AND reason IS NOT NULL;
+  UPDATE public.strikes SET revoke_reason = 'Entfernt (Konto gelöscht)'
+  WHERE user_id = NEW.user_id AND revoked_at IS NOT NULL AND revoke_reason <> 'Entfernt (Konto gelöscht)';
   RETURN NULL;
 END $$;
 DROP TRIGGER IF EXISTS profiles_deleted_moderation_scrub ON public.profiles;
@@ -334,6 +377,13 @@ ALTER TABLE public.chat_message_removals ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.sanction_events, public.chat_message_reports, public.chat_message_removals
   FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.sanction_events, public.chat_message_reports, public.chat_message_removals TO service_role;
+
+-- strikes: Nutzer lesen ihre eigenen Verwarnungen (Policy "Users view own
+-- strikes") samt Grund der Rücknahme, aber nicht, welcher Mitarbeiter sie
+-- zurückgenommen hat (revoked_by). Spaltenrechte statt Tabellenrecht.
+REVOKE SELECT ON public.strikes FROM PUBLIC, anon, authenticated;
+GRANT SELECT (id, user_id, ride_group_id, reason, created_at, revoked_at, revoke_reason)
+  ON public.strikes TO authenticated;
 
 REVOKE ALL ON FUNCTION public.active_strike_count(uuid, timestamptz) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.revoke_strike(uuid, uuid, text) FROM PUBLIC, anon, authenticated;

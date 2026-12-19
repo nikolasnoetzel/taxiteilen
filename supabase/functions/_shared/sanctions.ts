@@ -117,7 +117,16 @@ export async function recordWarning(admin: SupabaseClient, input: WarningInput):
     }
     result.recorded = true;
     const after = await profileState(admin, input.userId);
-    result.bannedNow = !before?.blocked_at && Boolean(after?.blocked_at);
+    // Did this strike start the ban? The trigger logs 'ban_started' with the
+    // strike's id only when its own UPDATE ... WHERE blocked_at IS NULL hit
+    // the row, so two warnings at the same time never both count as the ban.
+    const strikeId = (row as { id?: string }).id ?? null;
+    if (strikeId) {
+      const { data: started, error: startedError } = await admin.from("sanction_events").select("id")
+        .eq("strike_id", strikeId).eq("kind", "ban_started").limit(1);
+      if (startedError) console.error("ban_started read failed", { user: input.userId, error: startedError.message });
+      result.bannedNow = (started ?? []).length > 0;
+    }
     result.activeCount = await activeWarningCount(admin, input.userId);
 
     const to = after?.email ?? before?.email ?? null;
@@ -164,8 +173,12 @@ export interface DissolveSweepResult {
  * § 12 Abs. 5, § 8 Abs. 7: rides of a blocked initiator that have not taken
  * place yet are dissolved, every rider is refunded in full (the existing
  * dissolve path: void the receipt settlement first, then dissolveRide).
- * Without `userId`: every blocked, not deleted initiator (cron-lock-rides).
- * With `rideGroupId`: only that ride (admin-moderation).
+ * Without `userId` (cron-lock-rides): only bans the warning trigger started
+ * (sanction_events 'ban_started' at profiles.blocked_at). A ban from before
+ * the 12-month rule or one set by hand may lack its basis (§ 12 Abs. 3): an
+ * admin reviews it and dissolves with the "dissolve_rides" action.
+ * With `userId`: that account, whatever started the ban (recordWarning,
+ * admin-moderation). With `rideGroupId`: only that ride (admin-moderation).
  */
 export async function dissolveBlockedInitiatorRides(
   admin: SupabaseClient,
@@ -173,11 +186,20 @@ export async function dissolveBlockedInitiatorRides(
   opts: { userId?: string; rideGroupId?: string; actor: { kind: ActorKind; id?: string | null } },
 ): Promise<DissolveSweepResult> {
   const out: DissolveSweepResult = { dissolved: [], failed: [] };
-  let blockedQuery = admin.from("profiles").select("user_id").not("blocked_at", "is", null).is("deleted_at", null);
+  let blockedQuery = admin.from("profiles").select("user_id, blocked_at").not("blocked_at", "is", null).is("deleted_at", null);
   if (opts.userId) blockedQuery = blockedQuery.eq("user_id", opts.userId);
   const { data: blocked, error: blockedError } = await blockedQuery;
   if (blockedError) throw new Error(`profiles read failed (blocked initiators): ${blockedError.message}`);
-  const ids = ((blocked ?? []) as Array<{ user_id: string }>).map((p) => p.user_id);
+  let blockedRows = (blocked ?? []) as Array<{ user_id: string; blocked_at: string }>;
+  if (!opts.userId && blockedRows.length > 0) {
+    const { data: started, error: startedError } = await admin.from("sanction_events").select("user_id, created_at")
+      .eq("kind", "ban_started").in("user_id", blockedRows.map((p) => p.user_id));
+    if (startedError) throw new Error(`sanction_events read failed (blocked initiators): ${startedError.message}`);
+    const byTrigger = new Set(((started ?? []) as Array<{ user_id: string; created_at: string }>)
+      .map((e) => `${e.user_id}|${Date.parse(e.created_at)}`));
+    blockedRows = blockedRows.filter((p) => byTrigger.has(`${p.user_id}|${Date.parse(p.blocked_at)}`));
+  }
+  const ids = blockedRows.map((p) => p.user_id);
   if (ids.length === 0) return out;
 
   let rideQuery = admin.from("ride_groups").select("id, initiator_id, settlement_model")

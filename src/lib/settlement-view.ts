@@ -577,6 +577,29 @@ export interface SettlementExtra {
   payout_available_on?: string | null;
   /** initiator only: base transfers already paid to the Connect account (cents) */
   payout_transferred_cents?: number | null;
+  /**
+   * Lowest fare frozen when the ride was created (large rides: with the
+   * surcharge), the basis of a settlement without receipt (§ 6 Abs. 9
+   * Buchstabe a); missing before 20261220110000
+   */
+  fare_low_cents?: number | null;
+}
+
+/**
+ * Lowest fare for the no-receipt cap: the value frozen on the settlement
+ * (get_ride_settlement_extra) when known, else the route's value for the
+ * direction plus the large-vehicle surcharge, as create_ride_with_settlement
+ * freezes it for new rides.
+ */
+export function frozenFareLowCents(
+  extra: Pick<SettlementExtra, "fare_low_cents"> | null | undefined,
+  route: { fare_low_to_hub_cents: number | null; fare_low_from_hub_cents: number | null; large_vehicle_surcharge_cents?: number | null },
+  group: { direction: string; vehicle_class?: string | null },
+): number | null {
+  if (extra?.fare_low_cents != null) return extra.fare_low_cents;
+  const low = group.direction === "to_hub" ? route.fare_low_to_hub_cents : route.fare_low_from_hub_cents;
+  if (low == null) return null;
+  return low + (group.vehicle_class === "large" ? route.large_vehicle_surcharge_cents ?? 0 : 0);
 }
 
 /** Ends a sentence after a name without doubling the period ("Ina I." stays "Ina I."). */

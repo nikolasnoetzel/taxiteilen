@@ -175,11 +175,15 @@ const ERROR_MESSAGES: Record<string, string> = {
   complaint_use_objection:
     "Die Abrechnung wird schon ausgeführt. Meldungen gehen nur bis dahin. Erfass es als Einspruch, dann wartet der Rest der Abrechnung.",
   decision_note_required: "Bitte schreib kurz die Begründung. Sie geht an die Person, die den Einspruch erhoben hat.",
+  objection_refund_first:
+    "Buche zuerst die Erstattung (Korrektur der Buchung) oder senke die offene Nachzahlung. Ist kein Geld zu erstatten, kreuz „Keine Erstattung nötig“ an.",
+  resolution_note_required: "Bitte gib eine Begründung an (mindestens 5 Zeichen). Sie geht an den Meldenden und den Initiator.",
   objection_not_open: "Dieser Einspruch ist schon entschieden. Bitte lade die Liste neu.",
   objection_in_review: "Diesen Einspruch entscheidest du in der Belegprüfung, zusammen mit dem Beleg.",
   objections_unresolved: "Bitte entscheide zuerst jede offene Meldung.",
   label_required: "Bei Betrug bitte eine Verwarnung setzen oder begründen, warum nicht.",
-  correction_window_closed: "Eine Korrektur geht nur bis 30 Tage nach der Abrechnung.",
+  correction_window_closed: "Eine Korrektur geht ab der Ausführung der Abrechnung bis 30 Tage nach ihrem Abschluss.",
+  correction_too_early: "Diese Buchung ist in der Abrechnung noch nicht festgelegt. Bitte versuch es gleich noch einmal.",
   correction_failed: "Stripe hat die Erstattung abgelehnt. Bitte prüfe Betrag und Zahlung im Stripe-Dashboard.",
   correction_pending: "Für diese Zahlung ist noch eine Korrektur offen. Schick dieselbe Korrektur noch einmal, dann prüfen wir bei Stripe nach.",
   conflict_of_interest: "Diese Fahrt betrifft dich selbst. Die Prüfung macht ein anderer Admin.",
@@ -588,7 +592,7 @@ export const api = {
       "admin-record-complaint",
       { ...input },
     ),
-  adminDecideObjection: (input: { objection_id: string; outcome: "upheld" | "rejected"; note: string }) =>
+  adminDecideObjection: (input: { objection_id: string; outcome: "upheld" | "rejected"; note: string; no_refund?: boolean }) =>
     invoke<{ objection_id: string; status: string }>("admin-record-complaint", { action: "decide_objection", ...input }),
 
   /** D2: admin actions on an open Nachzahlung (admin-topup-action). */

@@ -87,6 +87,33 @@ describe("AdminEmailComplaints", () => {
     }));
   });
 
+  it("an upheld objection sends no_refund only when 'Keine Erstattung nötig' is ticked", async () => {
+    invokeMock.mockImplementation(async (_fn: string, { body }: { body: Record<string, unknown> }) => {
+      if (body.action === "list") {
+        return {
+          data: {
+            objections: [{
+              id: OBJ, ride_group_id: RIDE, user_id: "u1", reason_code: "amount_wrong", note: null, created_at: "2026-12-16T10:00:00.000Z",
+              rider: { name: "Lena", email: "lena@example.org" },
+              ride: { routeName: "Kiel → Hamburg Airport", departure_at: "2026-12-14T05:30:00.000Z", settlement_status: "executing" },
+            }],
+          },
+          error: null,
+        };
+      }
+      return { data: { objection_id: OBJ, status: "upheld" }, error: null };
+    });
+    renderTool();
+    expect(await screen.findByText("Kiel → Hamburg Airport")).toBeTruthy();
+    expect(screen.getByText(/Berechtigt gibt die Auszahlung an den Initiator frei/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Begründung (geht an den Mitfahrer)"), { target: { value: "Stimmt, Betrag war schon richtig." } });
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Berechtigt" }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("admin-record-complaint", {
+      body: { action: "decide_objection", objection_id: OBJ, outcome: "upheld", note: "Stimmt, Betrag war schon richtig.", no_refund: true },
+    }));
+  });
+
   it("switches to a report, which needs the text", async () => {
     invokeMock.mockResolvedValue({ data: { objections: [] }, error: null });
     renderTool();

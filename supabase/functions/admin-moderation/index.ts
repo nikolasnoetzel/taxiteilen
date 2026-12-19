@@ -1,5 +1,8 @@
 // Admin area "Moderation" (AGB § 6 Abs. 7, § 11, § 12). verify_jwt = true,
-// admin only (profiles.is_admin); an admin never acts on their own account.
+// admin only (profiles.is_admin); an admin never acts on their own account,
+// nor on a sanction from a ride they were on (conflict_of_interest, 403): the
+// strike's ride for a revocation, the rides of the warnings for a ban, the
+// rides of the last 180 days' objections for an objection lock.
 // POST { action, ... }:
 //
 //   lookup            { email | user_id }: account, warnings (active = not
@@ -83,6 +86,42 @@ async function targetOf(admin: SupabaseClient, adminId: string, body: Record<str
 async function logEvent(admin: SupabaseClient, row: Record<string, unknown>): Promise<void> {
   const { error } = await admin.from("sanction_events").insert(row);
   if (error) console.error("sanction_events insert failed", { kind: row.kind, error: error.message });
+}
+
+/**
+ * Separation of duties, as for chat moderation and dissolving rides: an admin
+ * who was on a ride a sanction comes from (as initiator or with a membership)
+ * does not decide about it; another admin does (requireNoConflictOfInterest
+ * logs the refusal on that ride).
+ */
+async function requireNoConflictOnRides(
+  admin: SupabaseClient,
+  adminId: string,
+  rideIds: Array<string | null | undefined>,
+  action: string,
+): Promise<void> {
+  const ids = [...new Set(rideIds.filter((x): x is string => typeof x === "string" && x.length > 0))];
+  if (ids.length === 0) return;
+  const { data, error } = await admin.from("ride_groups").select("id, initiator_id").in("id", ids);
+  if (error) throw new Error(`ride_groups read failed: ${error.message}`);
+  for (const ride of (data ?? []) as Array<{ id: string; initiator_id: string | null }>) {
+    await requireNoConflictOfInterest(admin, adminId, ride.id, ride.initiator_id ?? "", action);
+  }
+}
+
+/** Rides of the account's warnings (not revoked): the basis of a ban. */
+async function warningRides(admin: SupabaseClient, userId: string): Promise<string[]> {
+  const { data, error } = await admin.from("strikes").select("ride_group_id").eq("user_id", userId).is("revoked_at", null);
+  if (error) throw new Error(`strikes read failed: ${error.message}`);
+  return ((data ?? []) as Array<{ ride_group_id: string | null }>).map((r) => r.ride_group_id).filter((x): x is string => Boolean(x));
+}
+
+/** Rides of the account's objections in the window of § 6 Abs. 7: the basis of an objection lock. */
+async function objectionRides(admin: SupabaseClient, userId: string): Promise<string[]> {
+  const since = new Date(Date.now() - OBJECTION_WINDOW_DAYS * DAY).toISOString();
+  const { data, error } = await admin.from("receipt_objections").select("ride_group_id").eq("user_id", userId).gte("created_at", since);
+  if (error) throw new Error(`receipt_objections read failed: ${error.message}`);
+  return ((data ?? []) as Array<{ ride_group_id: string | null }>).map((r) => r.ride_group_id).filter((x): x is string => Boolean(x));
 }
 
 async function rideCtx(admin: SupabaseClient, rideId: string | null) {
@@ -216,10 +255,11 @@ async function revokeWarning(admin: SupabaseClient, adminId: string, body: Recor
   const strikeId = uuid(body.strike_id);
   if (!strikeId) throw new ApiError("missing_fields");
   const reason = reasonOf(body);
-  const { data: row } = await admin.from("strikes").select("user_id").eq("id", strikeId).maybeSingle();
+  const { data: row } = await admin.from("strikes").select("user_id, ride_group_id").eq("id", strikeId).maybeSingle();
   const owner = (row as { user_id?: string } | null)?.user_id;
   if (!owner) throw new ApiError("warning_not_found", 404, "Diese Verwarnung gibt es nicht.");
   if (owner === adminId) throw ownAccount();
+  await requireNoConflictOnRides(admin, adminId, [(row as { ride_group_id?: string | null }).ride_group_id], "revoke_warning");
 
   const { data, error } = await admin.rpc("revoke_strike", { p_strike: strikeId, p_admin: adminId, p_reason: reason });
   if (error) throw new Error(`revoke_strike failed: ${error.message}`);
@@ -245,6 +285,7 @@ async function revokeWarning(admin: SupabaseClient, adminId: string, body: Recor
 async function liftBan(admin: SupabaseClient, adminId: string, body: Record<string, unknown>) {
   const target = await targetOf(admin, adminId, body);
   const reason = reasonOf(body);
+  await requireNoConflictOnRides(admin, adminId, await warningRides(admin, target.user_id), "lift_ban");
   const { data, error } = await admin.rpc("lift_account_ban", { p_user: target.user_id, p_admin: adminId, p_reason: reason });
   if (error) throw new Error(`lift_account_ban failed: ${error.message}`);
   const r = data as { applied: boolean; reason?: string; active_count?: number };
@@ -261,6 +302,7 @@ async function liftBan(admin: SupabaseClient, adminId: string, body: Record<stri
 async function objectionWarning(admin: SupabaseClient, adminId: string, body: Record<string, unknown>) {
   const target = await targetOf(admin, adminId, body);
   if (!target.email || target.deleted_at) throw userNotFound();
+  await requireNoConflictOnRides(admin, adminId, await objectionRides(admin, target.user_id), "objection_warning");
   const now = new Date().toISOString();
   const queued = await enqueueEmail(admin, target.email, sanctionTemplates.objection_warning(OBJECTION_LOCK_MAX_DAYS),
     "objection_warning", { userId: target.user_id });
@@ -279,6 +321,7 @@ async function objectionLock(admin: SupabaseClient, adminId: string, body: Recor
     throw new ApiError("days_invalid", 400, `Bitte gib 1 bis ${OBJECTION_LOCK_MAX_DAYS} Tage an.`);
   }
   const reason = reasonOf(body);
+  await requireNoConflictOnRides(admin, adminId, await objectionRides(admin, target.user_id), "objection_lock");
   const { data: priv } = await admin.from("profile_settlement_private")
     .select("objection_warning_sent_at").eq("user_id", target.user_id).maybeSingle();
   if (!(priv as { objection_warning_sent_at?: string | null } | null)?.objection_warning_sent_at) {
@@ -300,6 +343,7 @@ async function objectionLock(admin: SupabaseClient, adminId: string, body: Recor
 async function objectionUnlock(admin: SupabaseClient, adminId: string, body: Record<string, unknown>) {
   const target = await targetOf(admin, adminId, body);
   const reason = reasonOf(body);
+  await requireNoConflictOnRides(admin, adminId, await objectionRides(admin, target.user_id), "objection_unlock");
   const { data: priv } = await admin.from("profile_settlement_private")
     .select("objections_suspended_until").eq("user_id", target.user_id).maybeSingle();
   const until = (priv as { objections_suspended_until?: string | null } | null)?.objections_suspended_until;

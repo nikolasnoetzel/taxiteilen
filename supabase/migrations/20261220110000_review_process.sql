@@ -16,6 +16,11 @@
 --    (executing) nimmt TaxiTeilen Einsprüche per E-Mail an: sie zählen wie
 --    nach dem Abschluss (post_settlement). Fristen gelten ab dem Eingang der
 --    E-Mail (p_received_at), nicht ab der Erfassung.
+-- 4. get_ride_settlement_extra gibt zusätzlich fare_low_cents aus (der beim
+--    Anlegen eingefrorene niedrigste Fahrpreis). Die Karte nennt damit
+--    denselben Höchstbetrag ohne Beleg, den declare-no-receipt abrechnet, auch
+--    bei Großraumfahrten. Körper wie in 20261219100000_payout_decoupling.sql,
+--    bestehende Schlüssel unverändert; muss danach laufen.
 --
 -- Wiederholbar: der Constraint wird ersetzt (DROP IF EXISTS, ADD), Funktionen
 -- mit CREATE OR REPLACE, Rechte neu gesetzt. Ändert keine bestehende Zeile.
@@ -211,6 +216,134 @@ BEGIN
 END $$;
 
 -- ----------------------------------------------------------------------------
+-- 4. Karte: eingefrorener niedrigster Fahrpreis (§ 6 Abs. 9 Buchstabe a)
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.get_ride_settlement_extra(p_group uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  g public.ride_groups%ROWTYPE;
+  s public.ride_settlements%ROWTYPE;
+  v_is_initiator boolean;
+  v_is_admin boolean;
+  v_objections jsonb := '[]'::jsonb;
+  v_known boolean := false;
+  v_hard boolean;
+  v_p public.payments%ROWTYPE;
+  v_waiting boolean;
+  v_my_refund jsonb := NULL;
+  v_payout_on timestamptz;
+  v_payout_cents bigint := NULL;
+BEGIN
+  IF v_uid IS NULL OR p_group IS NULL THEN RETURN NULL; END IF;
+  SELECT * INTO g FROM public.ride_groups WHERE id = p_group;
+  IF NOT FOUND OR g.settlement_model <> 'receipt' THEN RETURN NULL; END IF;
+  v_is_initiator := g.initiator_id = v_uid;
+  v_is_admin := public.current_user_is_admin();
+  -- Zugriff wie get_ride_settlement: Mitfahrer:innen nur mit einer bezahlten
+  -- Buchung, die an der Fahrt hängt (nicht abgelaufen, nicht kostenlos storniert).
+  IF NOT v_is_initiator AND NOT v_is_admin
+     AND NOT EXISTS (SELECT 1 FROM public.memberships m JOIN public.payments p ON p.membership_id = m.id
+                     WHERE m.ride_group_id = p_group AND m.user_id = v_uid
+                       AND m.status IN ('active','no_show','cancelled_late')
+                       AND p.status IN ('paid','retained','transfer_failed','transferred','refunded')) THEN
+    RETURN NULL;
+  END IF;
+  SELECT * INTO s FROM public.ride_settlements WHERE ride_group_id = p_group;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+
+  -- Derselbe Freigabe-Grundsatz wie get_ride_settlement (D.7): Mitfahrer:innen
+  -- sehen den Betrag auf dem Beleg erst, wenn auch der verteilte Betrag
+  -- feststeht oder die letzte Regelprüfung keinen harten Befund hat.
+  IF s.approved_amount_cents IS NOT NULL AND s.status IN ('approved','executing','settled') THEN
+    v_known := true;
+  ELSIF s.status IN ('in_review','escalated') AND s.declared_total_cents IS NOT NULL THEN
+    SELECT coalesce(bool_or(x.checks @> '[{"severity":"hard","result":"fail"}]'::jsonb), true) INTO v_hard
+    FROM (SELECT rr.checks FROM public.receipt_reviews rr
+          WHERE rr.ride_group_id = p_group AND rr.kind = 'rules'
+          ORDER BY rr.created_at DESC LIMIT 1) x;
+    v_known := NOT v_hard AND s.declared_total_cents - coalesce(s.declared_tip_cents, 0)
+                                - coalesce(s.declared_private_extra_cents, 0) > 0;
+  END IF;
+
+  IF v_is_initiator THEN
+    -- 24 Stunden wie in respond-objection (RESPONSE_HOURS)
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+             'id', o.id,
+             'reason_code', o.reason_code,
+             'created_at', o.created_at,
+             'respond_until', o.created_at + interval '24 hours',
+             'responded', o.initiator_responded_at IS NOT NULL) ORDER BY o.created_at), '[]'::jsonb)
+    INTO v_objections
+    FROM public.receipt_objections o
+    WHERE o.ride_group_id = p_group AND o.status = 'open';
+    -- Tag, an dem Stripe das überwiesene Geld der Initiator:in freigibt
+    -- (spätestes available_on der überwiesenen Zahlungen; nur in der Zukunft)
+    SELECT max(p.charge_available_on) INTO v_payout_on
+    FROM public.payments p
+    WHERE p.ride_group_id = p_group AND p.status = 'transferred'
+      AND EXISTS (SELECT 1 FROM public.transfers t WHERE t.payment_id = p.id AND t.status = 'paid' AND t.amount_cents > 0);
+    -- schon überwiesen: nur die Grundanteile aus den Buchungen. Anteile aus
+    -- Nachbelastungen gehen getrennt raus (settlement_topup_transfers, eigene
+    -- Mail); die Karte nennt sie deshalb nicht in dieser Zeile.
+    SELECT coalesce(sum(t.amount_cents), 0) INTO v_payout_cents
+    FROM public.transfers t WHERE t.ride_group_id = p_group AND t.status = 'paid';
+  ELSE
+    -- eigene Buchung, gewählt wie in get_ride_settlement
+    SELECT p.* INTO v_p
+    FROM public.memberships m JOIN public.payments p ON p.membership_id = m.id
+    WHERE m.ride_group_id = p_group AND m.user_id = v_uid
+    ORDER BY (p.status IN ('paid','retained','transfer_failed','transferred')) DESC, m.joined_at DESC
+    LIMIT 1;
+    IF FOUND THEN
+      v_waiting := v_p.settlement_refund_status = 'pending' AND (
+        (v_p.stripe_settlement_refund_id IS NULL AND EXISTS (SELECT 1 FROM public.money_waits w
+           WHERE w.item_kind = 'settlement_refund' AND w.item_id = v_p.id AND w.resolved_at IS NULL))
+        OR coalesce(v_p.settlement_refund_pending_reason IN ('charge_pending','insufficient_funds'), false));
+      v_waiting := coalesce(v_waiting, false);
+      v_my_refund := jsonb_build_object(
+        'created', v_p.stripe_settlement_refund_id IS NOT NULL
+                   OR coalesce(v_p.settlement_refund_status IN ('succeeded','manual_paid'), false),
+        'waiting', v_waiting,
+        'expected_on', CASE WHEN v_waiting AND v_p.charge_available_on > now()
+                            THEN to_char(v_p.charge_available_on AT TIME ZONE 'Europe/Berlin', 'YYYY-MM-DD') END);
+    END IF;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'hold_backstop_at', s.hold_backstop_at,
+    'resubmit_due_at', CASE WHEN s.status = 'resubmit_requested' AND s.decided_at IS NOT NULL
+      THEN s.decided_at + make_interval(hours => public.settlement_config_int('resubmit_hours', 48)) END,
+    'resubmit_reason', CASE WHEN s.status = 'resubmit_requested' THEN s.decision_reason_code END,
+    'no_receipt_declared', s.no_receipt_declared_reason IS NOT NULL,
+    'settled_at', s.settled_at,
+    -- Abgerechnet ohne Beleg (Entscheidung settle_no_receipt): die Karte zeigt
+    -- dann "Abgerechnet ohne Beleg" statt "Taxipreis laut Beleg".
+    'settled_without_receipt', s.status IN ('approved','executing','settled')
+                                AND coalesce(s.decision = 'settle_no_receipt', false),
+    -- Betrag auf dem Beleg inkl. Trinkgeld ("Taxipreis laut Beleg", F.5); das
+    -- Frontend zeigt ihn nur zusammen mit dem verteilten Betrag aus
+    -- get_ride_settlement, also nie vor dessen Freigaberegel.
+    'receipt_total_cents', CASE
+      WHEN s.status IN ('in_review','escalated','approved','executing','settled')
+           AND (v_known OR v_is_initiator OR v_is_admin)
+      THEN coalesce(s.approved_total_cents, s.declared_total_cents) END,
+    -- Verteilter Betrag nach Kappung (min(F, R_cap)), nur wenn freigegeben
+    'counted_amount_cents', CASE
+      WHEN s.status IN ('approved','executing','settled') AND s.approved_amount_cents IS NOT NULL
+      THEN coalesce(s.counted_amount_cents, least(s.approved_amount_cents, s.r_cap_cents)) END,
+    'open_objections', v_objections,
+    'my_refund', v_my_refund,
+    'payout_available_on', CASE WHEN v_payout_on > now()
+      THEN to_char(v_payout_on AT TIME ZONE 'Europe/Berlin', 'YYYY-MM-DD') END,
+    'payout_transferred_cents', v_payout_cents,
+    -- Niedrigster Fahrpreis, beim Anlegen eingefroren (bei Großraumfahrten mit
+    -- Zuschlag, Abschnitt 2). Grundlage der Abrechnung ohne Beleg (§ 6 Abs. 9
+    -- Buchstabe a); das Frontend nimmt ihn statt des Streckenwerts.
+    'fare_low_cents', s.fare_low_cents);
+END $$;
+
+-- ----------------------------------------------------------------------------
 -- Rechte: nur der Service (Edge Functions)
 -- ----------------------------------------------------------------------------
 REVOKE ALL ON FUNCTION
@@ -221,3 +354,8 @@ GRANT EXECUTE ON FUNCTION
   public.create_ride_with_settlement(uuid, text, timestamptz, text, integer, uuid, integer, timestamptz, integer),
   public.settlement_record_objection(uuid, uuid, text, boolean, boolean, text, timestamptz, uuid)
 TO service_role;
+
+-- get_ride_settlement_extra wie bisher: angemeldete Nutzer (die Funktion prüft
+-- selbst, wer was sieht) und der Service.
+REVOKE ALL ON FUNCTION public.get_ride_settlement_extra(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_ride_settlement_extra(uuid) TO authenticated, service_role;

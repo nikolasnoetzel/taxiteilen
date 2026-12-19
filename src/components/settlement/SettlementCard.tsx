@@ -305,7 +305,9 @@ function InitiatorView(props: SettlementCardProps) {
   }, []);
   const departed = new Date(departureAt).getTime() <= now;
   const soon = new Date(departureAt).getTime() - 30 * 60_000 <= now;
-  const nrCap = view.richtpreis_cents ? noReceiptCapCents(view.richtpreis_cents, fareLowCents) : null;
+  // The value frozen on the settlement (large rides: with the surcharge) is what declare-no-receipt uses.
+  const fareLow = extra?.fare_low_cents ?? fareLowCents;
+  const nrCap = view.richtpreis_cents ? noReceiptCapCents(view.richtpreis_cents, fareLow) : null;
   const hold = holdOf(view, extra);
   const rMax = rMaxOf(view, terms);
   const split =
@@ -400,7 +402,7 @@ function InitiatorView(props: SettlementCardProps) {
           rideId={rideId}
           terms={terms}
           otherPersons={otherPersons}
-          fareLowCents={fareLowCents}
+          fareLowCents={fareLow}
           windowDates={windowDates}
           allowNoReceipt={status === "awaiting_receipt" || status === "resubmit_requested" || (status === "pending_ride" && departed)}
           noReceiptCapCents={nrCap}
@@ -414,7 +416,7 @@ function InitiatorView(props: SettlementCardProps) {
             rideId={rideId}
             terms={terms}
             otherPersons={otherPersons}
-            fareLowCents={fareLowCents}
+            fareLowCents={fareLow}
             windowDates={windowDates}
             allowNoReceipt={false}
             noReceiptCapCents={nrCap}

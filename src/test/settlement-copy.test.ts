@@ -24,7 +24,7 @@ import howContent from "@/content/pages/so-funktionierts";
 
 vi.stubGlobal("Deno", { env: { get: () => undefined } });
 vi.spyOn(console, "warn").mockImplementation(() => {});
-const { settlementTemplates: mails } = await import("../../supabase/functions/_shared/emails");
+const { settlementTemplates: mails, templates } = await import("../../supabase/functions/_shared/emails");
 const { rideTopupLimits } = await import("../../supabase/functions/_shared/settlement-io");
 
 const plain = (s: string | null | undefined) => (s ?? "").replace(/\u00a0/g, " ");
@@ -238,5 +238,43 @@ describe("content pages (P10, P11, Q5 and AGB § 5, § 6, § 8)", () => {
       receiptLateCancelText(null),
     ];
     for (const text of texts) expect(text).not.toMatch(DASH);
+  });
+});
+
+describe("report decisions by e-mail (AGB § 9 Abs. 3, § 11 Abs. 7 and 8)", () => {
+  const ctx = { routeName: "Kiel → Hamburg Airport", departureLabel: "x", rideUrl: "https://x" };
+  const note = "Der Fahrer hat bestätigt, dass die Fahrt stattfand.";
+
+  it("both parties get the reason, the rule, who decided and the objection", () => {
+    const reporter = plain(templates.dispute_resolved_reporter(ctx, "resolved_payout", 0, { note, rule: "c" }).text);
+    const initiator = plain(templates.dispute_resolved_initiator(ctx, "resolved_payout", { withheldCents: 0, payout: "receipt", strike: false, note, rule: "c" }).text);
+    for (const text of [reporter, initiator]) {
+      expect(text).toContain(`Begründung: ${note}`);
+      expect(text).toContain("Grundlage ist § 9 Abs. 3 Buchstabe c der AGB: In allen anderen Fällen wird die Abrechnung nach § 5 und § 6 der AGB fortgesetzt.");
+      expect(text).toContain("Diese Entscheidung hat ein Mitarbeiter von TaxiTeilen getroffen.");
+      expect(text).toContain("(§ 11 Abs. 8 der AGB)");
+      expect(text).not.toMatch(DASH);
+    }
+  });
+
+  it("rules a and b follow the AGB wording", () => {
+    const a = plain(templates.dispute_resolved_reporter(ctx, "resolved_dissolve", 5520, { note, rule: "a" }).text);
+    expect(a).toContain("Buchstabe a der AGB: Hat die Fahrt nicht stattgefunden oder ist der Initiator nicht erschienen, wird die Fahrt aufgelöst.");
+    const b = plain(templates.dispute_resolved_initiator(ctx, "resolved_refund", { withheldCents: 4600, payout: "receipt", strike: false, note, rule: "b" }).text);
+    expect(b).toContain("Buchstabe b der AGB: Wurde ein Mitfahrender zu Unrecht als nicht erschienen markiert, wird die Markierung aufgehoben.");
+    expect(b).toContain("Ihr Anteil von 46,00 € wird deshalb nicht an dich ausgezahlt.");
+  });
+
+  it("a receipt ride promises the payout after the receipt review, not 48 hours after departure (§ 7 Abs. 3)", () => {
+    const text = plain(templates.dispute_resolved_initiator(ctx, "resolved_payout", { withheldCents: 0, payout: "receipt", strike: false, note }).text);
+    expect(text).toContain("sobald wir den Taxibeleg geprüft und die Abrechnung ausgeführt haben, in der Regel spätestens 14 Tage nach der Abfahrt (§ 7 Abs. 3 der AGB)");
+    expect(text).not.toMatch(/48 Stunden/);
+  });
+
+  it("an empty note adds no empty reason line; Stripe cases keep the staff and objection lines", () => {
+    const text = plain(templates.dispute_resolved_reporter(ctx, "resolved_payout", 0, {}).text);
+    expect(text).not.toContain("Begründung:");
+    expect(text).not.toContain("Buchstabe");
+    expect(text).toContain("Diese Entscheidung hat ein Mitarbeiter von TaxiTeilen getroffen.");
   });
 });

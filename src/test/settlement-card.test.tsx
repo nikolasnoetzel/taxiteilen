@@ -15,6 +15,7 @@ vi.mock("@/lib/api", async (orig) => {
 
 import { settlementTerms } from "@/lib/settlement";
 import { SettlementCard, type SettlementCardProps } from "@/components/settlement/SettlementCard";
+import { frozenFareLowCents } from "@/lib/settlement-view";
 
 // Pinned to the v1 rules (10 % buffer, capped at R_cap): legacy rides keep this math.
 const kiel = settlementTerms(15000, 4, 15, 10, { rulesVersion: 1 });
@@ -230,5 +231,31 @@ describe("SettlementCard review fixes", () => {
     expect(screen.queryByRole("button", { name: "Beleg ersetzen" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Beleg doch hochladen" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Dein Beleg fehlt.");
+  });
+
+  it("large ride: the no-receipt cap uses the fare frozen on the settlement (with the surcharge), as declare-no-receipt does", () => {
+    renderCard({
+      view: {
+        model: "receipt", status: "escalated", is_initiator: true, receipts: [], richtpreis_cents: 15000,
+        initiator: { expected_payout_cents: null, expected_label: "voraussichtlich", objections_open: 0, can_upload: true, next_action: "upload_receipt" },
+      },
+      // route value 96,00 €, frozen on the settlement 106,00 € (plus 10,00 € large-vehicle surcharge)
+      fareLowCents: 9600,
+      extra: { ...noExtra, no_receipt_declared: true, hold_backstop_at: "2026-12-21T06:00:00Z", fare_low_cents: 10600 },
+      departureAt: new Date(Date.now() - 48 * 3_600_000).toISOString(),
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(nb("ohne Beleg mit höchstens 106,00 € ab"));
+    expect(screen.getByRole("status")).not.toHaveTextContent(nb("höchstens 96,00 €"));
+  });
+});
+
+describe("frozenFareLowCents", () => {
+  const route = { fare_low_to_hub_cents: 9600, fare_low_from_hub_cents: 9000, large_vehicle_surcharge_cents: 1000 };
+  it("prefers the settlement's frozen value, else the route value plus the large-vehicle surcharge", () => {
+    expect(frozenFareLowCents({ fare_low_cents: 10600 }, route, { direction: "to_hub", vehicle_class: "large" })).toBe(10600);
+    expect(frozenFareLowCents({ fare_low_cents: 9600 }, route, { direction: "to_hub", vehicle_class: "large" })).toBe(9600);
+    expect(frozenFareLowCents(null, route, { direction: "to_hub", vehicle_class: "large" })).toBe(10600);
+    expect(frozenFareLowCents(undefined, route, { direction: "from_hub", vehicle_class: "standard" })).toBe(9000);
+    expect(frozenFareLowCents(null, { ...route, fare_low_to_hub_cents: null }, { direction: "to_hub", vehicle_class: "large" })).toBeNull();
   });
 });

@@ -127,6 +127,18 @@ describe("sanction mails (§ 11 Abs. 7, § 12 Abs. 2)", () => {
     expect(plain(all[2].text)).not.toContain("nicht zu vertreten");
   });
 
+  it("a staff-decided third warning: the mail says the ban itself is automatic and can be reviewed (§ 11 Abs. 5, 7)", () => {
+    const banned = plain(all[1].text);
+    expect(banned).toContain("Diese Entscheidung hat ein Mitarbeiter von TaxiTeilen getroffen.");
+    expect(banned).toContain("Die Sperre selbst folgt automatisch aus der festen Regel des § 12 Abs. 4 der AGB");
+    expect(banned).toContain("Du kannst verlangen, dass ein Mitarbeiter sie überprüft.");
+    // automated warning: one sentence covers warning and ban; fraud ban: a staff decision, no automation sentence
+    const automated = plain(s.warning_issued({ reason: "late_cancel_initiator", ride: ctx, automated: true, activeCount: 3, bannedNow: true, blocked: true, expiresLabel: "19.12.2027" }).text);
+    expect(automated).not.toContain("Die Sperre selbst folgt automatisch");
+    expect(automated).toContain("ohne vorherige Prüfung durch einen Mitarbeiter");
+    expect(plain(all[2].text)).not.toContain("Die Sperre selbst folgt automatisch");
+  });
+
   it("reason labels for the admin area", () => {
     expect(warningReasonLabel("topup_unpaid")).toBe("Nachzahlung nicht fristgerecht bezahlt");
     expect(warningReasonLabel("unknown")).toBe("Verwarnung");

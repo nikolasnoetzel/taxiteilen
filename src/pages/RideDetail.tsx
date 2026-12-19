@@ -47,6 +47,7 @@ import {
   RIDES_ALONG_LABEL,
   FIXED_PAYOUT_RELEASE_TEXT,
   expectedPayoutAt,
+  frozenFareLowCents,
   isSettledPayment,
   noShowDialogText,
   receiptLateCancelText,
@@ -618,7 +619,7 @@ const RideDetail = () => {
                     departureAt={group.departure_at}
                     durationMin={route.duration_min}
                     otherPersons={Math.max(seatsTaken - ownPersons, 0)}
-                    fareLowCents={(group.direction === "to_hub" ? route.fare_low_to_hub_cents : route.fare_low_from_hub_cents) ?? null}
+                    fareLowCents={frozenFareLowCents(settlementExtra, route, group)}
                     connectReady={profile ? profile.stripe_connect_onboarding_complete : undefined}
                     presetRideAnswer={presetRideAnswer}
                     topupAdvanceEnabled={settlementConfig?.topupAdvanceEnabled === true}
@@ -1046,7 +1047,7 @@ const RideDetail = () => {
                   departureAt={group.departure_at}
                   durationMin={route.duration_min}
                   otherPersons={Math.max(seatsTaken - ownPersons, 0)}
-                  fareLowCents={(group.direction === "to_hub" ? route.fare_low_to_hub_cents : route.fare_low_from_hub_cents) ?? null}
+                  fareLowCents={frozenFareLowCents(settlementExtra, route, group)}
                   presetRideAnswer={presetRideAnswer}
                   topupAdvanceEnabled={settlementConfig?.topupAdvanceEnabled === true}
                   onChanged={() => {

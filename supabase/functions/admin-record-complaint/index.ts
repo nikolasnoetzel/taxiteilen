@@ -16,11 +16,16 @@
 //   { action: "report", ride_group_id, email | user_id, reason, received_at? }
 //       a report (§ 9) until the settlement executes; afterwards only as an
 //       objection
-//   { action: "decide_objection", objection_id, outcome: "upheld" | "rejected", note }
+//   { action: "decide_objection", objection_id, outcome: "upheld" | "rejected", note, no_refund? }
 //       decides an open post_settlement objection (pre_settlement ones are
-//       decided with the receipt in review-receipt); a refund after an upheld
-//       objection goes through settlement-correction (or reduce_claim on an
-//       open top-up)
+//       decided with the receipt in review-receipt). The objection holds the
+//       transfers; "upheld" releases them, so the money consequence comes
+//       first: a settlement-correction for the rider's booking (also while
+//       the settlement executes; it is netted against the initiator's
+//       transfer of that booking) or an admin action on the rider's top-up
+//       (reduce_claim, cancel, waive), each after the objection came in.
+//       Without one, "upheld" is refused (objection_refund_first) unless
+//       no_refund: true says no money is owed.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
@@ -220,6 +225,43 @@ async function recordReport(admin: SupabaseClient, adminId: string, body: Record
   return { dispute_id: dispute.id, status: "open" };
 }
 
+/** Corrections that count as booked (as LIVE_CORRECTIONS in settlement-correction). */
+const BOOKED_CORRECTIONS = ["pending", "succeeded", "manual_paid"];
+
+/**
+ * Has an admin booked the money consequence of an upheld objection since it
+ * came in? A correction of the rider's booking on this ride, or an admin
+ * action on the rider's top-up (reduce_claim, cancel, waive; set_topup_status
+ * and reduce_topup_claim log them as settlement_events kind 'topup').
+ */
+async function refundBooked(admin: SupabaseClient, objection: { ride_group_id: string; user_id: string; created_at: string }): Promise<boolean> {
+  const since = Date.parse(objection.created_at);
+  const { data: payments, error } = await admin.from("payments").select("id")
+    .eq("ride_group_id", objection.ride_group_id).eq("user_id", objection.user_id);
+  if (error) throw new Error(`payments read failed: ${error.message}`);
+  const paymentIds = ((payments ?? []) as Array<{ id: string }>).map((p) => p.id);
+  if (paymentIds.length === 0) return false;
+
+  const { data: corrections, error: correctionsError } = await admin.from("settlement_corrections")
+    .select("status, created_at").in("payment_id", paymentIds);
+  if (correctionsError) throw new Error(`settlement_corrections read failed: ${correctionsError.message}`);
+  if (((corrections ?? []) as Array<{ status: string; created_at: string }>)
+    .some((c) => BOOKED_CORRECTIONS.includes(c.status) && Date.parse(c.created_at) >= since)) return true;
+
+  const { data: topups, error: topupsError } = await admin.from("settlement_topups").select("id").in("payment_id", paymentIds);
+  if (topupsError && topupsError.code !== "42P01" && topupsError.code !== "PGRST205") {
+    throw new Error(`settlement_topups read failed: ${topupsError.message}`);
+  }
+  const topupIds = new Set(((topups ?? []) as Array<{ id: string }>).map((t) => t.id));
+  if (topupIds.size === 0) return false;
+  const { data: events, error: eventsError } = await admin.from("settlement_events")
+    .select("to_status, payload, created_at").eq("ride_group_id", objection.ride_group_id).eq("kind", "topup").eq("actor_kind", "admin");
+  if (eventsError) throw new Error(`settlement_events read failed: ${eventsError.message}`);
+  return ((events ?? []) as Array<{ to_status: string | null; payload: Record<string, unknown> | null; created_at: string }>)
+    .some((e) => Date.parse(e.created_at) >= since && topupIds.has(String(e.payload?.topup_id ?? "")) &&
+      (e.payload?.action === "reduce_claim" || e.to_status === "canceled" || e.to_status === "waived"));
+}
+
 async function decideObjection(admin: SupabaseClient, adminId: string, body: Record<string, unknown>) {
   const id = typeof body.objection_id === "string" && UUID.test(body.objection_id) ? body.objection_id.toLowerCase() : null;
   const outcome = body.outcome === "upheld" || body.outcome === "rejected" ? body.outcome : null;
@@ -230,9 +272,9 @@ async function decideObjection(admin: SupabaseClient, adminId: string, body: Rec
   }
 
   const { data: row, error } = await admin.from("receipt_objections")
-    .select("id, ride_group_id, user_id, status, phase").eq("id", id).maybeSingle();
+    .select("id, ride_group_id, user_id, status, phase, created_at").eq("id", id).maybeSingle();
   if (error) throw new Error(`receipt_objections read failed: ${error.message}`);
-  const objection = row as { id: string; ride_group_id: string; user_id: string; status: string; phase: string } | null;
+  const objection = row as { id: string; ride_group_id: string; user_id: string; status: string; phase: string; created_at: string } | null;
   if (!objection || objection.status !== "open") {
     throw new ApiError("objection_not_open", 409, "Dieser Einspruch ist schon entschieden. Bitte lade die Liste neu.");
   }
@@ -241,6 +283,13 @@ async function decideObjection(admin: SupabaseClient, adminId: string, body: Rec
   }
   const ctx = await loadGroup(admin, objection.ride_group_id);
   await requireNoConflictOfInterest(admin, adminId, objection.ride_group_id, ctx.group.initiator_id, "decide_objection");
+  // "upheld" lifts the hold on the transfers: the refund has to be booked
+  // before, or the initiator would be paid the part the rider objected to.
+  const noRefund = body.no_refund === true;
+  if (outcome === "upheld" && !noRefund && !(await refundBooked(admin, objection))) {
+    throw new ApiError("objection_refund_first", 409,
+      "Buche zuerst die Erstattung (Korrektur der Buchung) oder senke die offene Nachzahlung. Ist kein Geld zu erstatten, kreuz „Keine Erstattung nötig“ an.");
+  }
 
   const resolvedAt = new Date().toISOString();
   const { data: updated, error: updateError } = await admin.from("receipt_objections")
@@ -252,7 +301,7 @@ async function decideObjection(admin: SupabaseClient, adminId: string, body: Rec
   }
   // The reason goes to the rider by mail; events carry no free text.
   await logSettlementEvent(admin, objection.ride_group_id, "objection", { kind: "admin", id: adminId },
-    { objection_id: id, decision: outcome, phase: objection.phase });
+    { objection_id: id, decision: outcome, phase: objection.phase, no_refund: outcome === "upheld" ? noRefund : null });
 
   try {
     const rider = (await emailsOf(admin, [objection.user_id])).get(objection.user_id);

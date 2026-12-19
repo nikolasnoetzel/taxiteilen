@@ -225,6 +225,10 @@ describe("published privacy policy (src/pages/Datenschutz.tsx)", () => {
       // chat reports and removals (gap Q2, package B1; AGB § 11 Abs. 4 to 8)
       "Meldest du eine Nachricht, speichern wir den Grund und deinen Hinweis.",
       "den ursprünglichen Text bewahren wir auf, damit ein Widerspruch gegen die Entscheidung geprüft werden kann (§ 11 Abs. 8 der AGB)",
+      // staff reasons, revocations and the objection lock are stored (B1, B2) and their free texts go with the account
+      "die Begründung, die ein Mitarbeiter dazu schreibt, die Rücknahme einer Verwarnung oder das Aufheben einer Sperre mit Begründung sowie die Warn-Mail vor einer Einspruchssperre und deren Dauer (§ 6 Abs. 7 der AGB)",
+      "Die Begründungen, die Mitarbeiter dazu geschrieben haben, löschen wir mit dem Konto.",
+      "Dabei löschen wir die Begründungen, die Mitarbeiter zu deinen Verwarnungen und Sperren geschrieben haben, und zu Meldungen von Chat-Nachrichten, die du geschrieben oder gemeldet hast.",
       "Gespeicherte Zahlungsart für eine Fahrt:",
       "Taxibelege:",
       "Einsprüche und Meldungen:",

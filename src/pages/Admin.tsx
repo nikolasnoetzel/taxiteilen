@@ -11,6 +11,8 @@ import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProfile } from "@/hooks/use-profile";
 import { api, type AdminDispute } from "@/lib/api";
@@ -110,10 +112,14 @@ function resolvedText(result: { refunds_pending?: number; chargeback_pending?: n
 const DisputeCard = ({ item, onDone }: { item: AdminDispute; onDone: () => void }) => {
   const [busy, setBusy] = useState<string | null>(null);
   const [strikeInitiator, setStrikeInitiator] = useState(false);
+  const [note, setNote] = useState("");
 
   const kind = disputeKind(item.dispute);
   const resolutions = resolutionsFor(kind);
   const canDissolve = resolutions.some((r) => r.key === "resolved_dissolve");
+  // AGB § 9 Abs. 3: reporter and initiator get the decision with its reasons
+  const noteText = note.replace(/\s+/g, " ").trim();
+  const noteMissing = kind === "user" && noteText.length < 5;
 
   const resolve = async (resolution: ResolutionKey) => {
     setBusy(resolution);
@@ -121,6 +127,7 @@ const DisputeCard = ({ item, onDone }: { item: AdminDispute; onDone: () => void 
       const result = await api.resolveDispute({
         dispute_id: item.dispute.id,
         resolution,
+        note: noteText || undefined,
         strike_initiator: resolution === "resolved_dissolve" ? strikeInitiator : undefined,
       });
       toast.success(resolvedText(result));
@@ -179,6 +186,24 @@ const DisputeCard = ({ item, onDone }: { item: AdminDispute; onDone: () => void 
           </p>
         )}
 
+        <div className="space-y-1">
+          <Label htmlFor={`dispute-note-${item.dispute.id}`}>
+            Begründung{kind === "user" ? "" : " (optional)"}
+          </Label>
+          <Textarea
+            id={`dispute-note-${item.dispute.id}`}
+            value={note}
+            maxLength={1000}
+            placeholder="Was hast du festgestellt? Ohne Namen, E-Mail-Adressen oder Telefonnummern."
+            onChange={(e) => setNote(e.target.value)}
+          />
+          <p className="text-xs text-muted-foreground">
+            {kind === "user"
+              ? "Geht wörtlich per E-Mail an den Meldenden und den Initiator (AGB § 9 Abs. 3). Mindestens 5 Zeichen."
+              : "Geht wörtlich per E-Mail an den Initiator."}
+          </p>
+        </div>
+
         {/* Phones: one full-width 44px button per decision; sm+: the original inline row */}
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           {resolutions.map(({ key, label, icon: Icon, hint }) => (
@@ -187,7 +212,7 @@ const DisputeCard = ({ item, onDone }: { item: AdminDispute; onDone: () => void 
               variant={key === "resolved_payout" ? "default" : "outline"}
               size="sm"
               className="h-11 w-full sm:w-auto md:h-9"
-              disabled={busy !== null}
+              disabled={busy !== null || noteMissing}
               onClick={() => resolve(key)}
               title={hint}
             >

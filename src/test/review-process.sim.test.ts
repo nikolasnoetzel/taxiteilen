@@ -9,7 +9,7 @@
 //        report under § 9).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { World } from "./settlement-sim/world";
-import { blindReadAndApprove, decide, HOUR, MIN, receiptRide, settle, uploadAndSubmit } from "./settlement-sim/scenario";
+import { blindReadAndApprove, checkMoney, decide, HOUR, MIN, receiptRide, settle, uploadAndSubmit } from "./settlement-sim/scenario";
 
 vi.mock("https://deno.land/std@0.190.0/http/server.ts", async () => {
   const { simGlobals } = await import("./settlement-sim/world");
@@ -217,6 +217,70 @@ describe("P21: objection by e-mail while the settlement executes", () => {
     await settle(w, r, 24);
     expect(w.settlement(r.ride).status).toBe("settled");
     expect(w.transfersOf(r.ride)).toHaveLength(3);
+  });
+
+  it("upheld only once the refund is booked: the correction runs while executing and comes off that booking's transfer", async () => {
+    const { r, acct } = await executingRide();
+    const res = await w.ok("admin-record-complaint", r.admin, {
+      action: "objection", ride_group_id: r.ride, user_id: r.riders[0], reason_code: "amount_wrong",
+    });
+    // "upheld" would lift the hold on the transfers: refused until the refund is booked
+    const early = await w.call("admin-record-complaint", r.admin, {
+      action: "decide_objection", objection_id: res.objection_id, outcome: "upheld", note: "Der Beleg war zu hoch.",
+    });
+    expect([early.status, early.body.error]).toEqual([409, "objection_refund_first"]);
+    expect(w.db.one("receipt_objections", (o) => o.id === res.objection_id).status).toBe("open");
+
+    const p = w.paymentOf(r.ride, r.riders[0]);
+    const refundedBefore = w.stripe.charges_.get(p.stripe_charge_id)!.amount_refunded;
+    const corr = await w.ok("settlement-correction", r.admin, { payment_id: p.id, amount_cents: 1000, reason_code: "objection_upheld_late" });
+    expect(["pending", "succeeded"]).toContain(corr.status);
+    await w.deliverWebhooks();
+    expect(w.stripe.charges_.get(p.stripe_charge_id)!.amount_refunded).toBe(refundedBefore + 1000);
+    // the receivable is netted against this booking's own transfer
+    expect(w.db.all("receivable_recoveries", (x) => x.payment_id === p.id).map((x) => x.amount_cents)).toEqual([1000]);
+
+    await w.ok("admin-record-complaint", r.admin, {
+      action: "decide_objection", objection_id: res.objection_id, outcome: "upheld", note: "Der Beleg war zu hoch.",
+    });
+    expect(w.db.one("receipt_objections", (o) => o.id === res.objection_id).status).toBe("upheld");
+
+    w.stripe.completeOnboarding(acct);
+    await w.deliverWebhooks();
+    await settle(w, r, 24);
+    expect(w.settlement(r.ride).status).toBe("settled");
+    const after = w.paymentOf(r.ride, r.riders[0]);
+    const mine = w.stripe.transferList.filter((t) => t.metadata.payment_id === p.id && !t.reversed);
+    expect(mine.reduce((a, t) => a + t.amount, 0)).toBe(after.final_share_cents - 1000);
+    expect(w.db.one("initiator_receivables", (x) => x.user_id === r.initiator).status).toBe("recovered");
+    checkMoney(w, r);
+  });
+
+  it("upheld without money owed: an explicit no_refund releases the transfers in full", async () => {
+    const { r, acct } = await executingRide();
+    const res = await w.ok("admin-record-complaint", r.admin, {
+      action: "objection", ride_group_id: r.ride, user_id: r.riders[0], reason_code: "amount_wrong",
+    });
+    await w.ok("admin-record-complaint", r.admin, {
+      action: "decide_objection", objection_id: res.objection_id, outcome: "upheld", note: "Berechtigt, der Betrag stimmte aber schon.", no_refund: true,
+    });
+    const event = w.db.all("settlement_events", (e) => e.ride_group_id === r.ride && e.kind === "objection")
+      .find((e) => e.payload?.decision === "upheld");
+    expect(event?.payload).toMatchObject({ no_refund: true });
+    w.stripe.completeOnboarding(acct);
+    await w.deliverWebhooks();
+    await settle(w, r, 24);
+    expect(w.settlement(r.ride).status).toBe("settled");
+    expect(w.db.all("initiator_receivables", (x) => x.user_id === r.initiator)).toHaveLength(0);
+    checkMoney(w, r);
+  });
+
+  it("a correction needs an executing or settled settlement", async () => {
+    const r = await receiptRide(w);
+    await uploadAndSubmit(w, r, { total: 15000 });
+    const p = w.paymentOf(r.ride, r.riders[0]);
+    const res = await w.call("settlement-correction", r.admin, { payment_id: p.id, amount_cents: 500, reason_code: "other" });
+    expect([res.status, res.body.error]).toEqual([409, "correction_window_closed"]);
   });
 
   it("a pre_settlement objection is decided in the receipt review, not here", async () => {

@@ -101,6 +101,32 @@ describe("P4 every warning comes with its own mail (§ 12 Abs. 2)", () => {
     expect(w.mailsTo(r.initiator).map((x) => plain(x.text)).join(" ")).toContain("in einer eigenen E-Mail");
   });
 
+  it("§ 9 Abs. 3: a report decision needs a reason, and both parties get it with the rule and the objection", async () => {
+    const r = await receiptRide(w);
+    await w.ok("open-dispute", r.riders[0], { ride_group_id: r.ride, reason: "Der Initiator ist nicht gekommen." });
+    const dispute = w.db.one("disputes", (d) => d.ride_group_id === r.ride);
+    const bare = await w.call("resolve-dispute", r.admin, { dispute_id: dispute.id, resolution: "resolved_dissolve" });
+    expect([bare.status, bare.body.error]).toEqual([400, "resolution_note_required"]);
+    const short = await w.call("resolve-dispute", r.admin, { dispute_id: dispute.id, resolution: "resolved_dissolve", note: "  ok  " });
+    expect([short.status, short.body.error]).toEqual([400, "resolution_note_required"]);
+    // nothing moved
+    expect(w.ride(r.ride).status).not.toBe("cancelled");
+    expect(w.db.one("disputes", (d) => d.id === dispute.id).status).toBe("open");
+
+    await w.ok("resolve-dispute", r.admin, {
+      dispute_id: dispute.id, resolution: "resolved_dissolve", note: "Der Initiator war laut Fahrer nicht am Treffpunkt.",
+    });
+    await w.deliverWebhooks();
+    await w.processMail();
+    const reporter = mail(r.riders[0], "Entscheidung zu deiner Meldung: Kiel → Hamburg Airport");
+    const initiator = w.mailsTo(r.initiator).map((x) => plain(x.text)).find((x) => x.includes("Entscheidung zur Meldung"));
+    for (const text of [reporter.text, initiator ?? ""]) {
+      expect(text).toContain("Begründung: Der Initiator war laut Fahrer nicht am Treffpunkt.");
+      expect(text).toContain("Grundlage ist § 9 Abs. 3 Buchstabe a der AGB");
+      expect(text).toContain("(§ 11 Abs. 8 der AGB)");
+    }
+  });
+
   it("receipt fraud: immediate ban, mail with the right to be heard, future rides dissolved with full refunds", async () => {
     const r1 = await receiptRide(w);
     const r2 = await receiptRide(w, { initiator: r1.initiator, admin: r1.admin, departure: "2026-12-22T06:00:00.000Z", stopAt: "booked" });
@@ -167,15 +193,54 @@ describe("P4 counting: 12 months, revoked ones do not count (§ 12 Abs. 3, 4)", 
   });
 });
 
+describe("P4 two warnings at the same moment", () => {
+  it("only the warning whose strike started the ban reports it: one ban mail, one sweep", async () => {
+    const { recordWarning } = await import("../../supabase/functions/_shared/sanctions");
+    const { fakeSupabaseClient } = await import("./settlement-sim/world");
+    const user = w.user("Uwe");
+    for (const days of [90, 40]) w.db.insertRow("strikes", { user_id: user, reason: "late_cancel_initiator", created_at: ago(days) });
+    const admin = fakeSupabaseClient() as never;
+    const [a, b] = await Promise.all([
+      recordWarning(admin, { userId: user, rideGroupId: null, reason: "late_cancel_initiator", automated: true }),
+      recordWarning(admin, { userId: user, rideGroupId: null, reason: "topup_unpaid", automated: true }),
+    ]);
+    expect([a.recorded, b.recorded]).toEqual([true, true]);
+    expect([a.bannedNow, b.bannedNow].filter(Boolean)).toHaveLength(1);
+    expect(events(user, "ban_started")).toHaveLength(1);
+    await w.processMail();
+    expect(subjects(user).filter((x) => x === BANNED)).toHaveLength(1);
+    expect(subjects(user).filter((x) => x === WARNING)).toHaveLength(1);
+  });
+});
+
 describe("P19 future rides of a blocked initiator", () => {
-  it("cron-lock-rides dissolves them (ban set outside the warning path)", async () => {
+  it("cron-lock-rides dissolves them when the warning trigger started the ban (no Stripe at hand when it was recorded)", async () => {
     const r = await receiptRide(w, { departure: "2026-12-22T06:00:00.000Z", stopAt: "booked" });
-    w.db.updateRow("profiles", profile(r.initiator), { blocked_at: w.iso() });
+    for (const days of [90, 40, 5]) w.db.insertRow("strikes", { user_id: r.initiator, reason: "late_cancel_initiator", created_at: ago(days) });
+    expect(profile(r.initiator).blocked_at).toBeTruthy();
+    expect(events(r.initiator, "ban_started")).toHaveLength(1);
     await w.runJobs(["cron-lock-rides"]);
     expect(w.ride(r.ride).status).toBe("cancelled");
     expect(w.settlement(r.ride).status).toBe("void");
     for (const x of r.riders) expect(w.paymentOf(r.ride, x).status).toBe("refunded");
     expect(events(r.initiator, "rides_dissolved")).toHaveLength(1);
+  });
+
+  it("cron-lock-rides leaves a ban set by hand or from before the 12-month rule to an admin (§ 12 Abs. 3)", async () => {
+    const r = await receiptRide(w, { departure: "2026-12-22T06:00:00.000Z", stopAt: "booked" });
+    // legacy ban: the old all-time count blocked the account, no 'ban_started' row
+    for (const days of [500, 60, 20]) w.db.insertRow("strikes", { user_id: r.initiator, reason: "late_cancel_initiator", created_at: ago(days) });
+    w.db.updateRow("profiles", profile(r.initiator), { blocked_at: ago(10) });
+    await w.runJobs(["cron-lock-rides"]);
+    expect(w.ride(r.ride).status).not.toBe("cancelled");
+    for (const x of r.riders) expect(w.paymentOf(r.ride, x).status).not.toBe("refunded");
+    expect(events(r.initiator, "rides_dissolved")).toHaveLength(0);
+    // the admin reviews the ban and dissolves by hand
+    const res = await w.ok("admin-moderation", r.admin, { action: "dissolve_rides", user_id: r.initiator });
+    expect(res).toMatchObject({ ok: true, dissolved: 1, failed: 0 });
+    await w.deliverWebhooks();
+    expect(w.ride(r.ride).status).toBe("cancelled");
+    for (const x of r.riders) expect(w.paymentOf(r.ride, x).status).toBe("refunded");
   });
 
   it("admin: only for a blocked account, one ride at a time, never the own ride", async () => {
@@ -254,6 +319,36 @@ describe("P4 admin tools: Verwarnung zurücknehmen, Sperre aufheben", () => {
     expect(look).toMatchObject({ active_count: 2, ban_basis_gone: true });
     w.db.insertRow("strikes", { user_id: user, reason: "topup_unpaid", created_at: ago(15) });
     expect((await w.ok("admin-moderation", admin, { action: "lookup", user_id: user })).ban_basis_gone).toBe(false);
+  });
+
+  it("an admin who was on the ride of a warning or objection does not decide about it (conflict of interest)", async () => {
+    const r = await receiptRide(w, { departure: "2026-12-22T06:00:00.000Z", stopAt: "booked" });
+    const riderAdmin = r.riders[0];
+    w.db.updateRow("profiles", profile(riderAdmin), { is_admin: true });
+    const strike = w.db.insertRow("strikes", { user_id: r.initiator, ride_group_id: r.ride, reason: "late_cancel_initiator", created_at: ago(1) });
+    const refused = await w.call("admin-moderation", riderAdmin, { action: "revoke_warning", strike_id: strike.id, reason: "Ich nehme sie zurück." });
+    expect([refused.status, refused.body.error]).toEqual([403, "conflict_of_interest"]);
+    expect(w.db.one("strikes", (x) => x.id === strike.id).revoked_at ?? null).toBeNull();
+
+    w.db.updateRow("profiles", profile(r.initiator), { blocked_at: w.iso() });
+    const lift = await w.call("admin-moderation", riderAdmin, { action: "lift_ban", user_id: r.initiator, reason: "Ich hebe die Sperre auf." });
+    expect([lift.status, lift.body.error]).toEqual([403, "conflict_of_interest"]);
+    expect(profile(r.initiator).blocked_at).toBeTruthy();
+
+    w.db.insertRow("receipt_objections", { ride_group_id: r.ride, user_id: r.riders[1], reason_code: "amount_wrong", status: "rejected", created_at: ago(2) });
+    for (const body of [
+      { action: "objection_warning", user_id: r.riders[1] },
+      { action: "objection_lock", user_id: r.riders[1], days: 30, reason: "Wiederholt unbegründet." },
+      { action: "objection_unlock", user_id: r.riders[1], reason: "Vorzeitig beenden." },
+    ]) {
+      const res = await w.call("admin-moderation", riderAdmin, body);
+      expect([body.action, res.status, res.body.error]).toEqual([body.action, 403, "conflict_of_interest"]);
+    }
+    expect(w.db.all("settlement_events", (e) => e.ride_group_id === r.ride && e.kind === "access_refused")).toHaveLength(5);
+
+    // an admin who was not on the ride decides
+    const ok = await w.ok("admin-moderation", r.admin, { action: "revoke_warning", strike_id: strike.id, reason: "Flug annulliert, Nachweis liegt vor." });
+    expect(ok.ok).toBe(true);
   });
 
   it("only admins, never on the own account", async () => {

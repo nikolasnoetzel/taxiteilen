@@ -3,6 +3,12 @@
 // overcharge from the platform balance (metadata.kind = 'correction', so
 // stripe-webhook opens no case) and books it as a receivable against the
 // initiator, netted against their future transfers.
+// While the settlement executes (an objection by e-mail, AGB § 6 Abs. 6, holds
+// the transfers until the admin decides): the same correction, for a frozen
+// payment only. Its receivable is netted against the transfer of the corrected
+// payment itself when that is still held (pinCorrectionRecovery), so the
+// initiator never receives the corrected part. admin-record-complaint lets an
+// objection be upheld only once its correction is booked.
 // Rides with a Nachbelastung (rules version 2, design C.6): the refund comes
 // from the succeeded top-up charge first (metadata.kind = 'correction_topup',
 // key correction-<id>-topup), the rest from the booking charge. While the
@@ -12,7 +18,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { loadGroup } from "../_shared/rides.ts";
 import { type Stripe, stripeClient } from "../_shared/stripe.ts";
-import { bookCorrectionReceivable, findCorrectionRefunds } from "../_shared/stripe-settlement.ts";
+import { bookCorrectionReceivable, findCorrectionRefunds, pinCorrectionRecovery } from "../_shared/stripe-settlement.ts";
 import { enqueueEmail, settlementTemplates } from "../_shared/emails.ts";
 import {
   emailsOf,
@@ -94,7 +100,7 @@ serve(handler(async (req) => {
   }
 
   const { data: payment, error } = await admin.from("payments")
-    .select("id, ride_group_id, user_id, amount_cents, status, stripe_payment_intent_id, stripe_charge_id, settlement_refund_cents, settlement_refund_status, prior_refunded_cents")
+    .select("id, ride_group_id, user_id, amount_cents, status, stripe_payment_intent_id, stripe_charge_id, settlement_refund_cents, settlement_refund_status, prior_refunded_cents, final_share_cents")
     .eq("id", paymentId).maybeSingle();
   if (error) throw new Error(`payments read failed: ${error.message}`);
   if (!payment) throw new ApiError("group_not_found", 404);
@@ -104,9 +110,15 @@ serve(handler(async (req) => {
   await requireNoConflictOfInterest(admin, user.id, group.id, group.initiator_id, "correction");
   const settlement = await loadSettlement(admin, group.id);
   const config = await loadSettlementConfig(admin);
-  if (!settlement || settlement.status !== "settled" || !settlement.settled_at ||
-      Date.now() > new Date(settlement.settled_at).getTime() + config.post_settlement_complaint_days * 86_400_000) {
-    throw new ApiError("correction_window_closed", 409, "Eine Korrektur geht nur bis 30 Tage nach der Abrechnung.");
+  const executing = settlement?.status === "executing";
+  const settledInWindow = settlement?.status === "settled" && !!settlement.settled_at &&
+    Date.now() <= new Date(settlement.settled_at).getTime() + config.post_settlement_complaint_days * 86_400_000;
+  if (!settlement || !(executing || settledInWindow)) {
+    throw new ApiError("correction_window_closed", 409,
+      `Eine Korrektur geht ab der Ausführung der Abrechnung bis ${config.post_settlement_complaint_days} Tage nach ihrem Abschluss.`);
+  }
+  if (executing && payment.final_share_cents == null) {
+    throw new ApiError("correction_too_early", 409, "Diese Buchung ist in der Abrechnung noch nicht festgelegt. Bitte versuch es gleich noch einmal.");
   }
   if (!payment.stripe_payment_intent_id || ["refunded", "requires_payment", "failed"].includes(payment.status)) {
     throw new ApiError("amount_invalid", 400, "Dieser Betrag passt nicht.");
@@ -283,9 +295,11 @@ serve(handler(async (req) => {
     if (recordError) console.error("settlement-correction: recording the status failed", { correction: correction.id, error: recordError.message });
   }
 
+  let pinnedCents = 0;
   try {
     if (status === "pending" || status === "succeeded") {
       await bookCorrectionReceivable(admin, { id: correction.id, ride_group_id: group.id, amount_cents: amount }, group.initiator_id);
+      if (executing) pinnedCents = await pinCorrectionRecovery(admin, correction.id, payment.id);
     }
   } catch (err) {
     // The webhook books it too (idempotent); reconciliation flags a gap.
@@ -297,7 +311,8 @@ serve(handler(async (req) => {
       .eq("id", body.objection_id.toLowerCase()).eq("ride_group_id", group.id).eq("status", "open");
   }
   await logSettlementEvent(admin, group.id, "correction", { kind: "admin", id: user.id },
-    { correction_id: correction.id, payment_id: payment.id, amount_cents: amount, topup_refund_cents: topupPart, reason_code: body.reason_code, refund_status: status, resumed });
+    { correction_id: correction.id, payment_id: payment.id, amount_cents: amount, topup_refund_cents: topupPart, reason_code: body.reason_code, refund_status: status, resumed,
+      settlement_status: settlement.status, netted_on_payment_cents: pinnedCents });
 
   try {
     const rider = (await emailsOf(admin, [payment.user_id])).get(payment.user_id);

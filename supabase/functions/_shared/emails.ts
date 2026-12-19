@@ -107,17 +107,48 @@ export type DisputeResolution = "resolved_refund" | "resolved_payout" | "resolve
  * - none: departed, no shares left to pay out
  * - scheduled: departed, the payout date (48 h after departure) is still ahead
  * - due: the payout date has passed, cron-payout transfers on its next run
+ * - receipt: a ride settled by taxi receipt; the payout comes with the
+ *   execution of the settlement after the receipt review (§ 6 Abs. 10,
+ *   § 7 Abs. 3), not 48 hours after departure
  */
-export type DisputePayoutState = "paused" | "before_departure" | "none" | "scheduled" | "due";
+export type DisputePayoutState = "paused" | "before_departure" | "none" | "scheduled" | "due" | "receipt";
+
+/** The rule of § 9 Abs. 3 a decision applies: a dissolve, b refund to the reporter, c the settlement continues. */
+export type DisputeRule = "a" | "b" | "c";
+
+/** The staff decision behind a decision on a report (§ 9 Abs. 3, § 11 Abs. 7). */
+export interface DisputeDecisionInfo {
+  /** the staff member's written reason; required for reports by a person */
+  note?: string | null;
+  /** the rule of § 9 Abs. 3; null when § 9 does not apply (a card chargeback) */
+  rule?: DisputeRule | null;
+}
 
 /** What a dispute decision means for the initiator (resolve-dispute). */
-export interface DisputeInitiatorInfo {
+export interface DisputeInitiatorInfo extends DisputeDecisionInfo {
   /** resolved_refund: the reporter's share that is refunded instead of paid out. */
   withheldCents: number;
   /** resolved_refund / resolved_payout: where the payout stands now. */
   payout: DisputePayoutState;
   /** resolved_dissolve: a warning (§ 12 Abs. 1 Buchstabe b) was recorded for the initiator; its own mail (warning_issued) has the details. */
   strike: boolean;
+}
+
+const DISPUTE_RULE_TEXT: Record<DisputeRule, string> = {
+  a: "Hat die Fahrt nicht stattgefunden oder ist der Initiator nicht erschienen, wird die Fahrt aufgelöst. Alle Mitfahrenden erhalten ihre Zahlung vollständig zurück.",
+  b: "Wurde ein Mitfahrender zu Unrecht als nicht erschienen markiert, wird die Markierung aufgehoben. Wurde er ohne eigenes Verschulden nicht mitgenommen, erhält er seine Zahlung vollständig zurück.",
+  c: "In allen anderen Fällen wird die Abrechnung nach § 5 und § 6 der AGB fortgesetzt.",
+};
+
+/** Reason, rule, who decided and the objection (§ 9 Abs. 3, § 11 Abs. 7 and 8) for both decision mails. */
+function disputeDecisionBlocks(info: DisputeDecisionInfo): Block[] {
+  const blocks: Block[] = [];
+  const reason = cleanName(info.note ?? "", 1000);
+  if (reason) blocks.push(para(t`Begründung: ${reason}`));
+  if (info.rule) blocks.push(para(t`Grundlage ist § 9 Abs. 3 Buchstabe ${info.rule} der AGB: ${DISPUTE_RULE_TEXT[info.rule]}`));
+  blocks.push(para(t`Diese Entscheidung hat ein Mitarbeiter von TaxiTeilen getroffen.`));
+  blocks.push(fine(objectionRight()));
+  return blocks;
 }
 
 /** The ride card of a mail: route, date and time, plus the facts the mail is about. */
@@ -396,7 +427,7 @@ export const templates = {
 
   // ----- dispute decisions (resolve-dispute) -----
   // refundedCents: what this decision refunds to the reporter (amount incl. fee).
-  dispute_resolved_reporter(ctx: RideEmailContext, resolution: DisputeResolution, refundedCents: number): Rendered {
+  dispute_resolved_reporter(ctx: RideEmailContext, resolution: DisputeResolution, refundedCents: number, info: DisputeDecisionInfo = {}): Rendered {
     const amount = formatEuro(refundedCents);
     const checked = t`Wir haben deine Meldung zur Fahrt geprüft`;
     let lines: Rich[];
@@ -445,6 +476,7 @@ export const templates = {
         para(lines[0]),
         trip(ctx, extra),
         ...lines.slice(1).map(para),
+        ...disputeDecisionBlocks(info),
         para(t`Danke, dass du uns Bescheid gegeben hast.`),
         button("Zur Fahrt", ctx.rideUrl),
       ],
@@ -484,6 +516,7 @@ export const templates = {
         none: t`Da keine Anteile mehr offen sind, gibt es für diese Fahrt keine Auszahlung.`,
         scheduled: t`Die Auszahlung ist freigegeben: Wir überweisen dir die Anteile deiner Mitfahrer wie geplant etwa ${PAYOUT_DELAY_HOURS}\u00A0Stunden nach Abfahrt. ${confirmation}`,
         due: t`Die Auszahlung ist wieder freigegeben: Wir überweisen dir die Anteile deiner Mitfahrer in Kürze automatisch. ${confirmation}`,
+        receipt: t`Die Auszahlung der Anteile, die dir zustehen, folgt, sobald wir den Taxibeleg geprüft und die Abrechnung ausgeführt haben, in der Regel spätestens 14 Tage nach der Abfahrt (§ 7 Abs. 3 der AGB). ${confirmation}`,
       };
       lines.push(payoutLine[info.payout]);
     }
@@ -502,6 +535,7 @@ export const templates = {
         trip(ctx, extra),
         ...lines.map(para),
         ...(strike ? [note(strike, { label: "Verwarnung", tone: "danger" })] : []),
+        ...disputeDecisionBlocks(info),
         button("Zur Fahrt", ctx.rideUrl),
       ],
       reason: WHY.initiator,
@@ -1884,6 +1918,10 @@ export const sanctionTemplates = {
     } else if (info.bannedNow) {
       blocks.push(note(t`Das ist deine dritte Verwarnung innerhalb von 12 Monaten. Deshalb haben wir dein Konto ab sofort gesperrt (§ 12 Abs. 4 der AGB). Die Sperre heben wir auf Antrag auf, wenn seit ihrem Beginn 12 Monate vergangen sind und keine Forderung aus einer Fahrt gegen dich offen ist (§ 12 Abs. 6 der AGB).`,
         { label: "Konto gesperrt", tone: "danger" }));
+      // § 11 Abs. 5 Buchstabe c, Abs. 7: the ban itself is automated even when staff decided the warning
+      if (!info.automated) {
+        blocks.push(para(t`Die Sperre selbst folgt automatisch aus der festen Regel des § 12 Abs. 4 der AGB, ohne weitere Prüfung durch einen Mitarbeiter (§ 11 Abs. 5 der AGB). Du kannst verlangen, dass ein Mitarbeiter sie überprüft.`));
+      }
       blocks.push(para(banConsequences()));
     } else if (info.blocked) {
       blocks.push(note(t`Dein Konto ist bereits gesperrt. An der Sperre ändert diese Verwarnung nichts.`, { label: "Verwarnung", tone: "danger" }));

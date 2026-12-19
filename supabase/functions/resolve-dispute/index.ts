@@ -23,7 +23,10 @@
 //                            refund, so cron-payout never transfers its share
 //                            (stored as dispute status resolved_refund)
 // Afterwards the reporter and the initiator learn the decision by e-mail
-// (queued; a mail problem never fails or undoes the resolution).
+// (queued; a mail problem never fails or undoes the resolution), with the
+// staff member's reason (`note`, required for a report by a person), the rule
+// of § 9 Abs. 3 on receipt rides and the objection of § 11 Abs. 8 (AGB § 9
+// Abs. 3, § 11 Abs. 7).
 // Receipt rides (spec E.2, B.5): resolved_dissolve voids the settlement
 // first; refund amounts in mails are what is still refundable (amount minus
 // earlier refunds); the withheld share is the final share once settled, else
@@ -48,7 +51,7 @@ import {
 } from "../_shared/money.ts";
 import { isReceiptRide, requireNoConflictOfInterest, voidSettlementFirst } from "../_shared/settlement-io.ts";
 import { loadGroup, loadProfile, loadProfiles } from "../_shared/rides.ts";
-import { enqueueEmail, templates, type DisputePayoutState, type DisputeResolution } from "../_shared/emails.ts";
+import { enqueueEmail, templates, type DisputePayoutState, type DisputeResolution, type DisputeRule } from "../_shared/emails.ts";
 
 /**
  * Disputes that stripe-webhook opens on its own: a card chargeback
@@ -91,6 +94,17 @@ interface GroupBefore {
   initiator_id: string;
   departure_at: string;
   payout_due_at: string;
+  settlement_model?: string | null;
+}
+
+/** § 9 Abs. 3: the decision goes to reporter and initiator with its reasons. */
+const NOTE_MIN_CHARS = 5;
+const noteRequired = () =>
+  new ApiError("resolution_note_required", 400, "Bitte gib eine Begründung an (mindestens 5 Zeichen). Sie geht an den Meldenden und den Initiator.");
+
+/** The rule of § 9 Abs. 3 a decision applies (receipt rides, reports by a person). */
+function disputeRule(resolution: DisputeResolution): DisputeRule {
+  return resolution === "resolved_dissolve" ? "a" : resolution === "resolved_refund" ? "b" : "c";
 }
 
 /**
@@ -190,6 +204,10 @@ serve(handler(async (req) => {
   if (isReceiptRide(group)) {
     await requireNoConflictOfInterest(admin, user.id, group.id, group.initiator_id, "resolve_dispute");
   }
+  // § 9 Abs. 3, § 11 Abs. 7: a report by a person is answered with reasons.
+  // Checked before any money moves.
+  const noteText = typeof note === "string" ? note.replace(/\s+/g, " ").trim() : "";
+  if (!isAutomated(dispute as DisputeRow) && noteText.length < NOTE_MIN_CHARS) throw noteRequired();
 
   const chargebackId = CHARGEBACK_REASON.exec(dispute.reason ?? "")?.[1] ?? null;
   if (chargebackId && (decision === "resolved_refund" || decision === "resolved_dissolve")) {
@@ -372,7 +390,7 @@ serve(handler(async (req) => {
   }
 
   try {
-    await notifyParties(admin, dispute as DisputeRow, before, storedStatus, outcome);
+    await notifyParties(admin, dispute as DisputeRow, before, storedStatus, outcome, noteText || null);
   } catch (err) {
     console.error("resolve-dispute: notification failed", { dispute_id, error: (err as Error).message });
   }
@@ -573,10 +591,15 @@ async function notifyParties(
   group: GroupBefore,
   resolution: DisputeResolution,
   outcome: Outcome,
+  note: string | null,
 ): Promise<void> {
   const { emailCtx } = await loadGroup(admin, group.id);
   const initiatorId = group.initiator_id;
   const { tellInitiator, tellReporter } = decisionMail(dispute, group, outcome.strike);
+  const receipt = isReceiptRide(group);
+  // § 9 Abs. 3 names the rule for reports by a person on rides under these
+  // AGB; a card chargeback is no report (§ 7 Abs. 5).
+  const decisionInfo = { note, rule: receipt && !isAutomated(dispute) ? disputeRule(resolution) : null };
 
   const profiles = await loadProfiles(admin, [...new Set([initiatorId, dispute.raised_by])]);
 
@@ -585,7 +608,7 @@ async function notifyParties(
     await enqueueEmail(
       admin,
       reporterEmail,
-      templates.dispute_resolved_reporter(emailCtx, resolution, outcome.reporterRefundCents),
+      templates.dispute_resolved_reporter(emailCtx, resolution, outcome.reporterRefundCents, decisionInfo),
       "dispute_resolved_reporter",
     );
   }
@@ -604,6 +627,10 @@ async function notifyParties(
 
     if ((openLeft ?? 0) > 0) {
       payout = "paused";
+    } else if (receipt) {
+      // Receipt rides: cron-payout's 48-hour loop skips them; the payout
+      // comes with the settlement (§ 6 Abs. 10, § 7 Abs. 3).
+      payout = "receipt";
     } else if (new Date(group.departure_at).getTime() > Date.now()) {
       // Riders can still join or cancel: nothing final to say yet
       payout = "before_departure";
@@ -623,6 +650,7 @@ async function notifyParties(
       withheldCents: outcome.withheldCents,
       payout,
       strike: outcome.strike,
+      ...decisionInfo,
     }),
     "dispute_resolved_initiator",
   );

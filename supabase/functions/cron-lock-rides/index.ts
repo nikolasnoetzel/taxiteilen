@@ -57,8 +57,11 @@ serve(handler(async (req) => {
 
   // 0. Rides of a blocked initiator that have not taken place yet → dissolve
   //    with full refunds (AGB § 12 Abs. 5, § 8 Abs. 7). recordWarning does it
-  //    at once when a warning bans; this sweep catches every other ban (set by
-  //    hand, or a dissolve that failed) before anything is locked.
+  //    at once when a warning bans; this sweep catches bans the warning
+  //    trigger started (sanction_events 'ban_started') whose dissolve did not
+  //    run or failed, before anything is locked. A ban set by hand or from
+  //    before the 12-month rule is left to an admin (Moderation, "Fahrten
+  //    auflösen"), who first checks that its basis still holds (§ 12 Abs. 3).
   try {
     const swept = await dissolveBlockedInitiatorRides(admin, await stripeClient(), { actor: { kind: "cron" } });
     results.blocked_initiator_dissolved = swept.dissolved.length;

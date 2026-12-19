@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { api, type AdminLateObjection, type AdminRecordComplaintInput } from "@/lib/api";
 import type { ObjectionReasonCode } from "@/lib/settlement-api";
@@ -171,11 +172,14 @@ function RecordForm({ onDone }: { onDone: () => void }) {
 
 function LateObjection({ item, onDone }: { item: AdminLateObjection; onDone: () => void }) {
   const [note, setNote] = useState("");
+  const [noRefund, setNoRefund] = useState(false);
   const [busy, setBusy] = useState<"upheld" | "rejected" | null>(null);
   const decide = async (outcome: "upheld" | "rejected") => {
     setBusy(outcome);
     try {
-      await api.adminDecideObjection({ objection_id: item.id, outcome, note: note.trim() });
+      await api.adminDecideObjection({
+        objection_id: item.id, outcome, note: note.trim(), ...(outcome === "upheld" && noRefund ? { no_refund: true } : {}),
+      });
       toast.success(outcome === "upheld" ? "Als berechtigt entschieden." : "Abgelehnt.");
       onDone();
     } catch (err) {
@@ -208,6 +212,10 @@ function LateObjection({ item, onDone }: { item: AdminLateObjection; onDone: () 
         <label htmlFor={`objection-note-${item.id}`} className="block font-semibold">Begründung (geht an den Mitfahrer)</label>
         <Textarea id={`objection-note-${item.id}`} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
       </div>
+      <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm md:min-h-0">
+        <Checkbox checked={noRefund} onCheckedChange={(v) => setNoRefund(v === true)} />
+        Keine Erstattung nötig
+      </label>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" className="h-11 md:h-9" disabled={busy !== null || note.trim().length < 3} onClick={() => decide("upheld")}>
           {busy === "upheld" && <Loader2 className="animate-spin" aria-hidden />}
@@ -225,8 +233,9 @@ function LateObjection({ item, onDone }: { item: AdminLateObjection; onDone: () 
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Berechtigt: Die Erstattung läuft danach über die Korrektur nach dem Abschluss, eine offene Nachzahlung senkst du im Tab
-        Nachzahlungen.
+        Berechtigt gibt die Auszahlung an den Initiator frei. Buche deshalb vorher die Erstattung: die Korrektur der Buchung
+        (geht schon während der Ausführung, der Betrag wird dann von der Auszahlung an den Initiator abgezogen) oder eine
+        offene Nachzahlung im Tab Nachzahlungen senken. Ist kein Geld zu erstatten, kreuz „Keine Erstattung nötig“ an.
       </p>
     </li>
   );
