@@ -17,6 +17,7 @@ import {
 import { departureLabel } from "./emails.ts";
 import { loadGroup, loadProfiles } from "./rides.ts";
 import { type Admin, sendMoneyAlert, sendOnce } from "./stripe-settlement-notify.ts";
+import { recordWarning } from "./sanctions.ts";
 import {
   chargeTopupOffSession,
   type ChargeContext,
@@ -182,12 +183,11 @@ async function defaultTopup(admin: Admin, stripe: Stripe, topup: TopupRow, ctx: 
   if (!res.applied) return false;
   // No strike when the rider never got the amount notice before the charge
   // (failure_code not_notified): the link mail was the first notice.
+  // The warning (AGB § 12 Abs. 1 Buchstabe c, once per ride) comes with its
+  // own mail; a ban it starts dissolves the rider's future rides as initiator.
   const strike = ctx.config.strike && topup.failure_code !== "not_notified";
   if (strike) {
-    const { error } = await admin.from("strikes").insert({ user_id: topup.user_id, ride_group_id: topup.ride_group_id, reason: "topup_unpaid" });
-    if (error && (error as { code?: string }).code !== "23505") {
-      console.error("topup_unpaid strike failed", { topup: topup.id, error: error.message });
-    }
+    await recordWarning(admin, { userId: topup.user_id, rideGroupId: topup.ride_group_id, reason: "topup_unpaid", automated: true, stripe });
   }
   await sendTopupMail(admin, topup, `topup_defaulted:${topup.id}`, "topup_defaulted_rider",
     (c) => [c, topup.id, topup.amount_cents, strike]);

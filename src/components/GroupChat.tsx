@@ -1,10 +1,12 @@
 import { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { MessageCircle, Send, ExternalLink, ChevronDown, ChevronUp } from "lucide-react";
+import { MessageCircle, Send, ExternalLink, ChevronDown, ChevronUp, Flag } from "lucide-react";
 import { toast } from "sonner";
 import { useChatMessages, useSendMessage } from "@/hooks/use-chat";
 import { useAuth } from "@/contexts/AuthContext";
 import { publicName } from "@/lib/konto";
+import { CHAT_COUNTER_FROM, CHAT_MAX_LENGTH, chatCharsLeft, chatMessageError, isRemovedChatMessage } from "@/lib/chat";
+import { ReportMessageDialog } from "@/components/ReportMessageDialog";
 
 interface GroupChatProps {
   rideGroupId: string;
@@ -17,6 +19,7 @@ const GroupChat = ({ rideGroupId, routeName }: GroupChatProps) => {
   const sendMessage = useSendMessage(rideGroupId);
   const [input, setInput] = useState("");
   const [isOpen, setIsOpen] = useState(false);
+  const [reporting, setReporting] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -33,6 +36,11 @@ const GroupChat = ({ rideGroupId, routeName }: GroupChatProps) => {
   const handleSend = () => {
     const trimmed = input.trim();
     if (!trimmed) return;
+    const invalid = chatMessageError(trimmed);
+    if (invalid) {
+      toast.error(invalid);
+      return;
+    }
     setInput("");
     sendMessage.mutate(trimmed, {
       onError: () => {
@@ -42,6 +50,7 @@ const GroupChat = ({ rideGroupId, routeName }: GroupChatProps) => {
       },
     });
   };
+  const charsLeft = chatCharsLeft(input);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -130,6 +139,7 @@ const GroupChat = ({ rideGroupId, routeName }: GroupChatProps) => {
               ) : (
                 messages.map((msg) => {
                   const isOwn = msg.user_id === user?.id;
+                  const removed = isRemovedChatMessage(msg);
                   return (
                     <div
                       key={msg.id}
@@ -148,16 +158,29 @@ const GroupChat = ({ rideGroupId, routeName }: GroupChatProps) => {
                         )}
                         <div
                           className={`break-words rounded-2xl px-3.5 py-2 text-sm ${
-                            isOwn
-                              ? "bg-primary text-primary-foreground rounded-br-md"
-                              : "bg-muted text-foreground rounded-bl-md"
+                            removed
+                              ? "border border-dashed border-border bg-background italic text-muted-foreground"
+                              : isOwn
+                                ? "bg-primary text-primary-foreground rounded-br-md"
+                                : "bg-muted text-foreground rounded-bl-md"
                           }`}
                         >
                           {msg.message}
                         </div>
-                        <span className={`mt-0.5 block text-[10px] text-muted-foreground ${isOwn ? "text-right" : ""}`}>
-                          {formatTime(msg.created_at)}
-                        </span>
+                        <div className={`mt-0.5 flex items-center gap-2 text-[10px] text-muted-foreground ${isOwn ? "justify-end" : ""}`}>
+                          <span>{formatTime(msg.created_at)}</span>
+                          {!isOwn && !removed && (
+                            <button
+                              type="button"
+                              onClick={() => setReporting(msg.id)}
+                              aria-label="Nachricht melden"
+                              className="-my-2 inline-flex min-h-8 items-center gap-1 rounded px-1 underline-offset-2 hover:text-foreground hover:underline"
+                            >
+                              <Flag className="h-3 w-3" aria-hidden />
+                              Melden
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );
@@ -175,6 +198,8 @@ const GroupChat = ({ rideGroupId, routeName }: GroupChatProps) => {
                   onKeyDown={handleKeyDown}
                   placeholder="Nachricht schreiben…"
                   aria-label="Nachricht an die Gruppe"
+                  aria-describedby={charsLeft <= CHAT_MAX_LENGTH - CHAT_COUNTER_FROM ? "chat-chars-left" : undefined}
+                  maxLength={CHAT_MAX_LENGTH}
                   autoComplete="off"
                   enterKeyHint="send"
                   className="h-11 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2 text-base text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring sm:h-auto md:text-sm"
@@ -190,6 +215,12 @@ const GroupChat = ({ rideGroupId, routeName }: GroupChatProps) => {
                 </button>
               </div>
 
+              {charsLeft <= CHAT_MAX_LENGTH - CHAT_COUNTER_FROM && (
+                <p id="chat-chars-left" aria-live="polite" className="mt-1 text-right text-xs text-muted-foreground">
+                  Noch {charsLeft} Zeichen
+                </p>
+              )}
+
               {/* WhatsApp option - subtle */}
               <a
                 href={whatsappLink}
@@ -204,6 +235,7 @@ const GroupChat = ({ rideGroupId, routeName }: GroupChatProps) => {
           </motion.div>
         )}
       </AnimatePresence>
+      <ReportMessageDialog messageId={reporting} onClose={() => setReporting(null)} />
     </div>
   );
 };

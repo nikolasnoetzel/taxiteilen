@@ -312,14 +312,19 @@ export type TransferRow = {
   created_at: string
 }
 
-export type StrikeReason = 'late_cancel_initiator' | 'no_show_initiator' | 'receipt_fraud'
+export type StrikeReason = 'late_cancel_initiator' | 'no_show_initiator' | 'receipt_fraud' | 'topup_unpaid'
 
+// Verwarnung (AGB § 12). Zählt 12 Monate und nur, solange sie nicht
+// zurückgenommen ist (revoked_at, Migration 20261220100000).
 export type StrikeRow = {
   id: string
   user_id: string
   ride_group_id: string | null
   reason: StrikeReason
   created_at: string
+  revoked_at: string | null
+  revoked_by: string | null
+  revoke_reason: string | null
 }
 
 export type DisputeRow = {
@@ -847,6 +852,10 @@ export type ChatMessageRow = {
   user_id: string
   message: string
   created_at: string
+  // Von einem Admin entfernt (AGB § 11 Abs. 5); message trägt dann nur noch
+  // den Hinweistext. Beim Schreiben nie gesetzt (RLS "Members send chat").
+  removed_at?: string | null
+  removed_by?: string | null
 }
 
 export type Database = {

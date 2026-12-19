@@ -2,11 +2,13 @@
 //
 // POST {} → 200 { format: "taxiteilen-export-v1", generated_at, account,
 //   profile, terms, notifications, memberships, rides_created, payments,
-//   payouts, chat_messages, disputes_raised, strikes, receipt_settlement,
-//   stripe_customer, stored_elsewhere }
+//   payouts, chat_messages, disputes_raised, strikes, moderation,
+//   receipt_settlement, stripe_customer, stored_elsewhere }
 // Only the caller's own data: their login account (incl. the Auth
 // user_metadata), profile, seats, rides they offered, payments, payouts of
-// their rides, chat messages they wrote, problems they reported, strikes, and
+// their rides, chat messages they wrote, problems they reported, warnings
+// (strikes) and moderation (their chat reports, their removed messages with
+// the original text, decisions about their account), and
 // what TaxiTeilen's Stripe customer holds about them (name, e-mail, billing
 // address, VAT IDs, saved cards as brand/last 4/expiry). Receipt rides
 // (receipt_settlement): the terms versions they accepted, their answers to
@@ -62,7 +64,7 @@ serve(handler(async (req) => {
     : [];
   const chat = await many(admin
     .from("chat_messages")
-    .select("ride_group_id, message, created_at")
+    .select("ride_group_id, message, created_at, removed_at")
     .eq("user_id", user.id)
     .order("created_at", { ascending: true }), "chat_messages");
   const disputes = await many(admin
@@ -71,8 +73,22 @@ serve(handler(async (req) => {
     .eq("raised_by", user.id), "disputes");
   const strikes = await many(admin
     .from("strikes")
-    .select("ride_group_id, reason, created_at")
+    .select("ride_group_id, reason, created_at, revoked_at, revoke_reason")
     .eq("user_id", user.id), "strikes");
+  // Moderation (AGB § 11, § 12): own reports, own removed messages with the
+  // kept original, decisions about the account. No ids of staff or reporters.
+  const chatReports = await many(admin
+    .from("chat_message_reports")
+    .select("ride_group_id, reason_code, note, status, decision_reason, created_at, decided_at")
+    .eq("reporter_id", user.id), "chat_message_reports");
+  const chatRemovals = await many(admin
+    .from("chat_message_removals")
+    .select("ride_group_id, original_message, reason, removed_at")
+    .eq("author_id", user.id), "chat_message_removals");
+  const sanctions = await many(admin
+    .from("sanction_events")
+    .select("kind, ride_group_id, reason, created_at")
+    .eq("user_id", user.id), "sanction_events");
 
   // Receipt settlement (empty while the receipt model was never on). Explicit
   // columns: no storage paths, image hashes, review data or other users' ids.
@@ -194,6 +210,11 @@ serve(handler(async (req) => {
     chat_messages: chat,
     disputes_raised: disputes,
     strikes,
+    moderation: {
+      chat_reports_made: chatReports,
+      chat_messages_removed: chatRemovals,
+      decisions: sanctions,
+    },
     receipt_settlement: {
       terms_accepted: termsAccepted,
       ride_confirmations: attestations,

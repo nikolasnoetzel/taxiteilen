@@ -2,7 +2,7 @@
 // Zugriff nur mit profiles.is_admin — serverseitig erzwingen die Edge
 // Functions das ohnehin, die Seite ist nur die Bedienoberfläche.
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, CreditCard, RotateCcw, ShieldX } from "lucide-react";
 import { toast } from "sonner";
@@ -19,6 +19,7 @@ import { AdminReceipts, useAdminReceiptCount } from "@/components/settlement/Adm
 import { AdminTopups, useAdminTopups } from "@/components/settlement/AdminTopups";
 import { AdminMoneyWaits } from "@/components/settlement/AdminMoneyWaits";
 import { useSettlementConfig } from "@/hooks/use-settlement";
+import { AdminModeration, useAdminChatReports } from "@/components/moderation/AdminModeration";
 
 type DisputeKind = "user" | "stripe_chargeback" | "stripe_partial_refund";
 
@@ -199,7 +200,7 @@ const DisputeCard = ({ item, onDone }: { item: AdminDispute; onDone: () => void 
                 checked={strikeInitiator}
                 onCheckedChange={(v) => setStrikeInitiator(v === true)}
               />
-              Beim Auflösen: Strike für den Initiator (No-Show)
+              Beim Auflösen: Verwarnung für den Initiator (nicht erschienen)
             </label>
           )}
         </div>
@@ -234,7 +235,14 @@ const Admin = () => {
   // Tab "Nachzahlungen" (D2.D4): only when there is an open top-up
   const { data: topups } = useAdminTopups(Boolean(profile?.is_admin) && showTabs);
   const topupCount = topups?.length ?? 0;
-  const [tab, setTab] = useState<"cases" | "receipts" | "topups">("cases");
+  // Tab "Moderation" (AGB § 11, § 12): always there; the moderation alert
+  // mails link to /admin?tab=moderation.
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState<"cases" | "receipts" | "topups" | "moderation">(
+    searchParams.get("tab") === "moderation" ? "moderation" : "cases",
+  );
+  const { data: chatReports } = useAdminChatReports(Boolean(profile?.is_admin));
+  const reportCount = chatReports?.length ?? 0;
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -250,17 +258,17 @@ const Admin = () => {
           </div>
         </div>
 
-        {showTabs && (
-          <div className="mb-6 flex flex-wrap gap-2" role="tablist" aria-label="Bereich">
-            <Button
-              role="tab"
-              aria-selected={tab === "cases"}
-              variant={tab === "cases" ? "default" : "outline"}
-              className="h-11"
-              onClick={() => setTab("cases")}
-            >
-              Fälle ({disputes.length})
-            </Button>
+        <div className="mb-6 flex flex-wrap gap-2" role="tablist" aria-label="Bereich">
+          <Button
+            role="tab"
+            aria-selected={tab === "cases"}
+            variant={tab === "cases" ? "default" : "outline"}
+            className="h-11"
+            onClick={() => setTab("cases")}
+          >
+            Fälle ({disputes.length})
+          </Button>
+          {showTabs && (
             <Button
               role="tab"
               aria-selected={tab === "receipts"}
@@ -270,20 +278,31 @@ const Admin = () => {
             >
               Belege ({receiptCount ?? 0})
             </Button>
-            {topupCount > 0 && (
-              <Button
-                role="tab"
-                aria-selected={tab === "topups"}
-                variant={tab === "topups" ? "default" : "outline"}
-                className="h-11"
-                onClick={() => setTab("topups")}
-              >
-                Nachzahlungen ({topupCount})
-              </Button>
-            )}
-          </div>
-        )}
-        {showTabs && tab === "topups" ? (
+          )}
+          {showTabs && topupCount > 0 && (
+            <Button
+              role="tab"
+              aria-selected={tab === "topups"}
+              variant={tab === "topups" ? "default" : "outline"}
+              className="h-11"
+              onClick={() => setTab("topups")}
+            >
+              Nachzahlungen ({topupCount})
+            </Button>
+          )}
+          <Button
+            role="tab"
+            aria-selected={tab === "moderation"}
+            variant={tab === "moderation" ? "default" : "outline"}
+            className="h-11"
+            onClick={() => setTab("moderation")}
+          >
+            Moderation ({reportCount})
+          </Button>
+        </div>
+        {tab === "moderation" ? (
+          <AdminModeration />
+        ) : showTabs && tab === "topups" ? (
           <AdminTopups />
         ) : showTabs && tab === "receipts" ? (
           <div className="space-y-5">

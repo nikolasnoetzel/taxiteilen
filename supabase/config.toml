@@ -46,3 +46,10 @@ verify_jwt = false
 verify_jwt = true
 [functions.admin-topup-action]
 verify_jwt = true
+# Verwarnungen, Sperren und Moderation (AGB § 6 Abs. 7, § 11, § 12): the
+# gateway checks the JWT; admin-moderation checks the admin role,
+# report-chat-message only lets members of the ride report.
+[functions.admin-moderation]
+verify_jwt = true
+[functions.report-chat-message]
+verify_jwt = true

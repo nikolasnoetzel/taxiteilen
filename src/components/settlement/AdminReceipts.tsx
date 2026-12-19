@@ -639,7 +639,7 @@ export function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: A
         {fraud && STRIKING.includes(fraud) && (
           <label htmlFor={`adm-strike-${card.ride_group_id}`} className="flex min-h-11 items-center gap-3 text-sm font-semibold">
             <Checkbox id={`adm-strike-${card.ride_group_id}`} checked={strike} onCheckedChange={(v) => setStrike(v === true)} />
-            Strike für den Initiator (sonst Begründung nötig)
+            Verwarnung für den Initiator (sonst Begründung nötig)
           </label>
         )}
         <div className="space-y-1.5">

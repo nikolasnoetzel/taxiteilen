@@ -158,6 +158,19 @@ export const TRANSACTIONAL_MAIL_LABELS = [
   "topup_paid_rider",
   "topup_defaulted_rider",
   "topup_payout_initiator",
+  // Verwarnungen, Sperren und Moderation (AGB § 6 Abs. 7, § 11, § 12): every measure is told
+  /** a warning (strike) was recorded, with reason, consequences and remedies (§ 12 Abs. 2) */
+  "warning_issued",
+  "warning_revoked",
+  "ban_lifted",
+  /** § 6 Abs. 7: the warning before an objection lock, the lock and its end */
+  "objection_warning",
+  "objection_lock_set",
+  "objection_lock_lifted",
+  /** group chat (§ 11 Abs. 4 to 7): receipt of a report, the decision, a removed message */
+  "chat_report_received",
+  "chat_report_decided",
+  "chat_message_removed",
 ] as const;
 
 /**

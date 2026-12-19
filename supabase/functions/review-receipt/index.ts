@@ -15,6 +15,7 @@ import { adminClient, ApiError, handler, json, requireUser } from "../_shared/ht
 import { type GroupContext, loadGroup } from "../_shared/rides.ts";
 import { enqueueEmail, type ResubmitReason, settlementTemplates } from "../_shared/emails.ts";
 import { stripeClient } from "../_shared/stripe.ts";
+import { moderationAlert, recordWarning } from "../_shared/sanctions.ts";
 import { HELD_STATUSES, isChargeDisputedError, type PaymentRow, refundPayment } from "../_shared/money.ts";
 import { sha256Hex } from "../_shared/receipt-image.ts";
 import {
@@ -83,7 +84,8 @@ const APPROVALS: Decision[] = ["approve", "adjust", "approve_capped", "approve_a
 const TOPUP_PATTERN_DAYS = 180;
 /** From where an amount may be decided; 'approved' = change an approved amount before execution. */
 const DECIDABLE: SettlementStatus[] = ["in_review", "escalated", "no_receipt_hold", "approved"];
-const OBJECTION_SUSPEND_DAYS = 180;
+/** § 6 Abs. 7: window in which rejected objections are counted for the admin alert. */
+const OBJECTION_PATTERN_DAYS = 180;
 
 const versionConflict = () =>
   new ApiError("version_conflict", 409, "Jemand hat den Fall gerade bearbeitet. Wir haben ihn neu geladen.");
@@ -311,7 +313,7 @@ async function decide(
     : null;
   const note = text(body.note, 1000);
   if (fraudLabel && STRIKING_LABELS.includes(fraudLabel) && strike !== "receipt_fraud" && !note) {
-    throw new ApiError("label_required", 400, "Bei Betrug bitte einen Strike setzen oder begründen, warum nicht.");
+    throw new ApiError("label_required", 400, "Bei Betrug bitte eine Verwarnung setzen oder begründen, warum nicht.");
   }
   const groundTruth = body.ground_truth_amount_cents == null ? null : int(body.ground_truth_amount_cents);
 
@@ -495,7 +497,7 @@ async function approveDecision(
     throw versionConflict();
   }
 
-  await suspendRepeatObjectors(admin, openRows.filter((o) => outcomes.get(o.id) === "rejected").map((o) => o.user_id), config);
+  await flagRepeatObjectors(admin, openRows.filter((o) => outcomes.get(o.id) === "rejected").map((o) => o.user_id), config);
   try {
     const initiator = (await emailsOf(admin, [group.initiator_id])).get(group.initiator_id);
     if (initiator?.email && decision === "approve_capped") {
@@ -716,24 +718,31 @@ async function riderDecision(
   return { settlement_status: status, version, approved_amount_cents: null, settle_due_at: null, new_objection_window: false };
 }
 
+/**
+ * Warning for the initiator (AGB § 12 Abs. 1 Buchstaben b and d), decided by
+ * the admin: recordWarning sends the warning mail; a receipt fraud bans at
+ * once (§ 12 Abs. 4) and the ban dissolves the initiator's future rides.
+ */
 async function strikeInitiator(admin: SupabaseClient, group: ReceiptGroup, reason: "receipt_fraud" | "no_show_initiator"): Promise<void> {
-  const { error } = await admin.from("strikes").insert({ user_id: group.initiator_id, ride_group_id: group.id, reason });
-  if (error && error.code !== "23505") console.error("review-receipt: strike failed", { ride: group.id, error: error.message });
+  await recordWarning(admin, { userId: group.initiator_id, rideGroupId: group.id, reason, automated: false, stripe: await stripeClient() });
 }
 
-/** G.5: at objection_rejected_limit rejected objections in 180 days only P8 stays open. */
-async function suspendRepeatObjectors(admin: SupabaseClient, userIds: string[], config: SettlementConfig): Promise<void> {
-  const since = new Date(Date.now() - OBJECTION_SUSPEND_DAYS * 86_400_000).toISOString();
+/**
+ * § 6 Abs. 7: an objection lock only after a warning mail and only by an
+ * admin (admin-moderation). At objection_rejected_limit rejected objections
+ * in 180 days the admin is alerted to look at the pattern; nothing is locked
+ * automatically.
+ */
+async function flagRepeatObjectors(admin: SupabaseClient, userIds: string[], config: SettlementConfig): Promise<void> {
+  const since = new Date(Date.now() - OBJECTION_PATTERN_DAYS * 86_400_000).toISOString();
   for (const userId of [...new Set(userIds)]) {
     const { count } = await admin.from("receipt_objections").select("id", { count: "exact", head: true })
       .eq("user_id", userId).eq("status", "rejected").gte("resolved_at", since);
     if ((count ?? 0) >= config.objection_rejected_limit) {
-      const { error } = await admin.from("profile_settlement_private").upsert({
-        user_id: userId,
-        objections_suspended_until: new Date(Date.now() + OBJECTION_SUSPEND_DAYS * 86_400_000).toISOString(),
-        updated_at: new Date().toISOString(),
-      }, { onConflict: "user_id" });
-      if (error) console.error("review-receipt: objection suspension failed", { user: userId, error: error.message });
+      await moderationAlert(admin, "objection_pattern", [
+        `Nutzer ${userId.slice(0, 8)}: ${count} abgelehnte Einsprüche in ${OBJECTION_PATTERN_DAYS} Tagen.`,
+        "Keine automatische Sperre (AGB § 6 Abs. 7). Waren sie offensichtlich unbegründet, zuerst die Warn-Mail schicken, erst danach ist eine Einspruchssperre möglich (Admin, Moderation).",
+      ]);
     }
   }
 }

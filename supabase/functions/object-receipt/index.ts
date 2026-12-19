@@ -7,6 +7,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { loadGroup } from "../_shared/rides.ts";
+import { supportEmail } from "../_shared/config.ts";
 import { enqueueEmail, settlementTemplates } from "../_shared/emails.ts";
 import { isWitnessPath } from "../_shared/receipt-image.ts";
 import {
@@ -48,8 +49,10 @@ serve(handler(async (req) => {
   const { data: profile } = await admin.from("profile_settlement_private").select("objections_suspended_until").eq("user_id", user.id).maybeSingle();
   const suspendedUntil = (profile as { objections_suspended_until?: string | null } | null)?.objections_suspended_until;
   if (suspendedUntil && new Date(suspendedUntil).getTime() > Date.now()) {
+    // AGB § 6 Abs. 7: only objections in the app are locked; by e-mail they stay possible.
     throw new ApiError("objections_suspended", 409,
-      "Meldungen zum Beleg sind für dich gerade gesperrt. Wenn die Fahrt nicht stattgefunden hat, melde ein Problem mit der Fahrt.");
+      `Einsprüche über die App sind für dich gerade gesperrt. Du kannst aber per E-Mail an ${supportEmail()} Einspruch erheben. ` +
+        "Wenn die Fahrt nicht stattgefunden hat, melde ein Problem mit der Fahrt.");
   }
 
   const ctx = await loadGroup(admin, rideId);

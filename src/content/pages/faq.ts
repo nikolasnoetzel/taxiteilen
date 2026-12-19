@@ -84,7 +84,7 @@ const faq: FaqPageContent = {
         },
         {
           q: "Was passiert, wenn der Initiator absagt?",
-          a: "Sagt er mindestens 24 Stunden vorher ab, kann ein Mitfahrer die Fahrt innerhalb von 12 Stunden übernehmen, spätestens bis 24 Stunden vor der Abfahrt; dafür braucht er ein eingerichtetes Auszahlungskonto. Übernimmt niemand, lösen wir die Fahrt auf und alle bekommen ihr Geld vollständig zurück. Sagt er weniger als 24 Stunden vorher ab, bekommen alle Mitfahrer ihr Geld vollständig zurück, und der Initiator erhält einen Strike. Nach drei Strikes sperren wir das Konto.",
+          a: "Sagt er mindestens 24 Stunden vorher ab, kann ein Mitfahrer die Fahrt innerhalb von 12 Stunden übernehmen, spätestens bis 24 Stunden vor der Abfahrt; dafür braucht er ein eingerichtetes Auszahlungskonto. Übernimmt niemand, lösen wir die Fahrt auf und alle bekommen ihr Geld vollständig zurück. Sagt er weniger als 24 Stunden vorher ab, bekommen alle Mitfahrer ihr Geld vollständig zurück, und der Initiator erhält eine Verwarnung. Mit der dritten Verwarnung innerhalb von 12 Monaten sperren wir das Konto.",
         },
       ],
     },

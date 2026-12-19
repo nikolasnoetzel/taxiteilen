@@ -33,6 +33,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { type Stripe, stripeClient } from "../_shared/stripe.ts";
+import { recordWarning } from "../_shared/sanctions.ts";
 import {
   DISSOLVABLE,
   dissolveRide,
@@ -116,9 +117,8 @@ interface Outcome {
   reporterRefundCents: number;
   /** share_cents of the reporter's refunded payments (no longer paid out). */
   withheldCents: number;
+  /** A no-show warning was recorded for the initiator (its own mail: warning_issued). */
   strike: boolean;
-  /** The initiator's strikes including the new one; null when unknown. */
-  strikeCount: number | null;
 }
 
 const chargebackDecisionRequired = () =>
@@ -215,7 +215,7 @@ serve(handler(async (req) => {
   let refunds = 0;
   let refundsPending = 0;
   let chargebackPending = 0;
-  const outcome: Outcome = { reporterRefundCents: 0, withheldCents: 0, strike: false, strikeCount: null };
+  const outcome: Outcome = { reporterRefundCents: 0, withheldCents: 0, strike: false };
 
   // Money first, closing the dispute last: while it is open, cron-payout
   // leaves the whole group alone (P8), so no share can be transferred while
@@ -525,15 +525,17 @@ function decisionMail(dispute: DisputeRow, group: GroupBefore, strike: boolean) 
 }
 
 /**
- * P7 strike (no_show_initiator) — at most one per ride: a second report on
- * the same ride resolved with a strike again does not count the no-show twice.
+ * P7 warning (no_show_initiator, AGB § 12 Abs. 1 Buchstabe b): at most one per
+ * ride, a second report on the same ride resolved with a warning again does
+ * not count the no-show twice. recordWarning sends the warning mail and, when
+ * the warning bans, dissolves the initiator's future rides (§ 12 Abs. 5).
  */
 async function strikeInitiator(
   admin: SupabaseClient,
   group: GroupBefore,
   disputeId: string,
-): Promise<Pick<Outcome, "strike" | "strikeCount">> {
-  const none = { strike: false, strikeCount: null };
+): Promise<Pick<Outcome, "strike">> {
+  const none = { strike: false };
   const { count: existing, error: existingError } = await admin
     .from("strikes")
     .select("id", { count: "exact", head: true })
@@ -541,38 +543,28 @@ async function strikeInitiator(
     .eq("ride_group_id", group.id)
     .eq("reason", "no_show_initiator");
   if (existingError) {
-    console.error("resolve-dispute: strike lookup failed — no strike recorded, add it by hand", {
+    console.error("resolve-dispute: warning lookup failed, no warning recorded, add it by hand", {
       dispute_id: disputeId, user: group.initiator_id, error: existingError,
     });
     return none;
   }
   if ((existing ?? 0) > 0) {
-    console.warn("resolve-dispute: initiator already has a no-show strike for this ride", { dispute_id: disputeId });
+    console.warn("resolve-dispute: initiator already has a no-show warning for this ride", { dispute_id: disputeId });
     return none;
   }
-
-  const { error: strikeError } = await admin.from("strikes").insert({
-    user_id: group.initiator_id,
-    ride_group_id: group.id,
+  // 23505 (idx_strikes_one_no_show_per_ride): a concurrent decision on another
+  // report of this ride recorded it already; recordWarning reports a duplicate.
+  const result = await recordWarning(admin, {
+    userId: group.initiator_id,
+    rideGroupId: group.id,
     reason: "no_show_initiator",
+    automated: false,
+    stripe: await stripeClient(),
   });
-  // 23505: idx_strikes_one_no_show_per_ride (dispute_integrity migration) —
-  // a concurrent decision on another report of this ride struck already.
-  if (strikeError?.code === "23505") {
-    console.warn("resolve-dispute: no-show strike for this ride was recorded concurrently", { dispute_id: disputeId });
-    return none;
+  if (result.duplicate) {
+    console.warn("resolve-dispute: no-show warning for this ride was recorded concurrently", { dispute_id: disputeId });
   }
-  if (strikeError) {
-    console.error("resolve-dispute: strike insert failed — add it by hand", {
-      dispute_id: disputeId, user: group.initiator_id, error: strikeError,
-    });
-    return none;
-  }
-  const { count, error: countError } = await admin
-    .from("strikes")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", group.initiator_id);
-  return { strike: true, strikeCount: countError ? null : count };
+  return { strike: result.recorded };
 }
 
 async function notifyParties(
@@ -631,7 +623,6 @@ async function notifyParties(
       withheldCents: outcome.withheldCents,
       payout,
       strike: outcome.strike,
-      strikeCount: outcome.strikeCount,
     }),
     "dispute_resolved_initiator",
   );

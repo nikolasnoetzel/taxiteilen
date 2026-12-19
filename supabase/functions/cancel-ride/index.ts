@@ -1,6 +1,7 @@
 // The initiator cancels the whole ride.
 // P4 (≥24h): riders get a takeover window; if it lapses, cron-lock-rides dissolves.
-// P5 (<24h): immediate dissolve, full refunds, initiator gets a strike.
+// P5 (<24h): immediate dissolve, full refunds, initiator gets a warning
+//   (AGB § 12 Abs. 1 Buchstabe a) with its own mail when riders had paid.
 // P6: no money involved at all → simple cancel, no strike.
 // Receipt rides (spec B.5): the settlement is voided BEFORE the dissolve, so a
 // dissolve can never race a settlement run. Fixed rides are unchanged.
@@ -12,6 +13,7 @@ import { dissolveRide } from "../_shared/money.ts";
 import { loadGroup, loadProfiles } from "../_shared/rides.ts";
 import { enqueueEmail, templates, departureLabel } from "../_shared/emails.ts";
 import { isReceiptRide, voidSettlementFirst } from "../_shared/settlement-io.ts";
+import { recordWarning } from "../_shared/sanctions.ts";
 
 serve(handler(async (req) => {
   const user = await requireUser(req);
@@ -113,14 +115,11 @@ serve(handler(async (req) => {
   // Strike only when the initiator actually let committed riders down
   // last-minute — and only from the call that really cancelled the ride, so a
   // double-click or a retry never records a second strike.
+  // The warning comes with its own mail (§ 12 Abs. 2); a ban it starts
+  // dissolves the initiator's other future rides (§ 12 Abs. 5).
   const strike = r.cancelledNow && !isFreeCancellation(group.departure_at) && activePaidRiders.length > 0;
   if (strike) {
-    const { error: strikeError } = await admin.from("strikes").insert({
-      user_id: user.id,
-      ride_group_id,
-      reason: "late_cancel_initiator",
-    });
-    if (strikeError) console.error("cancel-ride: strike not recorded, add it by hand", { ride_group_id, user_id: user.id, error: strikeError.message });
+    await recordWarning(admin, { userId: user.id, rideGroupId: ride_group_id, reason: "late_cancel_initiator", automated: true, stripe });
   }
 
   return json({ status: "cancelled", refunds: r.refunded.length, strike });

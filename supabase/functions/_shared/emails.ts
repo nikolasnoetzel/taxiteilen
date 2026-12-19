@@ -115,10 +115,8 @@ export interface DisputeInitiatorInfo {
   withheldCents: number;
   /** resolved_refund / resolved_payout: where the payout stands now. */
   payout: DisputePayoutState;
-  /** resolved_dissolve: a strike was recorded for the initiator. */
+  /** resolved_dissolve: a warning (§ 12 Abs. 1 Buchstabe b) was recorded for the initiator; its own mail (warning_issued) has the details. */
   strike: boolean;
-  /** Their strikes including this one; null when unknown. */
-  strikeCount: number | null;
 }
 
 /** The ride card of a mail: route, date and time, plus the facts the mail is about. */
@@ -456,24 +454,14 @@ export const templates = {
   dispute_resolved_initiator(ctx: RideEmailContext, resolution: DisputeResolution, info: DisputeInitiatorInfo): Rendered {
     const lines: Rich[] = [];
     const extra: Fact[] = [];
-    let strike: { copy: Rich; blocked: boolean } | null = null;
+    let strike: Rich | null = null;
     let preheader: string;
 
     if (resolution === "resolved_dissolve") {
       lines.push(t`Wir haben die Fahrt deshalb aufgelöst: Alle Mitfahrer erhalten ihren Beitrag vollständig zurück, eine Auszahlung an dich gibt es für diese Fahrt nicht.`);
       preheader = `Wir haben die Fahrt aufgelöst. Alle Mitfahrer erhalten ihren Beitrag vollständig zurück.`;
       if (info.strike) {
-        const reason = `Nach unserer Prüfung ist die Fahrt ausgefallen, weil du als Initiator nicht erschienen bist.`;
-        const count = info.strikeCount;
-        strike = count !== null && count >= STRIKES_UNTIL_BLOCKED
-          ? {
-            blocked: true,
-            copy: t`${reason} Dafür haben wir dir einen Strike vermerkt. Mit jetzt ${count} Strikes ist dein Konto gesperrt: Neue Fahrten anbieten oder buchen ist nicht mehr möglich.`,
-          }
-          : {
-            blocked: false,
-            copy: t`${reason} Dafür haben wir dir einen Strike vermerkt${count !== null ? ` (jetzt ${count} von ${STRIKES_UNTIL_BLOCKED})` : ""}. Bei ${STRIKES_UNTIL_BLOCKED} Strikes wird das Konto gesperrt.`,
-          };
+        strike = t`Nach unserer Prüfung ist die Fahrt ausgefallen, weil du als Initiator nicht erschienen bist. Dafür erhältst du eine Verwarnung. Die Einzelheiten und wie du widersprechen kannst, schicken wir dir in einer eigenen E-Mail.`;
       }
     } else {
       if (resolution === "resolved_payout") {
@@ -512,7 +500,7 @@ export const templates = {
         para(t`Wir haben das gemeldete Problem zu deiner Fahrt geprüft.`),
         trip(ctx, extra),
         ...lines.map(para),
-        ...(strike ? [note(strike.copy, { label: strike.blocked ? "Konto gesperrt" : "Strike vermerkt", tone: "danger" })] : []),
+        ...(strike ? [note(strike, { label: "Verwarnung", tone: "danger" })] : []),
         button("Zur Fahrt", ctx.rideUrl),
       ],
       reason: WHY.initiator,
@@ -951,6 +939,9 @@ export type SettlementAlertKind =
   | "topup_error"
   | "topup_capped"
   | "topup_initiator_pattern"
+  | "objection_pattern"
+  | "chat_report"
+  | "account_banned"
   | "other";
 const ALERT_LABEL: Record<SettlementAlertKind, string> = {
   deadline_soon: "Frist läuft bald ab",
@@ -972,6 +963,9 @@ const ALERT_LABEL: Record<SettlementAlertKind, string> = {
   topup_error: "Nachbelastung hängt",
   topup_capped: "Nachbelastung gekürzt (Mitteilung oder Einwilligung)",
   topup_initiator_pattern: "Initiator: wiederholt Belege über der Puffergrenze",
+  objection_pattern: "Wiederholt abgelehnte Einsprüche",
+  chat_report: "Chat-Nachricht gemeldet",
+  account_banned: "Konto gesperrt",
   other: "Hinweis",
 };
 
@@ -1490,7 +1484,7 @@ export const settlementTemplates = {
       trip(ctx, [{ label: "Offen", value: amount, wide: true, big: true }]),
       button("Jetzt bezahlen", topupUrl(topupId)),
     ];
-    if (strike) blocks.push(note(t`Für die nicht bezahlte Nachzahlung haben wir dir einen Strike eingetragen. Nach ${String(STRIKES_UNTIL_BLOCKED)} Strikes sperren wir das Konto.`));
+    if (strike) blocks.push(note(t`Für die nicht fristgerecht bezahlte Nachzahlung erhältst du eine Verwarnung. Die Einzelheiten und wie du widersprechen kannst, schicken wir dir in einer eigenen E-Mail.`));
     blocks.push(fine(t`Stimmt etwas nicht? ${writeUs()}`));
     return renderMail({
       subject: `Deine Nachzahlung über ${amount} ist noch offen`,
@@ -1705,6 +1699,279 @@ export const settlementTemplates = {
       headline: label,
       blocks,
       reason: WHY_ADMIN,
+    });
+  },
+};
+
+// ===========================================================================
+// Verwarnungen, Sperren und Moderation (AGB § 6 Abs. 7, § 11, § 12). Every
+// measure is told with the facts of § 11 Abs. 7: kind and duration, the
+// facts, the rule, whether it was decided automatically, and the remedies
+// (§ 11 Abs. 8). No em or en dashes in this block.
+// ===========================================================================
+
+/** The four reasons of § 12 Abs. 1 (strikes.reason). */
+export type WarningReason = "late_cancel_initiator" | "no_show_initiator" | "receipt_fraud" | "topup_unpaid";
+
+const WARNING_FACTS: Record<WarningReason, { fact: string; rule: string; short: string }> = {
+  late_cancel_initiator: {
+    short: "Absage weniger als 24 Stunden vor der Abfahrt",
+    fact: "Du hast als Initiator eine Fahrt weniger als 24\u00A0Stunden vor der Abfahrt abgesagt, obwohl Mitfahrende schon bezahlt hatten.",
+    rule: "§ 12 Abs. 1 Buchstabe a und § 8 der AGB",
+  },
+  no_show_initiator: {
+    short: "Nicht zur Fahrt erschienen",
+    fact: "Ein Mitarbeiter von TaxiTeilen hat nach einer Meldung festgestellt, dass du als Initiator nicht zur Fahrt erschienen bist.",
+    rule: "§ 12 Abs. 1 Buchstabe b und § 9 der AGB",
+  },
+  topup_unpaid: {
+    short: "Nachzahlung nicht fristgerecht bezahlt",
+    fact: "Du hast eine angekündigte Nachzahlung nicht innerhalb der Zahlungsfrist bezahlt.",
+    rule: "§ 12 Abs. 1 Buchstabe c und § 5 Abs. 10 der AGB",
+  },
+  receipt_fraud: {
+    short: "Belegfälschung",
+    fact: "Ein Mitarbeiter von TaxiTeilen hat festgestellt, dass du wissentlich einen veränderten oder erfundenen Beleg eingereicht hast oder einen Beleg, der zu einer anderen Fahrt gehört oder schon abgerechnet wurde.",
+    rule: "§ 12 Abs. 1 Buchstabe d und § 11 Abs. 2 der AGB",
+  },
+};
+
+/** Short German name of a warning reason (admin area, mails). */
+export function warningReasonLabel(reason: string): string {
+  return WARNING_FACTS[reason as WarningReason]?.short ?? "Verwarnung";
+}
+
+/** § 11 Abs. 8: objection by e-mail within six months, reviewed by someone not involved. */
+function objectionRight(): Rich {
+  const address = supportEmail();
+  return t`Du kannst dieser Entscheidung innerhalb von sechs Monaten kostenlos per E-Mail an ${inlineLink(address, `mailto:${address}`)} widersprechen. Ein Mitarbeiter, der an der Entscheidung nicht beteiligt war, prüft deinen Widerspruch und antwortet dir mit Begründung. Der Rechtsweg bleibt offen (§ 11 Abs. 8 der AGB).`;
+}
+
+/** What a block means (§ 12 Abs. 5). */
+function banConsequences(): Rich {
+  return t`Solange dein Konto gesperrt ist, kannst du keine Fahrten anlegen, buchen oder übernehmen. Deine Buchungen als Mitfahrender bleiben bestehen. Fahrten, die du als Initiator angelegt hast und die noch nicht stattgefunden haben, lösen wir auf; die Mitfahrenden erhalten ihre Zahlung vollständig zurück. Offene Abrechnungen deiner Fahrten prüft ein Mitarbeiter, bevor wir sie ausführen (§ 12 Abs. 5 der AGB).`;
+}
+
+export interface WarningMailInfo {
+  reason: WarningReason;
+  /** the ride the warning is about; null when unknown */
+  ride: RideEmailContext | null;
+  /** decided by a fixed rule without staff review (§ 11 Abs. 5 Buchstabe b) */
+  automated: boolean;
+  /** warnings that count now (not expired, not revoked), this one included; null when unknown */
+  activeCount: number | null;
+  /** this warning started the block of the account */
+  bannedNow: boolean;
+  /** the account is blocked (now or before) */
+  blocked: boolean;
+  /** when this warning expires, e.g. "20.12.2027" */
+  expiresLabel: string;
+}
+
+export interface WarningRevokedInfo {
+  reason: WarningReason;
+  ride: RideEmailContext | null;
+  /** the admin's reason for the revocation */
+  note: string;
+  activeCount: number | null;
+  /** the revocation also lifted the block */
+  banLifted: boolean;
+  /** the account stays blocked */
+  stillBlocked: boolean;
+}
+
+export const sanctionTemplates = {
+  /** Every warning (§ 12 Abs. 2): reason, consequences of further warnings, remedies. */
+  warning_issued(info: WarningMailInfo): Rendered {
+    const facts = WARNING_FACTS[info.reason];
+    const fraud = info.reason === "receipt_fraud";
+    const blocks: Block[] = [para(t`Wir haben dir eine Verwarnung erteilt. Grund: ${strong(facts.short)}.`)];
+    if (info.ride) blocks.push(trip(info.ride));
+    blocks.push(para(t`${facts.fact} Grundlage ist ${facts.rule}.`));
+    blocks.push(para(info.automated
+      ? t`Diese Entscheidung hat unser System nach einer festen Regel getroffen, ohne vorherige Prüfung durch einen Mitarbeiter (§ 11 Abs. 5 der AGB). Du kannst verlangen, dass ein Mitarbeiter sie überprüft.`
+      : t`Diese Entscheidung hat ein Mitarbeiter von TaxiTeilen getroffen.`));
+
+    if (info.bannedNow && fraud) {
+      blocks.push(note(t`Wegen der Belegfälschung haben wir dein Konto ab sofort gesperrt (§ 12 Abs. 4 der AGB). Du kannst dich dazu äußern, dann entscheiden wir neu. Über die Aufhebung der Sperre entscheiden wir auf Antrag nach den Umständen des Einzelfalls (§ 12 Abs. 6 der AGB).`,
+        { label: "Konto gesperrt", tone: "danger" }));
+      blocks.push(para(banConsequences()));
+    } else if (info.bannedNow) {
+      blocks.push(note(t`Das ist deine dritte Verwarnung innerhalb von 12 Monaten. Deshalb haben wir dein Konto ab sofort gesperrt (§ 12 Abs. 4 der AGB). Die Sperre heben wir auf Antrag auf, wenn seit ihrem Beginn 12 Monate vergangen sind und keine Forderung aus einer Fahrt gegen dich offen ist (§ 12 Abs. 6 der AGB).`,
+        { label: "Konto gesperrt", tone: "danger" }));
+      blocks.push(para(banConsequences()));
+    } else if (info.blocked) {
+      blocks.push(note(t`Dein Konto ist bereits gesperrt. An der Sperre ändert diese Verwarnung nichts.`, { label: "Verwarnung", tone: "danger" }));
+    } else {
+      const count = info.activeCount !== null
+        ? `Du hast jetzt ${info.activeCount} von ${STRIKES_UNTIL_BLOCKED} Verwarnungen. `
+        : "";
+      blocks.push(note(t`${count}Jede Verwarnung verfällt 12 Monate, nachdem sie erteilt wurde, diese am ${info.expiresLabel}. Verfallene oder zurückgenommene Verwarnungen zählen nicht mit. Mit der ${STRIKES_UNTIL_BLOCKED === 3 ? "dritten" : `${STRIKES_UNTIL_BLOCKED}.`} nicht verfallenen Verwarnung sperren wir dein Konto (§ 12 Abs. 3 und 4 der AGB).`,
+        { label: "Verwarnung", tone: "warning" }));
+    }
+
+    if (!fraud) {
+      blocks.push(para(t`Hattest du einen Grund, den du nicht zu vertreten hast, etwa Krankheit, einen Unfall oder den Ausfall deines Flugs? Dann teil ihn uns mit. Ist der Grund nachvollziehbar, nehmen wir die Verwarnung zurück (§ 12 Abs. 1 der AGB).`));
+    }
+    blocks.push(fine(objectionRight()));
+
+    return renderMail({
+      subject: info.bannedNow ? "Dein TaxiTeilen-Konto ist gesperrt" : "Verwarnung zu deinem TaxiTeilen-Konto",
+      preheader: info.bannedNow
+        ? `Grund: ${facts.short}. Du kannst keine Fahrten mehr anlegen, buchen oder übernehmen.`
+        : `Grund: ${facts.short}. Die Verwarnung verfällt nach 12 Monaten.`,
+      kicker: info.bannedNow ? { label: "Konto gesperrt", tone: "danger" } : { label: "Verwarnung", tone: "warning" },
+      headline: info.bannedNow ? "Dein Konto ist gesperrt" : "Du hast eine Verwarnung erhalten",
+      blocks,
+      reason: WHY.account,
+    });
+  },
+
+  /** "Verwarnung zurücknehmen" (admin-moderation). */
+  warning_revoked(info: WarningRevokedInfo): Rendered {
+    const facts = WARNING_FACTS[info.reason];
+    const blocks: Block[] = [para(t`Wir haben deine Verwarnung zurückgenommen. Grund der Verwarnung war: ${strong(facts.short)}.`)];
+    if (info.ride) blocks.push(trip(info.ride));
+    blocks.push(para(t`Begründung: ${cleanName(info.note, 500)}`));
+    if (info.banLifted) {
+      blocks.push(note(t`Damit entfällt auch die Grundlage deiner Sperre. Wir haben sie aufgehoben: Du kannst wieder Fahrten anlegen, buchen und übernehmen.`,
+        { label: "Sperre aufgehoben", tone: "success" }));
+    } else if (info.stillBlocked) {
+      blocks.push(note(t`Dein Konto bleibt gesperrt, weil die Sperre noch auf anderen Gründen beruht.`, { label: "Konto gesperrt", tone: "danger" }));
+    } else if (info.activeCount !== null) {
+      blocks.push(para(t`Zurückgenommene Verwarnungen zählen nicht mit. Du hast jetzt ${info.activeCount} von ${STRIKES_UNTIL_BLOCKED} Verwarnungen.`));
+    }
+    blocks.push(fine(t`Fragen? ${writeUs()}`));
+    return renderMail({
+      subject: "Wir haben eine Verwarnung zurückgenommen",
+      preheader: info.banLifted ? "Auch deine Sperre ist aufgehoben." : "Die Verwarnung zählt nicht mehr mit.",
+      kicker: { label: "Zurückgenommen", tone: "success" },
+      headline: "Verwarnung zurückgenommen",
+      blocks,
+      reason: WHY.account,
+    });
+  },
+
+  /** "Sperre aufheben" (admin-moderation). */
+  ban_lifted(note_: string): Rendered {
+    return renderMail({
+      subject: "Dein TaxiTeilen-Konto ist wieder freigeschaltet",
+      preheader: "Du kannst wieder Fahrten anlegen, buchen und übernehmen.",
+      kicker: { label: "Sperre aufgehoben", tone: "success" },
+      headline: "Deine Sperre ist aufgehoben",
+      blocks: [
+        para(t`Wir haben die Sperre deines Kontos aufgehoben. Du kannst wieder Fahrten anlegen, buchen und übernehmen.`),
+        para(t`Begründung: ${cleanName(note_, 500)}`),
+        fine(t`Fragen? ${writeUs()}`),
+      ],
+      reason: WHY.account,
+    });
+  },
+
+  /** § 6 Abs. 7: the warning that must come before an objection lock. */
+  objection_warning(maxDays: number): Rendered {
+    const address = supportEmail();
+    return renderMail({
+      subject: "Hinweis zu deinen Einsprüchen",
+      preheader: "Mehrere deiner Einsprüche waren offensichtlich unbegründet.",
+      kicker: { label: "Hinweis", tone: "warning" },
+      headline: "Hinweis zu deinen Einsprüchen",
+      blocks: [
+        para(t`Wir haben mehrere deiner Einsprüche zu Taxibelegen geprüft und sie als offensichtlich unbegründet abgelehnt.`),
+        para(t`Erhebst du weiter offensichtlich unbegründete Einsprüche, können wir dich für bis zu ${maxDays}\u00A0Tage von Einsprüchen über die App ausschließen (§ 6 Abs. 7 der AGB). Einsprüche per E-Mail an ${inlineLink(address, `mailto:${address}`)} und Meldungen zu einer Fahrt blieben dann möglich.`),
+        para(t`Dieser Hinweis ist keine Verwarnung nach § 12 der AGB und hat keine Folgen für dein Konto.`),
+        fine(t`Stimmt etwas nicht? ${writeUs()}`),
+      ],
+      reason: WHY.account,
+    });
+  },
+
+  /** § 6 Abs. 7 with § 11 Abs. 7: objections in the app are locked until a date. */
+  objection_lock_set(untilLabel: string, days: number, note_: string): Rendered {
+    const address = supportEmail();
+    return renderMail({
+      subject: `Einsprüche über die App sind für dich bis ${untilLabel} gesperrt`,
+      preheader: "Einsprüche per E-Mail und Meldungen zu einer Fahrt bleiben möglich.",
+      kicker: { label: "Einschränkung", tone: "warning" },
+      headline: "Einsprüche über die App gesperrt",
+      blocks: [
+        para(t`Wir haben dich für ${days}\u00A0Tage, bis ${strong(untilLabel)}, von Einsprüchen zu Taxibelegen über die App ausgeschlossen.`),
+        para(t`Begründung: ${cleanName(note_, 500)}`),
+        para(t`Grundlage ist § 6 Abs. 7 der AGB: Wir hatten dich vorher per E-Mail darauf hingewiesen, dass mehrere deiner Einsprüche offensichtlich unbegründet waren. Diese Entscheidung hat ein Mitarbeiter von TaxiTeilen getroffen.`),
+        note(t`Einsprüche per E-Mail an ${inlineLink(address, `mailto:${address}`)} und Meldungen zu einer Fahrt (§ 9 der AGB) bleiben möglich. Wir prüfen sie, und sie halten die Abrechnung ebenfalls an.`,
+          { label: "Weiter möglich", tone: "neutral" }),
+        fine(objectionRight()),
+      ],
+      reason: WHY.account,
+    });
+  },
+
+  /** The objection lock ended early (admin-moderation). */
+  objection_lock_lifted(note_: string): Rendered {
+    return renderMail({
+      subject: "Einsprüche über die App sind wieder möglich",
+      preheader: "Wir haben die Sperre für Einsprüche aufgehoben.",
+      kicker: { label: "Aufgehoben", tone: "success" },
+      headline: "Einsprüche wieder möglich",
+      blocks: [
+        para(t`Wir haben die Sperre für Einsprüche über die App aufgehoben. Du kannst wieder wie gewohnt Einspruch gegen einen Taxibeleg erheben.`),
+        para(t`Begründung: ${cleanName(note_, 500)}`),
+        fine(t`Fragen? ${writeUs()}`),
+      ],
+      reason: WHY.account,
+    });
+  },
+
+  /** § 11 Abs. 4: the reporter gets a confirmation of receipt. */
+  chat_report_received(ctx: RideEmailContext): Rendered {
+    return renderMail({
+      subject: "Wir haben deine Meldung erhalten",
+      preheader: "Wir prüfen die gemeldete Nachricht und melden uns mit unserer Entscheidung.",
+      kicker: { label: "Meldung erhalten", tone: "neutral" },
+      headline: "Danke für deine Meldung",
+      blocks: [
+        para(t`Du hast eine Nachricht im Gruppenchat deiner Fahrt gemeldet. Ein Mitarbeiter von TaxiTeilen prüft sie und teilt dir die Entscheidung per E-Mail mit.`),
+        trip(ctx),
+        fine(t`Möchtest du noch etwas ergänzen? ${writeUs()}`),
+      ],
+      reason: WHY.member,
+    });
+  },
+
+  /** § 11 Abs. 4 and 8: the decision on a chat report, to the reporter. */
+  chat_report_decided(ctx: RideEmailContext, removed: boolean, note_: string): Rendered {
+    return renderMail({
+      subject: removed ? "Wir haben die gemeldete Nachricht entfernt" : "Entscheidung zu deiner Meldung",
+      preheader: removed ? "Die Nachricht ist im Gruppenchat nicht mehr zu sehen." : "Wir haben die gemeldete Nachricht geprüft.",
+      kicker: removed ? { label: "Entfernt", tone: "success" } : { label: "Geprüft", tone: "neutral" },
+      headline: "Entscheidung zu deiner Meldung",
+      blocks: [
+        para(removed
+          ? t`Wir haben die von dir gemeldete Nachricht geprüft und aus dem Gruppenchat entfernt.`
+          : t`Wir haben die von dir gemeldete Nachricht geprüft. Sie verstößt nach unserer Prüfung nicht gegen unsere AGB oder das Gesetz und bleibt deshalb stehen.`),
+        trip(ctx),
+        para(t`Begründung: ${cleanName(note_, 500)}`),
+        fine(objectionRight()),
+      ],
+      reason: WHY.reporter,
+    });
+  },
+
+  /** § 11 Abs. 7: a message of the user was removed. */
+  chat_message_removed(ctx: RideEmailContext, sentLabel: string, note_: string): Rendered {
+    return renderMail({
+      subject: "Wir haben eine deiner Nachrichten entfernt",
+      preheader: "Eine Nachricht von dir im Gruppenchat ist nicht mehr zu sehen.",
+      kicker: { label: "Nachricht entfernt", tone: "warning" },
+      headline: "Nachricht im Gruppenchat entfernt",
+      blocks: [
+        para(t`Wir haben deine Nachricht vom ${sentLabel} im Gruppenchat dieser Fahrt dauerhaft entfernt. Die anderen Mitglieder sehen statt des Textes einen Hinweis.`),
+        trip(ctx),
+        para(t`Begründung: ${cleanName(note_, 500)}`),
+        para(t`Grundlage sind § 11 Abs. 2 und 6 der AGB: Im Gruppenchat sind rechtswidrige Inhalte wie Beleidigungen, Bedrohungen oder diskriminierende Inhalte, Werbung und die Weitergabe von Daten Dritter ohne Anlass nicht erlaubt. Diese Entscheidung hat ein Mitarbeiter von TaxiTeilen getroffen.`),
+        fine(objectionRight()),
+      ],
+      reason: WHY.member,
     });
   },
 };
