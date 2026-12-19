@@ -31,6 +31,7 @@ type Handler = (req: Request) => Promise<Response>;
 const FUNCTIONS = [
   "accept-terms",
   "admin-moderation",
+  "admin-record-complaint",
   "account-delete",
   "account-export",
   "attest-ride",

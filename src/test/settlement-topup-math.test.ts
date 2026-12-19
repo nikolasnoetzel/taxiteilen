@@ -307,6 +307,23 @@ describe("cron plan of a top-up (D2.D2)", () => {
     expect(planTopupTick({ ...base, reminders_sent: 2, checkoutOpenUntil: "2026-12-21T12:30:00Z" }, [], late, cfg)).toEqual([]);
   });
 
+  // AGB § 5 Abs. 10: an open objection, report or chargeback holds the
+  // deadline (no reminder, no default, so no warning); once it is decided
+  // the deadline starts anew.
+  it("an open objection, report or chargeback holds the deadline; it starts anew after the decision", () => {
+    const late = new Date("2026-12-21T12:00:01Z");
+    for (const blocker of ["objection_open", "ride_disputed", "booking_chargeback", "topup_disputed"]) {
+      expect(planTopupTick({ ...base, reminders_sent: 2, blocker }, [], late, cfg)).toEqual([]);
+      expect(planTopupTick({ ...base, blocker }, [], now, cfg)).toEqual([]);
+      expect(planTopupTick({ ...base, blocker, deadlineHeld: true }, [], late, cfg)).toEqual([]);
+    }
+    expect(planTopupTick({ ...base, reminders_sent: 2, deadlineHeld: true }, [], late, cfg)).toEqual(["restart_deadline"]);
+    expect(planTopupTick({ ...base, deadlineHeld: true }, [], now, cfg)).toEqual(["restart_deadline"]);
+    // other states ignore the hold (a paid or waived top-up has no deadline)
+    expect(planTopupTick({ ...base, status: "succeeded", blocker: "objection_open" }, [], now, cfg)).toEqual(["transfer_share"]);
+    expect(planTopupTick({ ...base, status: "waived", deadlineHeld: true }, [], now, cfg)).toEqual(["transfer_waive"]);
+  });
+
   it("defaulted: the advance once (OWNER QUESTION key), never when disabled", () => {
     const d = { ...base, status: "defaulted" as const };
     expect(planTopupTick(d, [], now, cfg)).toEqual(["advance"]);

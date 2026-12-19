@@ -53,3 +53,6 @@ verify_jwt = true
 verify_jwt = true
 [functions.report-chat-message]
 verify_jwt = true
+# P21: objections and reports that came by e-mail; admin-record-complaint checks the admin role.
+[functions.admin-record-complaint]
+verify_jwt = true

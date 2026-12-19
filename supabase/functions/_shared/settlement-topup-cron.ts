@@ -16,9 +16,10 @@ import {
 } from "./settlement.ts";
 import { departureLabel } from "./emails.ts";
 import { loadGroup, loadProfiles } from "./rides.ts";
-import { type Admin, sendMoneyAlert, sendOnce } from "./stripe-settlement-notify.ts";
+import { type Admin, claimMarker, markersWithPrefix, releaseMarker, sendMoneyAlert, sendOnce } from "./stripe-settlement-notify.ts";
 import { recordWarning } from "./sanctions.ts";
 import {
+  bumpTopupsOpenUntil,
   chargeTopupOffSession,
   type ChargeContext,
   DEFAULT_TOPUP_CONFIG,
@@ -28,7 +29,9 @@ import {
   recordTopupIntent,
   sendTopupMail,
   setTopupStatus,
+  topupChargeBlocker,
   type TopupConfig,
+  topupDueAt,
   type TopupRow,
   transferTopupPart,
   withTopupLease,
@@ -47,7 +50,8 @@ export type TopupTickAction =
   | "default"
   | "advance"
   | "transfer_share"
-  | "transfer_waive";
+  | "transfer_waive"
+  | "restart_deadline";
 
 export interface TopupTickInput {
   status: TopupStatus;
@@ -60,6 +64,13 @@ export interface TopupTickInput {
   checkoutOpenUntil?: string | null;
   /** advance budget used up, shortfall recorded: no further advance attempts */
   advance_shortfall_cents?: number | null;
+  /**
+   * AGB § 5 Abs. 10: what holds the payment deadline now (topupChargeBlocker:
+   * an open objection, report or chargeback on the ride), else null.
+   */
+  blocker?: string | null;
+  /** AGB § 5 Abs. 10: something held the deadline since action_required_at and is decided now: it starts anew. */
+  deadlineHeld?: boolean;
 }
 
 function ms(v: string | null | undefined): number | null {
@@ -69,8 +80,11 @@ function ms(v: string | null | undefined): number | null {
 }
 
 /**
- * D2.D2 planTopupTick. action_required: the default at max(due_at, open
- * session expiry), else the highest reminder that is due and not sent.
+ * D2.D2 planTopupTick. action_required: nothing while an objection, report or
+ * chargeback on the ride is open (AGB § 5 Abs. 10, the same blockers as the
+ * charge: no reminder, no default, no warning), a new deadline once it is
+ * decided, else the default at max(due_at, open session expiry), else the
+ * highest reminder that is due and not sent.
  * defaulted (or a lost dispute): the advance while share is owed and none was
  * made. succeeded: the share (minus an advance already paid). waived: the
  * platform pays the rest.
@@ -86,6 +100,8 @@ export function planTopupTick(
   const advanceMade = transfers.some((x) => x.kind === "advance" && (x.status === "paid" || x.status === "pending"));
   switch (row.status) {
     case "action_required": {
+      if (row.blocker) return [];
+      if (row.deadlineHeld) return ["restart_deadline"];
       const due = ms(row.due_at);
       const session = ms(row.checkoutOpenUntil ?? null);
       if (due != null && t >= Math.max(due, session ?? 0)) return ["default"];
@@ -142,6 +158,60 @@ export async function topupDestination(admin: Admin, rideId: string): Promise<st
     .eq("ride_group_id", rideId).eq("status", "open");
   if ((count ?? 0) > 0) return null;
   return p.stripe_connect_account_id;
+}
+
+/** Marker while an open objection, report or chargeback holds the payment deadline of this top-up (AGB § 5 Abs. 10). */
+export function topupHeldMarker(topupId: string): string {
+  return `topup_held:${topupId}`;
+}
+
+/**
+ * AGB § 5 Abs. 10: while an objection, a report or a chargeback on the ride is
+ * open, the payment deadline of an action_required top-up does not run (the
+ * same blockers as the charge, topupChargeBlocker); it starts anew once that
+ * is decided. blocker: what holds it now (a marker remembers it). held:
+ * nothing holds it any more, but something did since action_required_at (the
+ * marker, or a report or objection resolved since then, also one opened and
+ * decided between two ticks).
+ */
+export async function topupDeadlineHold(
+  admin: Admin,
+  topup: Pick<TopupRow, "id" | "payment_id" | "ride_group_id" | "dispute_status" | "action_required_at">,
+): Promise<{ blocker: string | null; held: boolean }> {
+  const blocker = await topupChargeBlocker(admin, topup);
+  const marker = topupHeldMarker(topup.id);
+  if (blocker) {
+    await claimMarker(admin, topup.ride_group_id, marker);
+    return { blocker, held: false };
+  }
+  if ((await markersWithPrefix(admin, topup.ride_group_id, marker)).has(marker)) return { blocker: null, held: true };
+  const since = topup.action_required_at;
+  if (!since) return { blocker: null, held: false };
+  for (const table of ["disputes", "receipt_objections"]) {
+    const { count, error } = await admin.from(table).select("id", { count: "exact", head: true })
+      .eq("ride_group_id", topup.ride_group_id).gt("resolved_at", since);
+    if (error) throw new Error(`${table} read failed (${topup.ride_group_id}): ${error.message}`);
+    if ((count ?? 0) > 0) return { blocker: null, held: true };
+  }
+  return { blocker: null, held: false };
+}
+
+/**
+ * AGB § 5 Abs. 10: the decision is made, the deadline starts anew from now
+ * (payment days, reminders after 2 and 6 days again) and the rider gets the
+ * new date. The held marker goes once the new deadline is written.
+ */
+async function restartTopupDeadline(admin: Admin, topup: TopupRow, ctx: TopupStepContext): Promise<boolean> {
+  const due = topupDueAt(ctx.now, ctx.config.paymentDays);
+  const res = await setTopupStatus(admin, topup.id, "action_required", {
+    action_required_at: ctx.now.toISOString(), due_at: due, reminders_sent: 0,
+  }, { kind: "cron" });
+  if (!res.applied) return false;
+  await releaseMarker(admin, topup.ride_group_id, topupHeldMarker(topup.id));
+  await bumpTopupsOpenUntil(admin, topup.ride_group_id, due);
+  await sendTopupMail(admin, topup, `topup_deadline_restarted:${topup.id}:${Date.parse(due)}`, "topup_deadline_restarted",
+    (c) => [c, topup.id, topup.amount_cents, departureLabel(due)]);
+  return true;
 }
 
 export interface TopupStepContext {
@@ -222,10 +292,17 @@ export async function topupStep(admin: Admin, stripe: Stripe, topupId: string, c
     }
     for (let round = 0; round < 3; round++) {
       const transfers = (await readTopupTransfers(admin, [topup.id])).get(topup.id) ?? [];
-      const actions = planTopupTick({ ...topup, checkoutOpenUntil: session }, transfers, ctx.now, ctx.config);
+      const hold = topup.status === "action_required" ? await topupDeadlineHold(admin, topup) : { blocker: null, held: false };
+      const actions = planTopupTick(
+        { ...topup, checkoutOpenUntil: session, blocker: hold.blocker, deadlineHeld: hold.held }, transfers, ctx.now, ctx.config,
+      );
       if (actions.length === 0) break;
       const action = actions[0];
       result.actions.push(action);
+      if (action === "restart_deadline") {
+        await restartTopupDeadline(admin, topup, ctx);
+        break;
+      }
       if (action === "reminder_1" || action === "reminder_2") {
         const n = action === "reminder_2" ? 2 : 1;
         const current = topup;

@@ -942,6 +942,8 @@ export type SettlementAlertKind =
   | "objection_pattern"
   | "chat_report"
   | "account_banned"
+  | "review_overdue"
+  | "settlement_deadline"
   | "other";
 const ALERT_LABEL: Record<SettlementAlertKind, string> = {
   deadline_soon: "Frist läuft bald ab",
@@ -966,6 +968,8 @@ const ALERT_LABEL: Record<SettlementAlertKind, string> = {
   objection_pattern: "Wiederholt abgelehnte Einsprüche",
   chat_report: "Chat-Nachricht gemeldet",
   account_banned: "Konto gesperrt",
+  review_overdue: "Seit 48 Stunden ohne Entscheidung",
+  settlement_deadline: "14-Tage-Frist nach der Abfahrt",
   other: "Hinweis",
 };
 
@@ -1177,6 +1181,30 @@ export const settlementTemplates = {
         button("Antworten", settlementUrl(groupId, { antwort: "meldung" })),
       ],
       reason: WHY.initiator,
+    });
+  },
+
+  /**
+   * admin-record-complaint decide_objection, to the rider: the decision on an
+   * objection against an executed settlement (§ 6 Abs. 6), with the reason
+   * and the way to object to it (§ 11 Abs. 8).
+   */
+  objection_decided(ctx: RideEmailContext, groupId: string, upheld: boolean, reason: string): Rendered {
+    return renderMail({
+      subject: upheld ? "Dein Einspruch ist berechtigt" : "Entscheidung zu deinem Einspruch",
+      preheader: upheld ? "Wir korrigieren deine Abrechnung." : "Wir haben deinen Einspruch geprüft.",
+      kicker: { label: "Einspruch entschieden", tone: upheld ? "success" : "neutral" },
+      headline: upheld ? "Dein Einspruch ist berechtigt" : "Wir haben deinen Einspruch geprüft",
+      blocks: [
+        para(upheld
+          ? t`Wir haben deinen Einspruch zum Beleg geprüft: Er ist berechtigt. Hast du deshalb zu viel gezahlt, erstatten wir dir die Differenz, eine noch offene Nachzahlung setzen wir herab. Den Betrag nennen wir dir in einer eigenen E-Mail.`
+          : t`Wir haben deinen Einspruch zum Beleg geprüft und können ihm nicht folgen. Deine Abrechnung bleibt, wie sie ist.`),
+        para(t`Begründung: ${reason}`),
+        trip(ctx),
+        button("Zur Fahrt", settlementUrl(groupId)),
+        fine(t`Bist du nicht einverstanden, kannst du innerhalb von sechs Monaten kostenlos widersprechen. ${writeUs()}`),
+      ],
+      reason: WHY.rider,
     });
   },
 
@@ -1454,6 +1482,27 @@ export const settlementTemplates = {
         para(t`Für deine Fahrt ist noch eine Nachzahlung über ${strong(amount)} offen. Bitte zahl bis ${strong(dueLabel)}.`),
         trip(ctx, [{ label: "Offen", value: amount, wide: true, big: true }]),
         button("Jetzt bezahlen", topupUrl(topupId)),
+      ],
+      reason: WHY.rider,
+    });
+  },
+
+  /**
+   * AGB § 5 Abs. 10: an objection, report or chargeback on the ride held the
+   * payment deadline; it is decided now and the deadline starts anew.
+   */
+  topup_deadline_restarted(ctx: RideEmailContext, topupId: string, amountCents: number, dueLabel: string): Rendered {
+    const amount = formatEuro(amountCents);
+    return renderMail({
+      subject: `Neue Frist für deine Nachzahlung: ${dueLabel}`,
+      preheader: `Bitte zahl ${amount} bis ${dueLabel}.`,
+      kicker: { label: "Nachzahlung", tone: "warning" },
+      headline: "Deine Zahlungsfrist beginnt neu",
+      blocks: [
+        para(t`Zu deiner Fahrt war ein Einspruch, eine Meldung oder eine Rückbuchung offen. Solange das so war, lief die Frist für deine Nachzahlung nicht. Jetzt ist darüber entschieden, und die Frist beginnt neu: Bitte zahl ${strong(amount)} bis ${strong(dueLabel)}.`),
+        trip(ctx, [{ label: "Offen", value: amount, wide: true, big: true }]),
+        button("Jetzt bezahlen", topupUrl(topupId)),
+        fine(t`Bis die Nachzahlung da ist, kannst du keine neuen Fahrten buchen oder anlegen.`),
       ],
       reason: WHY.rider,
     });

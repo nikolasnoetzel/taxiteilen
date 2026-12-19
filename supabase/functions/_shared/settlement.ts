@@ -1760,6 +1760,22 @@ export function routeReceipt(input: {
   };
 }
 
+/**
+ * AGB § 6 Abs. 4: TaxiTeilen bases the fare on the printed amount and departs
+ * from it only for these reasons (letters a to i). An "adjust" names one.
+ */
+export const ADJUST_REASON_CODES = [
+  "declared_mismatch", // a) der gedruckte Betrag weicht von der Angabe des Initiators ab
+  "tip_removed", // b) im Betrag ist Trinkgeld enthalten
+  "detour", // c) ein Teil der Strecke oder ein Halt diente nur dem Initiator
+  "typo", // d) der Initiator hat sich offensichtlich vertippt
+  "duplicate", // e) der Beleg wurde schon für eine andere Fahrt verwendet
+  "objection_upheld", // f) ein Einspruch ist berechtigt
+  "alt_proof", // g) ein anderer Nachweis liegt vor
+  "above_limit", // h) der Betrag liegt über der Höchstgrenze
+  "fraud", // i) der Beleg ist verändert, erfunden oder gehört zu einer anderen Fahrt
+] as const;
+
 export type RecommendedDecision =
   | "approve" | "adjust" | "approve_capped" | "approve_at_limit" | "settle_no_receipt" | "resubmit" | "dissolve" | "escalate";
 
@@ -1800,9 +1816,12 @@ export function recommend(input: {
   const witnessConfirmed = outcome(input.checks, "witness_confirmed_unlinked") === "pass";
   const handwrittenHigh = input.declaredKind === "handwritten_or_stamped" && !witnessConfirmed &&
     input.routeMedianCents != null && input.routeMedianCents < F;
+  // AGB § 6 Abs. 4: TaxiTeilen does not estimate a fare. An unconfirmed
+  // handwritten receipt above the route median is escalated for a closer
+  // look, never adjusted to the median.
   if (version === 2 && F > input.terms.rCapCents && onlyAmountLimitsFailed(input.checks)) {
     // D2.D3: an admin decides; the recommendation names the Nachbelastung.
-    if (handwrittenHigh) return make("adjust", input.routeMedianCents as number, ["handwritten_unconfirmed_above_median"]);
+    if (handwrittenHigh) return make("escalate", null, ["handwritten_unconfirmed_above_median"]);
     // Above the plausible range as well: named, so the admin looks twice.
     const extra = plausibleFailedHigh(input.checks) ? ["amount_above_plausible_range"] : [];
     const rMax = input.terms.rMaxCents;
@@ -1810,9 +1829,7 @@ export function recommend(input: {
     return make("approve", F, ["topup_required", ...extra]);
   }
   if (hard.length) return make("escalate", null, hard);
-  if (handwrittenHigh) {
-    return make("adjust", input.routeMedianCents as number, ["handwritten_unconfirmed_above_median"]);
-  }
+  if (handwrittenHigh) return make("escalate", null, ["handwritten_unconfirmed_above_median"]);
   return make("approve", Math.min(F, version === 2 && input.terms.rMaxCents != null ? input.terms.rMaxCents : input.terms.rCapCents), []);
 }
 

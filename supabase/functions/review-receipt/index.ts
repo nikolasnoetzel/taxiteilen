@@ -19,6 +19,7 @@ import { moderationAlert, recordWarning } from "../_shared/sanctions.ts";
 import { HELD_STATUSES, isChargeDisputedError, type PaymentRow, refundPayment } from "../_shared/money.ts";
 import { sha256Hex } from "../_shared/receipt-image.ts";
 import {
+  ADJUST_REASON_CODES,
   countedFare,
   effectiveReviewMode,
   RECEIPT_TOTAL_MAX_CENTS,
@@ -72,7 +73,7 @@ const DECISIONS = [
 type Decision = typeof DECISIONS[number];
 const REASON_CODES = [
   "as_read", "tip_removed", "typo", "above_cap", "unreadable", "wrong_date", "duplicate", "no_receipt", "alt_proof",
-  "detour", "objection_upheld", "objection_rejected", "ride_not_happened", "fraud",
+  "detour", "objection_upheld", "objection_rejected", "ride_not_happened", "fraud", "declared_mismatch", "above_limit",
 ];
 const FRAUD_LABELS = ["genuine", "inflated", "reused", "other_trip", "edited_image", "tip_included", "typo", "unknown"];
 const STRIKING_LABELS = ["inflated", "reused", "other_trip", "edited_image"];
@@ -408,6 +409,9 @@ async function approveDecision(
     if (known.receipts.length === 0) throw amountRequired();
     extra = settlement.declared_private_extra_cents ?? 0;
     if (decision === "adjust") {
+      if (!(ADJUST_REASON_CODES as readonly string[]).includes(known.reasonCode ?? "")) {
+        throw new ApiError("adjust_reason_required", 400, "Bitte wähle den Grund für die Abweichung (§ 6 Abs. 4 AGB, Buchstaben a bis i).");
+      }
       total = int(body.amount_total_cents);
       if (body.amount_total_cents == null) throw amountRequired();
       tip = body.tip_cents == null ? settlement.declared_tip_cents ?? 0 : int(body.tip_cents) ?? -1;

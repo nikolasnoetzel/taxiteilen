@@ -310,10 +310,28 @@ describe("recommend", () => {
     expect(rec(runChecks(input({ objectionsOpen: 1 }))).decision).toBe("escalate");
   });
 
-  it("handwritten above the route median without unlinked confirmation -> adjust to the median", () => {
+  // AGB § 6 Abs. 4: TaxiTeilen does not estimate a fare. A handwritten
+  // receipt above the route median is escalated, never adjusted to it.
+  it("handwritten above the route median without unlinked confirmation -> escalate, no amount", () => {
     const checks = runChecks(input({ declared: { kind: "handwritten_or_stamped" } }));
-    expect(rec(checks, 15000, "handwritten_or_stamped", 14000)).toMatchObject({ decision: "adjust", amount_cents: 14000 });
+    expect(rec(checks, 15000, "handwritten_or_stamped", 14000))
+      .toEqual({ decision: "escalate", amount_cents: null, reasons: ["handwritten_unconfirmed_above_median"], rule_set_version: "2026-12-r2" });
     expect(rec(checks, 15000, "handwritten_or_stamped", 15500).decision).toBe("approve");
+  });
+
+  it("v2 above the cap: a handwritten receipt above the median is escalated, never adjusted", () => {
+    const V2 = { rCapCents: 19200, rMaxCents: 24000, rulesVersion: 2 as const };
+    const checks = runChecks(input({
+      declared: { kind: "handwritten_or_stamped", totalCents: 21000 },
+      read: { source: "blind_read", amountTotalCents: 21000, receiptDatetime: "2026-12-14T06:40:00Z" },
+      seed: null,
+    }));
+    for (const median of [16000, 20000]) {
+      const r = recommend({ checks, sharedFareCents: 21000, terms: V2, declaredKind: "handwritten_or_stamped", routeMedianCents: median });
+      expect(r.decision).not.toBe("adjust");
+      expect(r.decision).toBe("escalate");
+      expect(r.amount_cents).toBeNull();
+    }
   });
 });
 
