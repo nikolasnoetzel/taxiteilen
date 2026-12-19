@@ -76,10 +76,11 @@ describe("price texts (D2.D7, amendment 21)", () => {
     expect(t).not.toMatch(/meist/);
   });
 
-  it("closing line: every receipt above the cap is checked by hand, and the maximum", () => {
+  it("closing line: the Höchstgrenze and the maximum (every receipt is checked, AGB § 6 Abs. 4)", () => {
     expect(plain(maxPriceText(kiel, 1))).toBe(
-      "Kostet das Taxi mehr als 192 €, prüfen wir den Beleg immer von Hand. Höchstens zahlst du 69,00 €.",
+      "Kostet das Taxi mehr als 192 €, teilen alle den Mehrbetrag zu gleichen Teilen, bis zur Höchstgrenze von 240 €. Höchstens zahlst du 69,00 €.",
     );
+    expect(plain(maxPriceText(kiel, 1))).not.toMatch(/von Hand/);
   });
 
   it("example rows at 120, 160, 192 and 210 EUR", () => {
@@ -228,16 +229,24 @@ describe("initiator texts never promise money not collected (amendment 21)", () 
     expect(plain(amountWarnings({ sharedCents: 21000, rCapCents: 19200, fareLowCents: null, rMaxCents: 24000 })[0])).toMatch(
       /Den Mehrbetrag teilen alle zu gleichen Teilen, auch du\./,
     );
-    expect(plain(amountWarnings({ sharedCents: 25000, rCapCents: 19200, fareLowCents: null, rMaxCents: 24000 })[0])).toMatch(
-      /Über 240,00 € verteilen wir nicht automatisch/,
-    );
+    const above = plain(amountWarnings({ sharedCents: 25000, rCapCents: 19200, fareLowCents: null, rMaxCents: 24000 })[0]);
+    // AGB § 5 Abs. 8 f: above the Höchstgrenze the initiator bears the rest, nothing "not automatically"
+    expect(above).toMatch(/Mehr als die Höchstgrenze von 240,00 € verteilen wir nicht, den Teil darüber trägst du\./);
+    expect(above).not.toMatch(/automatisch|Einzelfall/);
   });
 
   it("ride creation summary", () => {
     const text = plain(
       createRideSummary({ from: "Kiel", to: "Hamburg", richtpreisCents: 16000, seatShareCents: 4000, rCapCents: 19200, rMaxCents: 24000 }),
     );
-    expect(text).toMatch(/Kostet das Taxi mehr als 192,00 €, zahlen alle den Mehrbetrag zu gleichen Teilen, bis 240,00 €\. Du trägst nur deinen Platz\./);
+    expect(text).toMatch(/Kostet das Taxi mehr als 192,00 €, zahlen alle den Mehrbetrag zu gleichen Teilen, bis zur Höchstgrenze von 240,00 €\./);
+    // P11 (AGB § 5 Abs. 11): the initiator bears more than his own seat
+    expect(text).not.toMatch(/Du trägst nur deinen Platz/);
+    expect(text).toMatch(
+      /Du trägst den Anteil deiner eigenen und der frei gebliebenen Plätze, das Trinkgeld, Kosten nur für dich und was über 240,00 € liegt\./,
+    );
+    // Q6 (AGB § 4 Abs. 3)
+    expect(text).toMatch(/Tipp: Bietet die Taxizentrale für deine Strecke einen Festpreis an, lass ihn dir bei der Bestellung nennen und trag ihn ein\./);
     expect(text).not.toMatch(/trägst du den Rest/);
   });
 });

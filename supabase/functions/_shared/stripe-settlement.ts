@@ -997,7 +997,7 @@ async function startSettlement(
     results.settlement_errors++;
     await sendMoneyAlert(admin, "settlement_amount_invalid", {
       rideId,
-      detail: `Freigegebener Betrag fehlt oder passt nicht (verteilt ${s.counted_amount_cents ?? "?"}, pro Platz ${s.final_seat_share_cents ?? "?"}, Obergrenze ${s.r_cap_cents}). Nicht gestartet.`,
+      detail: `Freigegebener Betrag fehlt oder passt nicht (verteilt ${s.counted_amount_cents ?? "?"}, pro Platz ${s.final_seat_share_cents ?? "?"}, Puffergrenze ${s.r_cap_cents}). Nicht gestartet.`,
     }, { marker: `alert:amount_invalid:v${s.version}` });
     return null;
   }

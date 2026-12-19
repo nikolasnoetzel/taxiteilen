@@ -12,7 +12,13 @@ const g = (s: string) => fill(s, { where: "home money rules" });
 /** Plain list, no bold labels (copy/README.md). Rules from docs/policies.md P1, P2, P4, P5, P8. */
 const RULES = [
   "Bis 24 Stunden vor der Abfahrt stornierst du kostenlos und bekommst alles zurück, was du bezahlt hast.",
-  "Stornierst du später, behalten wir den Betrag ein: Dein Anteil am echten Taxipreis geht an den Initiator, der mit dir geplant hat, die Gebühr bleibt bei uns, den übrigen Puffer bekommst du zurück.",
+  g(
+    "Stornierst du später, rechnen wir deinen Platz nach dem Taxibeleg ab, als wärst du mitgefahren. " +
+      "Was von deiner Vorauszahlung nicht gebraucht wird, bekommst du zurück. " +
+      "Kostet das Taxi mehr als die Puffergrenze (Richtpreis plus {buffer_percent}), zahlst du wie alle deinen Teil nach, " +
+      "höchstens den Höchstbetrag der Nachzahlung, den wir dir bei der Buchung nennen. " +
+      "Wird dein Platz neu gebucht, bekommst du deinen Fahrtanteil zurück; die Servicegebühr bleibt bei uns.",
+  ),
   "Sagt der Initiator ab und übernimmt niemand die Fahrt, bekommst du alles zurück.",
   "Nach der Fahrt teilen alle den echten Preis laut Taxibeleg zu gleichen Teilen. Was vom Puffer übrig bleibt, bekommst du zurück.",
   "Wird das Taxi teurer, zahlen alle den Mehrbetrag zu gleichen Teilen. Deinen Teil buchen wir von der Karte nach, die du beim Buchen gespeichert hast.",
@@ -65,7 +71,7 @@ function PriceReceipt() {
     ["Richtpreis fürs ganze Taxi", formatEur(p.richtpreisCents)],
     [`Geteilt durch ${SEATS} Plätze`, formatEur(p.seatCents, "always")],
     [g("Servicegebühr {fee_percent}"), `+ ${formatEur(p.feeCents, "always")}`],
-    [g("Puffer {buffer_percent}, kommt zurück"), `+ ${formatEur(p.bufferCents, "always")}`],
+    [g("Puffer {buffer_percent}, kommt zurück, wenn er nicht gebraucht wird"), `+ ${formatEur(p.bufferCents, "always")}`],
   ];
   return (
     <figure className="rounded-3xl border border-border/70 bg-card p-6 shadow-lift-lg md:p-8">

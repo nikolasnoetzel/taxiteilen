@@ -12,6 +12,8 @@
  *                            ("wird geprüft" when it needs a recheck)
  *   {stand}                  the page's Stand date, "12.12.2026"
  *   {fee_percent} {buffer_percent} {topup_limit} {airports_count} {routes_count}
+ *   {wait_minutes} {wait_max_minutes}  waiting time at the meeting point
+ *                            (AGB § 8 Abs. 6, supabase/functions/_shared/policy.ts)
  *
  * Route variables (ROUTE_VARS), receipt model (D2.E.2). Without suffix the
  * direction to the airport, with suffix _from_hub the direction from the
@@ -32,6 +34,7 @@
  */
 import type { Fact } from "./types";
 import { DEMOCRATIC_BUFFER_PCT, DEMOCRATIC_TOPUP_MAX_PCT } from "@/lib/settlement-v2";
+import { NO_SHOW_WAIT_MAX_MINUTES, NO_SHOW_WAIT_MINUTES } from "../../supabase/functions/_shared/policy";
 import { FEE_PERCENT, formatEur, receiptSeatPrice, SEAT_COUNTS, type Direction } from "./prices";
 import { getSnapRoute, SNAP_AIRPORTS, SNAP_ROUTES, type SnapRoute } from "./snapshot";
 
@@ -168,6 +171,10 @@ function lookup(token: string, ctx: TemplateContext): string | undefined {
       return `${DEMOCRATIC_BUFFER_PCT} %`;
     case "topup_limit":
       return TOPUP_LIMIT_TEXT;
+    case "wait_minutes":
+      return `${NO_SHOW_WAIT_MINUTES} Minuten`;
+    case "wait_max_minutes":
+      return `${NO_SHOW_WAIT_MAX_MINUTES} Minuten`;
     case "airports_count":
       return String(SNAP_AIRPORTS.length);
     case "routes_count":

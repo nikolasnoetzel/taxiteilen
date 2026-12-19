@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { settlementTerms } from "@/lib/settlement";
 import {
-  RECEIPT_LATE_CANCEL_TEXT,
   actionLabel,
   amountWarnings,
   chipOf,
@@ -25,6 +24,7 @@ import {
   uploadPreviewText,
   bufferExplainer,
   noShowDialogText,
+  receiptLateCancelText,
   refundWaitingText,
 } from "@/lib/settlement-view";
 import { checkMinSize, originalExtension, scaledSize, IMAGE_TOO_SMALL } from "@/lib/receipt-capture";
@@ -80,6 +80,8 @@ describe("initiator texts (F.3, F.4, F.6)", () => {
     const text = plain(createRideSummary({ from: "Kiel", to: "Hamburg Airport", richtpreisCents: 15000, seatShareCents: 3750, rCapCents: 16500 }));
     expect(text).toContain("Richtpreis Kiel → Hamburg Airport: 150,00 €. Anteil pro Platz: 37,50 €.");
     expect(text).toContain("Bis 10 % über dem Richtpreis (hier 165,00 €) tragen die Mitfahrer ihren Teil mit.");
+    // Q6 (AGB § 4 Abs. 3): a fixed price only where the taxi tariff offers one
+    expect(text).toContain("Tipp: Bietet die Taxizentrale für deine Strecke einen Festpreis an, lass ihn dir bei der Bestellung nennen und trag ihn ein.");
   });
 
   it("live preview at 120 € with three riders", () => {
@@ -349,7 +351,8 @@ describe("payout decoupling texts (section 7, amendment 9)", () => {
 describe("copy rules", () => {
   it("no em dashes, no 'Sie', no 'bis zu 75 %' in the new texts", () => {
     const texts = [
-      RECEIPT_LATE_CANCEL_TEXT,
+      receiptLateCancelText(kiel, 1),
+      receiptLateCancelText(null),
       bufferExplainer("Lena", 431),
       noShowDialogText("Lena"),
       createRideSummary({ from: "A", to: "B", richtpreisCents: 15000, seatShareCents: 3750, rCapCents: 16500 }),

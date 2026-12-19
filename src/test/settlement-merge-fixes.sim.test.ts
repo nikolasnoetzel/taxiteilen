@@ -72,7 +72,7 @@ async function settleFully(r: RideSetup, maxHours = 120) {
 }
 
 describe("mail finding: the booking confirmation of a receipt ride", () => {
-  it("uses join_confirmed_receipt: Taxibeleg, Puffer and the expected amount, never 'Betrag einbehalten'", async () => {
+  it("uses join_confirmed_receipt: Taxibeleg, the receipt-based late-cancel rule and the expected amount, never 'Betrag einbehalten'", async () => {
     const r = await receiptRide(w, { riders: [1], stopAt: "booked" });
     const p = w.paymentOf(r.ride, r.riders[0]);
     expect(p.buffer_cents).toBeGreaterThan(0);
@@ -80,7 +80,12 @@ describe("mail finding: the booking confirmation of a receipt ride", () => {
     expect(mails).toHaveLength(1);
     const text = mails[0].text;
     expect(text).toContain("Taxibeleg");
-    expect(text).toContain("Puffer");
+    // AGB § 8 Abs. 1 (P10): a late cancel is settled like a seat that rode along,
+    // the unused prepayment comes back. This sim ride runs on rules version 1
+    // (no top-up), so no top-up sentence and the v1 promise stays.
+    expect(text).toContain("rechnen wir deinen Platz nach dem Taxibeleg ab, als wärst du mitgefahren");
+    expect(text).toContain("Was von deiner Vorauszahlung nicht gebraucht wird, bekommst du zurück.");
+    expect(text).not.toMatch(/Nachzahlung|zahlst du wie alle deinen Teil nach/);
     expect(text).toContain("Voraussichtlich");
     expect(text).not.toContain("Betrag einbehalten");
     // today's amount (with buffer) and the expected amount (share + fee)

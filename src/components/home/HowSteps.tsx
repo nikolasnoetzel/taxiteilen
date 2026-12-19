@@ -11,7 +11,7 @@ const STEPS = [
   },
   {
     title: "Anteil vorab zahlen",
-    text: "Der Richtpreis der Strecke wird durch die angebotenen Plätze geteilt. Als Mitfahrer zahlst du diesen Anteil plus {fee_percent} Servicegebühr und {buffer_percent} Puffer, per Karte, Apple Pay oder Google Pay. Nach der Fahrt teilen alle den echten Preis laut Beleg zu gleichen Teilen, der Puffer kommt zurück. Wird das Taxi teurer, zahlen alle einen kleinen Betrag nach.",
+    text: "Der Richtpreis der Strecke wird durch die angebotenen Plätze geteilt. Als Mitfahrer zahlst du diesen Anteil plus {fee_percent} Servicegebühr und {buffer_percent} Puffer, per Karte, Apple Pay oder Google Pay. Nach der Fahrt teilen alle den echten Preis laut Beleg zu gleichen Teilen, was vom Puffer nicht gebraucht wird, kommt zurück. Wird das Taxi teurer, zahlen alle ihren Teil am Mehrbetrag nach.",
   },
   {
     title: "Treffen und einsteigen",

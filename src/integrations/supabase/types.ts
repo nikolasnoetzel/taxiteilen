@@ -661,7 +661,7 @@ export type RideSettlementMine = {
     answered_at: string
   } | null
   can_object: boolean
-  /** v2: vorausgesagte Nachbelastung (Anteil + Gebühr), wenn der Betrag über der Obergrenze liegt */
+  /** v2: vorausgesagte Nachbelastung (Anteil + Gebühr), wenn der Betrag über der Puffergrenze liegt */
   expected_topup_cents?: number | null
   /** v2: die Nachbelastung dieser Buchung, sobald es sie gibt */
   topup?: MyTopupSummary | null

@@ -66,7 +66,7 @@ const REASON_OPTIONS = [
   { value: "as_read", label: "Wie abgelesen" },
   { value: "tip_removed", label: "Trinkgeld herausgerechnet" },
   { value: "typo", label: "Tippfehler" },
-  { value: "above_cap", label: "Über der Obergrenze" },
+  { value: "above_cap", label: "Über der Puffergrenze" },
   { value: "unreadable", label: "Unlesbar" },
   { value: "wrong_date", label: "Falsches Datum" },
   { value: "duplicate", label: "Doppelt eingereicht" },
@@ -417,7 +417,7 @@ export function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: A
     { value: "approve", label: "Freigeben", show: !noReceiptCase || card.receipts.length > 0 },
     { value: "adjust", label: "Betrag anpassen", show: card.receipts.length > 0 },
     // v1: cap the fare; v2: never capped below R_max, only "bis Höchstgrenze" above it
-    { value: "approve_capped", label: "Bis Obergrenze", show: aboveCap && !v2 },
+    { value: "approve_capped", label: "Bis Puffergrenze", show: aboveCap && !v2 },
     { value: "approve_at_limit", label: "Bis Höchstgrenze verteilen", show: aboveLimit },
     { value: "settle_no_receipt", label: "Ohne Beleg abrechnen", show: noReceiptCase },
     { value: "resubmit", label: "Neues Foto anfordern", show: blindUnreadable },
@@ -443,7 +443,7 @@ export function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: A
         </dd>
         <dt className="text-muted-foreground">Verteilt (angegeben)</dt>
         <dd>{shared != null ? formatEuro(shared) : "keine Angabe"}</dd>
-        <dt className="text-muted-foreground">Richtpreis / Obergrenze</dt>
+        <dt className="text-muted-foreground">Richtpreis / Puffergrenze</dt>
         <dd>
           {formatEuro(card.richtpreis_cents)} / {formatEuro(card.r_cap_cents)}
         </dd>
@@ -463,7 +463,7 @@ export function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: A
         )}
         {v2 && (card.initiator_above_cap_180d ?? 0) > 0 && (
           <>
-            <dt className="text-muted-foreground">Initiator über Obergrenze (180 Tage)</dt>
+            <dt className="text-muted-foreground">Initiator über Puffergrenze (180 Tage)</dt>
             <dd className="font-bold text-destructive">{card.initiator_above_cap_180d}</dd>
           </>
         )}
@@ -571,7 +571,7 @@ export function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: A
         {topupDecision && (
           <div className="space-y-2 rounded-xl border border-amber-500/50 bg-amber-50 p-3 text-sm dark:bg-amber-950/30" data-testid="topup-confirm">
             <p className="font-semibold">
-              Nachbelastung: Der Beleg liegt über der Obergrenze von {formatEuro(card.r_cap_cents)}. Alle Plätze zahlen den Mehrbetrag
+              Nachbelastung: Der Beleg liegt über der Puffergrenze von {formatEuro(card.r_cap_cents)}. Alle Plätze zahlen den Mehrbetrag
               zu gleichen Teilen{rMax != null ? `, verteilt werden höchstens ${formatEuro(rMax)}` : ""}.
             </p>
             {topupPreview && topupPreview.length > 0 ? (

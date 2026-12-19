@@ -20,7 +20,7 @@ export function OpenTopupNotice() {
         {open.length === 1 ? "Eine Nachzahlung ist offen" : `${open.length} Nachzahlungen sind offen`}
       </h2>
       <p className="mt-2 text-sm leading-relaxed">
-        Das Taxi war laut Beleg teurer als die Obergrenze, alle zahlen den Mehrbetrag zu gleichen Teilen. Offen sind noch{" "}
+        Das Taxi war laut Beleg teurer als die Puffergrenze, alle zahlen den Mehrbetrag zu gleichen Teilen. Offen sind noch{" "}
         {formatEuro(total)}. Bis sie bezahlt sind, kannst du keine Fahrten buchen oder anlegen und dein Konto nicht löschen.
       </p>
       <ul className="mt-3 space-y-2">

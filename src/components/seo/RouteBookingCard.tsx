@@ -37,7 +37,7 @@ export function RouteBookingCard({ route, className }: { route: SnapRoute; class
       </p>
       <p className="mt-2 text-[15px] font-semibold">Voraussichtlich {formatEur(p4.expectedCents, "always")}</p>
       <p className="mt-1 text-sm text-muted-foreground">
-        inkl. {FEE_PERCENT}&nbsp;% Servicegebühr. Abgerechnet wird der echte Preis laut Beleg, der Puffer kommt zurück. Bei einem
+        inkl. {FEE_PERCENT}&nbsp;% Servicegebühr. Abgerechnet wird der echte Preis laut Beleg, was vom Puffer nicht gebraucht wird, kommt zurück. Bei einem
         Taxipreis von {euroRange(p4.fareLowCents, p4.fareHighCents)} zahlst du etwa{" "}
         {euroRange(p4.rangeLowCents, p4.rangeHighCents, "always")}, höchstens {formatEur(p4.maxCents, "always")}.
       </p>

@@ -19,7 +19,7 @@ import {
   receiptCheckoutFields,
   storeCardFingerprint,
 } from "../_shared/stripe-settlement-webhook.ts";
-import { isReceiptRide } from "../_shared/settlement-io.ts";
+import { isReceiptRide, rideTopupLimits } from "../_shared/settlement-io.ts";
 import {
   handleTopupCheckoutCompleted,
   handleTopupCheckoutExpired,
@@ -324,9 +324,13 @@ serve(async (req) => {
             // Receipt rides (F.9, P2 receipt): today's amount, the expected
             // amount (share + fee) and the receipt-based late-cancel rule.
             // The fixed-ride text ("Betrag einbehalten") would be wrong there.
+            // Rules version 2 names the Puffergrenze and the Höchstbetrag der
+            // Nachzahlung of this booking (AGB § 5 Abs. 8), as the Checkout did.
+            const persons = (members ?? []).find((m) => m.user_id === confirmed.user_id)?.num_persons;
             const confirmation = isReceiptRide(group as { settlement_model?: string | null })
               ? settlementTemplates.join_confirmed_receipt(
-                emailCtx, confirmed.amount_cents, confirmed.share_cents + confirmed.fee_cents, freeCancel)
+                emailCtx, confirmed.amount_cents, confirmed.share_cents + confirmed.fee_cents, freeCancel,
+                rideTopupLimits(group, persons))
               : templates.join_confirmed(emailCtx, confirmed.amount_cents, freeCancel);
             await enqueueEmail(admin, rider.email, confirmation, "join_confirmed");
           }

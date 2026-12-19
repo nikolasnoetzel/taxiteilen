@@ -43,11 +43,11 @@ import { type RideAnswer, SettlementCard } from "@/components/settlement/Settlem
 import { useRideSettlement, useRideSettlementExtra, useSettlementConfig } from "@/hooks/use-settlement";
 import {
   RECEIPT_DUTY_LABEL,
-  RECEIPT_LATE_CANCEL_TEXT,
   FIXED_PAYOUT_RELEASE_TEXT,
   expectedPayoutAt,
   isSettledPayment,
   noShowDialogText,
+  receiptLateCancelText,
   receiptPastBookingText,
   receiptPrice,
   receiptTermsOf,
@@ -395,7 +395,7 @@ const RideDetail = () => {
     if (outcome === "refunded") return "Deine Zahlung wurde dir bereits erstattet, dir wird nichts mehr berechnet.";
     // 'kept' on a live seat: a late cancel whose retain step already ran (P2 stays P2)
     if (outcome !== "kept" && hoursUntil(group.departure_at) >= 24) return "Du bekommst den vollen Betrag zurückerstattet.";
-    if (receiptRide) return RECEIPT_LATE_CANCEL_TEXT;
+    if (receiptRide) return receiptLateCancelText(receiptTerms, myMembership?.num_persons ?? 1);
     return "Achtung: Weniger als 24 Stunden bis zur Abfahrt. Der Betrag wird einbehalten und geht an den Initiator.";
   };
   const cancelDialogText = cancelDialogTextNow();
@@ -677,7 +677,7 @@ const RideDetail = () => {
                               <AlertDialogDescription>
                                 {receiptRide ? (
                                   <>
-                                    {noShowDialogText(publicName(m.profile?.full_name) ?? "Diese Person")} Die Person wird informiert und kann
+                                    {noShowDialogText(publicName(m.profile?.full_name))} Die Person wird informiert und kann
                                     widersprechen.
                                   </>
                                 ) : (
@@ -818,7 +818,8 @@ const RideDetail = () => {
                     {user ? (
                       <Button size="lg" className="w-full" onClick={join} disabled={busy}>
                         {busy ? <Loader2 className="animate-spin" /> : null}
-                        {receiptTerms ? `${formatEuro(receiptPrice(receiptTerms, persons).todayCents)} bezahlen` : "Platz sichern & bezahlen"}
+                        {/* AGB § 4 Abs. 5: the button only leads to the Stripe payment window */}
+                        {receiptTerms ? "Weiter zur Zahlung" : "Platz sichern & bezahlen"}
                       </Button>
                     ) : (
                       <Button size="lg" className="w-full" asChild>
@@ -832,7 +833,7 @@ const RideDetail = () => {
                     </p>
                   )}
                   <div className="mt-4">
-                    <PolicyNote departureAt={group.departure_at} receipt={receiptRide} />
+                    <PolicyNote departureAt={group.departure_at} receipt={receiptRide} terms={receiptTerms} persons={persons} />
                   </div>
                 </div>
               )}
@@ -877,7 +878,7 @@ const RideDetail = () => {
                   ) : myMembership?.status === "pending_payment" ? (
                     <div ref={setCtaEl} className="space-y-3">
                       <p className="text-sm text-muted-foreground">Deine Zahlung steht noch aus.</p>
-                      <Button className="w-full" onClick={join} disabled={busy}>Jetzt bezahlen</Button>
+                      <Button className="w-full" onClick={join} disabled={busy}>Weiter zur Zahlung</Button>
                     </div>
                   ) : null}
                   <div className="mt-4 space-y-3">
@@ -900,7 +901,12 @@ const RideDetail = () => {
                       </p>
                     ) : seatPhase === "confirmed" && freeCancel ? null : (
                       // (After "Du bist dabei" the free-cancellation line is part of the confirmation)
-                      <PolicyNote departureAt={group.departure_at} receipt={receiptRide} />
+                      <PolicyNote
+                        departureAt={group.departure_at}
+                        receipt={receiptRide}
+                        terms={receiptTerms}
+                        persons={myMembership?.num_persons ?? 1}
+                      />
                     )}
                     {!departed && (
                       <AlertDialog onOpenChange={(open) => { if (open) setCancelDialogTick((t) => t + 1); }}>
@@ -1158,7 +1164,7 @@ const RideDetail = () => {
                       {stickyAction === "join" ? (
                         <Button className="h-12 shrink-0 px-4 text-[15px]" onClick={join} disabled={busy}>
                           {busy ? <Loader2 className="animate-spin" /> : null}
-                          {formatEuro(receiptPrice(receiptTerms, persons).todayCents)} bezahlen
+                          Weiter zur Zahlung
                         </Button>
                       ) : (
                         <Button className="h-12 shrink-0 px-4 text-[15px]" asChild>
@@ -1171,7 +1177,7 @@ const RideDetail = () => {
                       <p className="min-w-0 flex-1 text-sm font-semibold leading-tight">Zahlung ausstehend</p>
                       <Button className="h-12 shrink-0 px-5 text-[15px]" onClick={join} disabled={busy}>
                         {busy ? <Loader2 className="animate-spin" /> : null}
-                        Jetzt bezahlen
+                        Weiter zur Zahlung
                       </Button>
                     </>
                   ) : (

@@ -37,8 +37,10 @@ export interface CheckoutContentInput {
   siteUrl: string;
   /** receipt rides: frozen rules version (absent = 1, the cap model) */
   rulesVersion?: 1 | 2;
-  /** v2: R_cap of the ride (above it everybody shares the excess) */
+  /** v2: R_cap of the ride, the Puffergrenze (above it everybody shares the excess) */
   capFareCents?: number;
+  /** v2: R_max of the ride, the Höchstgrenze (never more is shared out, AGB § 5 Abs. 3 c) */
+  maxFareCents?: number;
   /** v2: the most this booking can be charged as a top-up (maxTopup) */
   maxTopupCents?: number;
   /** v2: settlement_config.offsession_consent_version */
@@ -86,11 +88,14 @@ function fixedCancelNote(free: boolean): string {
     : "Weniger als 24h bis zur Abfahrt: bei Stornierung wird der Betrag einbehalten.";
 }
 
-/** P1/P2 for receipt rides: a late cancellation is settled like a seat that rode along. */
-function receiptCancelNote(free: boolean): string {
-  return free
-    ? "Kostenlose Stornierung bis 24 Stunden vor Abfahrt."
-    : "Weniger als 24 Stunden bis zur Abfahrt: Stornierst du, rechnen wir deinen Platz trotzdem nach dem Taxibeleg ab.";
+/**
+ * P1/P2 for receipt rides: a late cancellation is settled like a seat that
+ * rode along (AGB § 8 Abs. 1), with a possible top-up under rules version 2.
+ */
+function receiptCancelNote(free: boolean, topup: boolean): string {
+  if (free) return "Kostenlose Stornierung bis 24 Stunden vor Abfahrt.";
+  return "Weniger als 24 Stunden bis zur Abfahrt: Stornierst du, rechnen wir deinen Platz trotzdem nach dem Taxibeleg ab" +
+    (topup ? "; eine Nachzahlung ist möglich." : ".");
 }
 
 export const BUFFER_LINE_NAME = "Puffer, kommt nach der Fahrt zurück, soweit nicht gebraucht";
@@ -113,19 +118,27 @@ export function receiptTermsMessage(siteUrl: string): string {
   return `Ich akzeptiere die [AGB](${siteUrl.replace(/\/+$/, "")}/agb), insbesondere § 5 (Abrechnung nach Beleg).`;
 }
 
-/** D2.C1 submit message (v2): today's amount first, the top-up rule with its maximum, the expected amount. */
+/**
+ * D2.C1 submit message (v2): today's amount first, the top-up rule with the
+ * Puffergrenze, the Höchstgrenze and the Höchstbetrag der Nachzahlung (AGB
+ * § 5 Abs. 3 and 8), the expected amount.
+ */
 export function receiptSubmitMessageV2(
   amountCents: number,
   bufferCents: number,
   indicativeCents: number,
   capFareCents: number,
   maxTopupCents: number,
+  maxFareCents: number,
 ): string {
   const parts = [`Heute zahlst du ${formatEuro(amountCents)}.`];
   if (bufferCents > 0) parts.push(`Darin sind ${formatEuro(bufferCents)} Puffer.`);
   parts.push("Nach der Fahrt rechnen wir mit dem Taxibeleg ab und erstatten automatisch, was du nicht brauchst.");
   if (maxTopupCents > 0) {
-    parts.push(`Kostet das Taxi mehr als ${formatEuro(capFareCents)}, teilen sich alle den Mehrbetrag zu gleichen Teilen, auch der Initiator.`);
+    parts.push(
+      `Kostet das Taxi mehr als ${formatEuro(capFareCents)}, teilen sich alle Plätze den Mehrbetrag zu gleichen Teilen, ` +
+        `auch die des Initiators, bis zu einem Fahrpreis von ${formatEuro(maxFareCents)}.`,
+    );
     parts.push(`Deinen Teil buchen wir dann nach, höchstens ${formatEuro(maxTopupCents)}.`);
   }
   parts.push(`Kostet das Taxi den Richtpreis, zahlst du am Ende ${formatEuro(indicativeCents)}.`);
@@ -189,7 +202,7 @@ export function checkoutContent(input: CheckoutContentInput): CheckoutContent {
           name: `TaxiTeilen: ${input.routeName}`,
           description:
             `Fahrtanteil am Richtpreis für ${personsLabel(persons)} und ${input.feePct} % Servicegebühr. ` +
-            receiptCancelNote(input.freeCancellation),
+            receiptCancelNote(input.freeCancellation, input.rulesVersion === 2 && (input.maxTopupCents ?? 0) > 0),
         },
         unit_amount: indicative,
       },
@@ -211,12 +224,14 @@ export function checkoutContent(input: CheckoutContentInput): CheckoutContent {
   if (input.rulesVersion === 2) {
     const maxTopup = input.maxTopupCents;
     const cap = input.capFareCents;
+    const maxFare = input.maxFareCents;
     if (maxTopup == null || !Number.isSafeInteger(maxTopup) || maxTopup < 0) throw new Error("checkout: maxTopupCents required for v2");
     if (cap == null || !Number.isSafeInteger(cap) || cap <= 0) throw new Error("checkout: capFareCents required for v2");
+    if (maxFare == null || !Number.isSafeInteger(maxFare) || maxFare < cap) throw new Error("checkout: maxFareCents required for v2");
     return {
       line_items,
       custom_text: {
-        submit: { message: receiptSubmitMessageV2(input.amountCents, input.bufferCents, indicative, cap, maxTopup) },
+        submit: { message: receiptSubmitMessageV2(input.amountCents, input.bufferCents, indicative, cap, maxTopup, maxFare) },
         terms_of_service_acceptance: { message: receiptTermsMessageV2(input.siteUrl, maxTopup) },
       },
       consent_collection: { terms_of_service: "required" },

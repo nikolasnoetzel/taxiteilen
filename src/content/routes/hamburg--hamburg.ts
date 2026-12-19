@@ -122,7 +122,7 @@ const route: RouteContent = {
     },
     {
       q: "Was zahlt der Initiator?",
-      a: "Er zahlt keine Servicegebühr. Der echte Taxipreis laut Beleg wird auf alle angebotenen Plätze gleich verteilt, auch auf seinen; einen freien Platz trägt er mit. Zeigt der Taxameter mehr als {cap_from_hub}, teilen sich alle den Mehrbetrag zu gleichen Teilen, bis zur Höchstgrenze von {max_fare_from_hub} automatisch; was darüber liegt, prüfen wir im Einzelfall.",
+      a: "Er zahlt keine Servicegebühr. Der echte Taxipreis laut Beleg wird auf alle angebotenen Plätze gleich verteilt, auch auf seinen; einen freien Platz trägt er mit. Zeigt der Taxameter mehr als {cap_from_hub}, teilen sich alle den Mehrbetrag zu gleichen Teilen, bis zur Höchstgrenze von {max_fare_from_hub}. Was darüber liegt, trägt der Initiator; auf die Mitfahrenden wird nie mehr als die Höchstgrenze verteilt.",
     },
     {
       q: "Wann fährt die letzte S1 vom Flughafen in die Stadt?",

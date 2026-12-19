@@ -46,6 +46,11 @@ const all = (): [string, Rendered][] => [
   ["ride_locked_initiator_receipt", s.ride_locked_initiator_receipt(ctx, ID, 3, 11250, 16000)],
   ["reminder_initiator_receipt", s.reminder_initiator_receipt(ctx, ID)],
   ["no_show_marked_receipt", s.no_show_marked_receipt(ctx, ID, 4744)],
+  // rules version 2 with the limits of the booking (AGB § 5 Abs. 8, § 8 Abs. 1): Kiel 160 EUR, 4 seats, 1 person
+  ["join_confirmed_receipt_v2", s.join_confirmed_receipt(ctx, 5520, 4600, true, { capFareCents: 19200, maxTopupCents: 1380 })],
+  ["cancelled_late_receipt_v2", s.cancelled_late_receipt(ctx, 5520, { capFareCents: 19200, maxTopupCents: 1380 })],
+  ["ride_locked_rider_receipt_v2", s.ride_locked_rider_receipt(ctx, "Kiel Hbf, Taxistand", { capFareCents: 19200, maxTopupCents: 1380 })],
+  ["no_show_marked_receipt_v2", s.no_show_marked_receipt(ctx, ID, 5520, { capFareCents: 19200, maxTopupCents: 1380 })],
   ["settlement_correction_rider", s.settlement_correction_rider(ctx, ID, 500)],
   // Nachbelastung (rules version 2): Kiel, Richtpreis 160 EUR, 4 seats, buffer 20 %, receipt 210 EUR
   ["receipt_submitted_rider_topup", s.receipt_submitted_rider(ctx, ID, {
@@ -70,7 +75,7 @@ const RIDER_AND_INITIATOR = (name: string) => !name.startsWith("admin_");
 
 describe("settlement templates", () => {
   it("cover every settlement template", () => {
-    const names = new Set(all().map(([n]) => n.replace(/_(1|2|capped|resold|topup|waiting|pending|available)$/, "")));
+    const names = new Set(all().map(([n]) => n.replace(/_(1|2|capped|resold|topup|waiting|pending|available|v2)$/, "")));
     expect([...names].sort()).toEqual(Object.keys(s).sort());
   });
 

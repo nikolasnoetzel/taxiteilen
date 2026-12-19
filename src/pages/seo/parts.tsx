@@ -590,8 +590,8 @@ export function PriceFormula({ pricing, dir, seats, label }: { pricing: RoutePri
         ))}
       </dl>
       <p className="mt-3 border-t border-border/70 pt-3 text-sm leading-relaxed">
-        Höchstens zahlst du {formatEur(p.maxCents, "always")}. Kostet das Taxi mehr als {formatEur(p.capCents)}, prüfen wir den
-        Beleg immer von Hand.
+        Kostet das Taxi mehr als {formatEur(p.capCents)}, teilen alle den Mehrbetrag zu gleichen Teilen, bis zur Höchstgrenze von{" "}
+        {formatEur(p.maxFareCents)}. Höchstens zahlst du {formatEur(p.maxCents, "always")}.
       </p>
     </div>
   );

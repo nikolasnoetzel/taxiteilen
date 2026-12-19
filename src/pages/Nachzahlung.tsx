@@ -114,7 +114,7 @@ export default function Nachzahlung() {
             </div>
           </dl>
           <p className="mt-3 text-sm leading-relaxed">
-            Das Taxi hat laut Beleg mehr gekostet als die Obergrenze. Den Mehrbetrag teilen sich alle Plätze zu gleichen Teilen,
+            Das Taxi hat laut Beleg mehr gekostet als die Puffergrenze. Den Mehrbetrag teilen sich alle Plätze zu gleichen Teilen,
             auch der Initiator.
           </p>
         </div>

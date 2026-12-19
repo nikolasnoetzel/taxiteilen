@@ -4,7 +4,7 @@ import { getCatalogEntry, filledFaq, isLivePath, NIGHT_GUIDE_PATH } from "@/cont
 import { airportPageData, routePageDataBySlugs } from "@/content/page-data";
 import { formatEur, receiptSeatPrice } from "@/content/prices";
 import { SNAPSHOT_DATE } from "@/content/snapshot";
-import { formatDate } from "@/content/template";
+import { formatDate, TOPUP_LIMIT_TEXT } from "@/content/template";
 import { LinkList, OnThisPage, type LinkItem } from "@/components/seo/LinkList";
 import { RouteBookingCard } from "@/components/seo/RouteBookingCard";
 import { StickyRouteBar } from "@/components/seo/StickyRouteBar";
@@ -128,7 +128,8 @@ const RoutePage = () => {
             <p className="max-w-[42rem] text-sm leading-relaxed text-muted-foreground">
               Der Initiator ist die Person, die die Fahrt anlegt und das Taxi bestellt. Er zahlt keine Gebühr und trägt seinen Platz wie
               alle anderen; einen freien Platz trägt er zusätzlich. Wird das Taxi teurer, teilen alle den Mehrbetrag zu gleichen Teilen,
-              bis zur Höchstgrenze automatisch; was darüber liegt, prüfen wir im Einzelfall.
+              bis zur Höchstgrenze, dem {TOPUP_LIMIT_TEXT}n des Richtpreises. Was darüber liegt, trägt der Initiator; auf die
+              Mitfahrenden wird nie mehr als die Höchstgrenze verteilt.
             </p>
           </Section>
 

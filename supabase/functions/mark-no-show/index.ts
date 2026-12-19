@@ -26,7 +26,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { loadGroup, loadProfile } from "../_shared/rides.ts";
 import { enqueueEmail, settlementTemplates, templates } from "../_shared/emails.ts";
-import { isReceiptRide, loadSettlement, transition } from "../_shared/settlement-io.ts";
+import { isReceiptRide, loadSettlement, rideTopupLimits, transition } from "../_shared/settlement-io.ts";
 
 /**
  * The rider's seat or payment changed while we were marking (the rider
@@ -75,7 +75,7 @@ serve(handler(async (req) => {
   // before the payment step must finish that step, not answer not_a_member.
   const { data: rows, error: membershipError } = await admin
     .from("memberships")
-    .select("id, status")
+    .select("id, status, num_persons")
     .eq("ride_group_id", ride_group_id)
     .eq("user_id", rider_user_id)
     .eq("role", "rider")
@@ -179,7 +179,8 @@ serve(handler(async (req) => {
             admin,
             riderProfile.email,
             receipt
-              ? settlementTemplates.no_show_marked_receipt(emailCtx, ride_group_id, payment.amount_cents)
+              ? settlementTemplates.no_show_marked_receipt(emailCtx, ride_group_id, payment.amount_cents,
+                rideTopupLimits(group, membership.num_persons))
               : templates.no_show_marked(emailCtx, payment.amount_cents),
             "no_show_marked",
           );
