@@ -165,9 +165,11 @@ prüfen, dass die Produktions-Domains auf dem neuen Deployment liegen (sonst
 
 ## Phase 6 — Rechtstexte [N, Einbau C]
 
-- Impressum: ladungsfähige Anschrift und Telefon ergänzen (Platzhalter
-  `[STRASSE]`, `[PLZ]`, `[STADT]`, `[TELEFON]` in `src/pages/Impressum.tsx`),
-  E-Mail bestätigen. Datenschutz: Platzhalter füllen und als
+- Impressum: erledigt am 19.12.2026 mit den Daten der NMLN Verwaltung GmbH
+  (wie auf den anderen Seiten des Inhabers: Leopoldstraße 20, 80802 München;
+  Sitz Kiel, Amtsgericht Kiel HRB 26289 KI; Kontakt support@taxi-teilen.de,
+  kein Telefon). AGB und Datenschutz nennen denselben Betreiber, die drei
+  Seiten sind indexierbar. Datenschutz: Platzhalter füllen und als
   Auftragsverarbeiter nennen: **Supabase** (Frankfurt), **Vercel**,
   **Resend**, **Stripe**. Mit allen vier einen AV-Vertrag (DPA) abschließen —
   jeweils im Dashboard unter Legal/Privacy anklickbar.

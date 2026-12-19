@@ -24,7 +24,7 @@ function intro(): string[] {
       "Preisformel: Anteil = Richtpreis der Strecke geteilt durch die angebotenen Plätze (2 bis 8). Vorab zahlen Mitfahrer Anteil plus {fee_percent} Gebühr plus {buffer_percent} Puffer; am Ende Taxipreis laut Beleg geteilt durch die Plätze plus {fee_percent} Gebühr. Beispiel Kiel → {HAM:kiel.hub_name}: Richtpreis {HAM:kiel.richtpreis_to_hub}, zu viert heute {HAM:kiel.p4_today}, voraussichtlich {HAM:kiel.p4_expected}, höchstens {HAM:kiel.p4_max} pro Person.",
     ),
     "Regeln: kostenlose Stornierung bis 24 Stunden vor der Abfahrt; sagt der Initiator ab und übernimmt niemand, bekommen alle ihr Geld zurück; Anlegen und Buchen bis 60 Minuten vor der Abfahrt. TaxiTeilen ist kein Taxiunternehmen.",
-    "Betreiber: Snohomish Capital UG (haftungsbeschränkt), HRB 242039, Amtsgericht München.",
+    "Betreiber: NMLN Verwaltung GmbH, Leopoldstraße 20, 80802 München; Sitz Kiel, HRB 26289 KI, Amtsgericht Kiel.",
     "",
   ];
 }

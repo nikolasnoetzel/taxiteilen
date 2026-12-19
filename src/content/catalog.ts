@@ -117,7 +117,7 @@ const LEGAL_PAGES = [
       "Allgemeine Geschäftsbedingungen von TaxiTeilen: Buchung, Bezahlung, Stornierung und Auszahlung bei geteilten Taxifahrten.",
     h1: "Allgemeine Geschäftsbedingungen",
     lastmod: "2026-12-12",
-    placeholders: true,
+    placeholders: false,
   },
   {
     path: "/datenschutz",
@@ -126,7 +126,7 @@ const LEGAL_PAGES = [
     description: "Welche Daten TaxiTeilen verarbeitet, wofür und wie lange, und welche Rechte du hast.",
     h1: "Datenschutzerklärung",
     lastmod: "2026-12-12",
-    placeholders: true,
+    placeholders: false,
   },
   {
     path: "/impressum",
@@ -135,7 +135,7 @@ const LEGAL_PAGES = [
     description: "Anbieterkennzeichnung von TaxiTeilen: Betreiber, Handelsregister, Vertretung und Kontakt.",
     h1: "Impressum",
     lastmod: "2026-12-12",
-    placeholders: true,
+    placeholders: false,
   },
 ] as const;
 

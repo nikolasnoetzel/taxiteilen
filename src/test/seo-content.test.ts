@@ -188,11 +188,11 @@ describe("catalog", () => {
     expect(getCatalogEntry("/flughafen/muenchen")!.indexable).toBe(true);
     expect(getCatalogEntry("/bildnachweise")!.indexable).toBe(true);
     expect(getCatalogEntry("/")!.indexable).toBe(true);
-    // Legal pages with owner placeholders ([BETREIBER], [TELEFON], …) stay noindex until filled in (go-live Phase 6).
+    // Legal pages carry the operator data (go-live Phase 6): indexable, still without a breadcrumb.
     for (const p of ["/agb", "/datenschutz", "/impressum"]) {
       const e = getCatalogEntry(p)!;
-      expect(e.indexable, p).toBe(false);
-      expect(e.gateFailures, p).toEqual(["placeholder"]);
+      expect(e.indexable, p).toBe(true);
+      expect(e.gateFailures, p).toEqual([]);
       expect(e.breadcrumbs, p).toEqual([]);
     }
   });

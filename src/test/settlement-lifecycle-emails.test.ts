@@ -98,7 +98,7 @@ describe("settlement templates", () => {
   });
 
   it.each(all().map(([n, m]) => [n, m] as const))("%s: every 'Schreib uns' names the support address", (_name, mail) => {
-    if (/Schreib uns/.test(mail.text)) expect(mail.text).toContain("info@taxi-teilen.de");
+    if (/Schreib uns/.test(mail.text)) expect(mail.text).toContain("support@taxi-teilen.de");
   });
 
   it("uses the same site default as _shared/config.ts (www since the domain move)", async () => {

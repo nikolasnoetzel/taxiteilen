@@ -286,8 +286,9 @@ describe("copy rules of the new screens", () => {
     expect(text).not.toMatch(/\b(Uber|Bolt|FreeNow|Free Now|Lyft|BlaBlaCar)\b/);
   });
 
-  it("keeps the owner placeholders of the privacy policy", () => {
+  it("names the operator in the privacy policy, without placeholders", () => {
     const text = readFileSync(join(ROOT, "src/pages/Datenschutz.tsx"), "utf8");
-    for (const p of ["[BETREIBER]", "[STRASSE]", "[PLZ]", "[STADT]", "[EMAIL]"]) expect(text).toContain(p);
+    for (const p of ["NMLN Verwaltung GmbH", "Leopoldstraße 20, 80802 München", "support@taxi-teilen.de"]) expect(text).toContain(p);
+    for (const p of ["[BETREIBER]", "[STRASSE]", "[PLZ]", "[STADT]", "[EMAIL]"]) expect(text).not.toContain(p);
   });
 });

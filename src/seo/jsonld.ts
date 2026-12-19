@@ -41,7 +41,7 @@ export function organizationNode(): JsonLdNode {
     "@type": "Organization",
     "@id": ORG_ID,
     name: SITE_NAME,
-    legalName: "Snohomish Capital UG (haftungsbeschränkt)",
+    legalName: "NMLN Verwaltung GmbH",
     url: `${SITE_URL}/`,
     logo: { "@type": "ImageObject", url: absoluteUrl("/icon-512.png"), width: 512, height: 512 },
   };

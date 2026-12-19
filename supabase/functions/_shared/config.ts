@@ -30,7 +30,7 @@ const DEFAULTS: Partial<Record<ConfigKey, string>> = {
   SITE_URL: "https://www.taxi-teilen.de",
   EMAIL_FROM: "TaxiTeilen <noreply@taxi-teilen.de>",
   FLIGHT_API_PROVIDER: "aerodatabox",
-  SUPPORT_EMAIL: "info@taxi-teilen.de",
+  SUPPORT_EMAIL: "support@taxi-teilen.de",
 };
 
 const TTL_MS = 5 * 60_000;

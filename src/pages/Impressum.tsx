@@ -2,16 +2,7 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { Badge } from "@/components/ui/badge";
 
-/**
- * Placeholders mark data the owner still has to fill in (go-live Phase 6).
- * While any is left, src/content/catalog.ts keeps /impressum noindex and out
- * of sitemap.xml and llms.txt, and scripts/check-content.mjs fails if an
- * indexable page shows one.
- */
-const Placeholder = ({ children }: { children: React.ReactNode }) => (
-  <span className="rounded bg-primary/30 px-1 py-0.5 font-semibold">{children}</span>
-);
-
+/** Operator data as on the other sites of NMLN Verwaltung GmbH (Handelsregister Kiel, HRB 26289 KI). */
 const Impressum = () => {
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -32,9 +23,11 @@ const Impressum = () => {
               Angaben gemäß § 5 DDG
             </h2>
             <p className="leading-relaxed text-muted-foreground">
-              Snohomish Capital UG (haftungsbeschränkt)<br />
-              <Placeholder>[STRASSE]</Placeholder>, <Placeholder>[PLZ]</Placeholder> <Placeholder>[STADT]</Placeholder><br />
-              Geschäftsführer: Nikolas Noetzel
+              NMLN Verwaltung GmbH<br />
+              Leopoldstraße 20<br />
+              80802 München<br />
+              Deutschland<br />
+              Vertreten durch den Geschäftsführer Nikolas Noetzel
             </p>
           </section>
 
@@ -43,7 +36,8 @@ const Impressum = () => {
               Handelsregister
             </h2>
             <p className="leading-relaxed text-muted-foreground">
-              HRB 242039, Amtsgericht München
+              Sitz der Gesellschaft: Kiel<br />
+              Handelsregister des Amtsgerichts Kiel, HRB 26289 KI
             </p>
           </section>
 
@@ -52,8 +46,7 @@ const Impressum = () => {
               Kontakt
             </h2>
             <p className="leading-relaxed text-muted-foreground">
-              Telefon: <Placeholder>[TELEFON]</Placeholder><br />
-              E-Mail: <Placeholder>info@taxi-teilen.de</Placeholder>
+              E-Mail: <a href="mailto:support@taxi-teilen.de" className="text-primary underline [overflow-wrap:anywhere] [hyphens:none] hover:text-primary/80">support@taxi-teilen.de</a>
             </p>
           </section>
 
@@ -62,8 +55,16 @@ const Impressum = () => {
               Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV
             </h2>
             <p className="leading-relaxed text-muted-foreground">
-              Nikolas Noetzel<br />
-              Snohomish Capital UG (haftungsbeschränkt)
+              Nikolas Noetzel, Anschrift wie oben
+            </p>
+          </section>
+
+          <section className="space-y-2">
+            <h2 className="font-display text-xl font-semibold text-foreground">
+              Hinweis
+            </h2>
+            <p className="leading-relaxed text-muted-foreground">
+              TaxiTeilen ist ein Angebot der NMLN Verwaltung GmbH.
             </p>
           </section>
 
@@ -72,7 +73,7 @@ const Impressum = () => {
               Streitschlichtung
             </h2>
             <p className="leading-relaxed text-muted-foreground">
-              Wir sind nicht bereit oder verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.
+              Wir sind nicht bereit und nicht verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.
             </p>
           </section>
 

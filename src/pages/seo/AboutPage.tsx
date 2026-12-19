@@ -7,15 +7,12 @@ import { PageHeader, PageStand, Paragraphs, ProseList, Section, SeoPage } from "
 
 const t = (s: string) => fill(s, { where: "/ueber-uns" });
 
-/**
- * Operator data exactly as in src/pages/Impressum.tsx. Phone and e-mail are
- * left out on purpose: the Impressum still shows placeholders there
- * (tech-plan §1.4), and placeholders are never repeated or marked up.
- */
+/** Operator data exactly as in src/pages/Impressum.tsx; contact details stay on the Impressum. */
 const OPERATOR: [string, string][] = [
-  ["Betreiber", "Snohomish Capital UG (haftungsbeschränkt)"],
+  ["Betreiber", "NMLN Verwaltung GmbH"],
+  ["Anschrift", "Leopoldstraße 20, 80802 München"],
   ["Geschäftsführer", "Nikolas Noetzel"],
-  ["Handelsregister", "HRB 242039, Amtsgericht München"],
+  ["Handelsregister", "HRB 26289 KI, Amtsgericht Kiel"],
 ];
 
 /** /ueber-uns: who runs TaxiTeilen, how the fixed prices are set, that we are not a taxi company. */

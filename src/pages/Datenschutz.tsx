@@ -3,10 +3,6 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { Badge } from "@/components/ui/badge";
 
-const Placeholder = ({ children }: { children: React.ReactNode }) => (
-  <span className="rounded bg-primary/30 px-1 py-0.5 font-semibold">{children}</span>
-);
-
 const Datenschutz = () => {
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -25,9 +21,10 @@ const Datenschutz = () => {
           {/* Phones: hyphenation (lang="de") keeps long compound words off the screen edge */}
           <div className="space-y-6 break-words text-base leading-relaxed text-foreground/90 max-sm:hyphens-auto">
             <div className="rounded-lg border border-border bg-card p-5 sm:p-6">
-              <p className="font-semibold"><Placeholder>[BETREIBER]</Placeholder></p>
-              <p><Placeholder>[STRASSE]</Placeholder>, <Placeholder>[PLZ]</Placeholder> <Placeholder>[STADT]</Placeholder></p>
-              <p>E-Mail: <Placeholder>[EMAIL]</Placeholder></p>
+              <p className="font-semibold">NMLN Verwaltung GmbH</p>
+              <p>Leopoldstraße 20, 80802 München</p>
+              <p>Vertreten durch den Geschäftsführer Nikolas Noetzel</p>
+              <p>E-Mail: support@taxi-teilen.de</p>
             </div>
 
             <section className="space-y-4">
@@ -84,7 +81,7 @@ const Datenschutz = () => {
 
             <section className="space-y-4">
               <h2 className="font-display text-xl font-bold text-foreground">5. Deine Rechte (Art. 15–22 DSGVO)</h2>
-              <p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit und Widerspruch. Anfragen bitte an: <Placeholder>[EMAIL]</Placeholder></p>
+              <p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit und Widerspruch. Anfragen bitte an: support@taxi-teilen.de</p>
               <p>Vieles davon kannst du selbst unter <Link to="/konto" className="py-2.5 text-primary underline hover:text-primary/80">Mein Konto</Link> erledigen: Name und Handynummer ändern, deine Daten als Datei herunterladen (Art. 15 und 20 DSGVO), Erinnerungs-E-Mails abschalten und dein Konto löschen (Art. 17 DSGVO). Solange du eine anstehende Fahrt hast, eine deiner Fahrten weniger als 48 Stunden zurückliegt, eine von dir abgesagte Fahrt noch übernommen werden kann, eine Auszahlung oder Erstattung aussteht oder ein gemeldetes Problem offen ist, ist das Löschen erst danach möglich.</p>
               <p>Außerdem kannst du dich bei der zuständigen Datenschutzaufsichtsbehörde beschweren. Zuständig für den Betreiber (Sitz in München): Bayerisches Landesamt für Datenschutzaufsicht (BayLDA), Promenade 18, 91522 Ansbach, <a href="https://www.lda.bayern.de" target="_blank" rel="noopener noreferrer" className="py-2.5 text-primary underline [overflow-wrap:anywhere] [hyphens:none] hover:text-primary/80">https://www.lda.bayern.de</a></p>
             </section>

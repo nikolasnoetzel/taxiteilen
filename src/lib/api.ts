@@ -15,7 +15,7 @@ import type {
 } from "@/lib/settlement-api";
 
 const GENERIC_ERROR = "Etwas ist schiefgelaufen. Bitte versuche es erneut.";
-const SUPPORT_EMAIL = "info@taxi-teilen.de";
+const SUPPORT_EMAIL = "support@taxi-teilen.de";
 
 const ERROR_MESSAGES: Record<string, string> = {
   not_authenticated: "Bitte melde dich zuerst an.",

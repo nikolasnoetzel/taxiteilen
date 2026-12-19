@@ -79,7 +79,7 @@ serve(handler(async (req) => {
       throw new ApiError(
         "objection_window_closed",
         409,
-        "Die Frist ist abgelaufen. Schreib uns an info@taxi-teilen.de, wir schauen es uns trotzdem an.",
+        "Die Frist ist abgelaufen. Schreib uns an support@taxi-teilen.de, wir schauen es uns trotzdem an.",
       );
     }
   } else if (Date.now() > new Date(group.payout_due_at).getTime()) {

@@ -21,7 +21,7 @@ const about: AboutContent = {
       id: "betreiber",
       heading: "Wer TaxiTeilen betreibt",
       paragraphs: [
-        "TaxiTeilen wird von der Snohomish Capital UG (haftungsbeschränkt) betrieben, eingetragen beim Amtsgericht München unter HRB 242039. Alle Angaben stehen im Impressum.",
+        "TaxiTeilen wird von der NMLN Verwaltung GmbH betrieben, eingetragen beim Amtsgericht Kiel unter HRB 26289 KI. Alle Angaben stehen im Impressum.",
       ],
     },
     {

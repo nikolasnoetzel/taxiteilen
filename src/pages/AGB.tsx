@@ -2,10 +2,6 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { Badge } from "@/components/ui/badge";
 
-const Placeholder = ({ children }: { children: React.ReactNode }) => (
-  <span className="rounded bg-accent/40 px-1 py-0.5 font-semibold">{children}</span>
-);
-
 const AGB = () => {
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -25,7 +21,7 @@ const AGB = () => {
           <div className="space-y-6 break-words text-base leading-relaxed text-foreground/90 max-sm:hyphens-auto">
             <section className="space-y-4">
               <h2 className="font-display text-xl font-bold text-foreground">§ 1 Geltungsbereich und Vertragsparteien</h2>
-              <p>TaxiTeilen (<Placeholder>[BETREIBER]</Placeholder>) betreibt eine Plattform zur Koordination geteilter Taxifahrten. TaxiTeilen ist ausschließlich Koordinationsdienstleister und weder Beförderungsunternehmen noch Vertragspartner der Taxiunternehmen. Der Beförderungsvertrag kommt ausschließlich zwischen dem Initiator und dem gebuchten Taxiunternehmen zustande.</p>
+              <p>TaxiTeilen (NMLN Verwaltung GmbH, Leopoldstraße 20, 80802 München) betreibt eine Plattform zur Koordination geteilter Taxifahrten. TaxiTeilen ist ausschließlich Koordinationsdienstleister und weder Beförderungsunternehmen noch Vertragspartner der Taxiunternehmen. Der Beförderungsvertrag kommt ausschließlich zwischen dem Initiator und dem gebuchten Taxiunternehmen zustande.</p>
             </section>
 
             <section className="space-y-4">
