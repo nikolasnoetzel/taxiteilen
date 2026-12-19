@@ -29,6 +29,8 @@ const all = (): [string, Rendered][] => [
   ["receipt_present_rider", s.receipt_present_rider(ctx, ID, "Lena", true)],
   ["objection_received", s.objection_received(ctx, ID)],
   ["objection_initiator", s.objection_initiator(ctx, ID, "Di., 15. Dez. um 10:00 Uhr")],
+  ["objection_decided_upheld", s.objection_decided(ctx, ID, true, "Der Beleg gehört zu einer anderen Fahrt.")],
+  ["objection_decided_rejected", s.objection_decided(ctx, ID, false, "Der Beleg passt zur Fahrt.")],
   ["receipt_resubmit", s.receipt_resubmit(ctx, ID, "unreadable", "Mi., 16. Dez. um 10:00 Uhr")],
   ["receipt_hold_initiator", s.receipt_hold_initiator(ctx, ID, "Di., 22. Dez. um 06:30 Uhr", 14900)],
   ["settlement_delayed_rider", s.settlement_delayed_rider(ctx, ID, "Di., 22. Dez. um 06:30 Uhr")],
@@ -59,6 +61,7 @@ const all = (): [string, Rendered][] => [
   ["topup_payment_required", s.topup_payment_required(ctx, ID, 518, "Mi., 23. Dez.")],
   ["topup_reminder_1", s.topup_reminder(ctx, ID, 1, 518, "Mi., 23. Dez.")],
   ["topup_reminder_2", s.topup_reminder(ctx, ID, 2, 518, "Mi., 23. Dez.")],
+  ["topup_deadline_restarted", s.topup_deadline_restarted(ctx, ID, 518, "Mi., 30. Dez.")],
   ["topup_paid_rider", s.topup_paid_rider(ctx, ID, 518)],
   ["topup_defaulted_rider", s.topup_defaulted_rider(ctx, ID, 518, true)],
   ["topup_payout_initiator", s.topup_payout_initiator(ctx, ID, 1350)],
@@ -70,7 +73,7 @@ const RIDER_AND_INITIATOR = (name: string) => !name.startsWith("admin_");
 
 describe("settlement templates", () => {
   it("cover every settlement template", () => {
-    const names = new Set(all().map(([n]) => n.replace(/_(1|2|capped|resold|topup|waiting|pending|available)$/, "")));
+    const names = new Set(all().map(([n]) => n.replace(/_(1|2|capped|resold|topup|waiting|pending|available|upheld|rejected)$/, "")));
     expect([...names].sort()).toEqual(Object.keys(s).sort());
   });
 

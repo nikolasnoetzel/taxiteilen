@@ -627,6 +627,7 @@ export class MemDb {
       case "mark_settlement_notice_sent": return this.markNotice(a);
       case "settlement_submit_receipts": return this.submitReceipts(a);
       case "settlement_add_objection": return this.addObjection(a);
+      case "settlement_record_objection": return this.recordObjection(a);
       case "settlement_record_attestation": return this.recordAttestation(a);
       case "settlement_claim_slot": return this.claimSlot(a);
       case "create_ride_with_settlement": return this.createRide(a);
@@ -908,6 +909,51 @@ export class MemDb {
     return { applied: true, objection_id: row.id, phase, status };
   }
 
+  /** Mirror of public.settlement_record_objection (20261220110000_review_process.sql): by e-mail, admin. */
+  recordObjection(a: Row): Row {
+    const received = a.p_received_at ? Date.parse(a.p_received_at) : Date.now();
+    if (received > Date.now() + 5 * 60_000) return { applied: false, reason: "received_in_future" };
+    const s = this.find("ride_settlements", (r) => r.ride_group_id === a.p_ride);
+    if (!s) return { applied: false, reason: "not_found" };
+    const receipt = this.all("receipts", (r) => r.ride_group_id === a.p_ride && r.status === "active").sort((x, y) => x.cab_index - y.cab_index)[0];
+    let phase: string;
+    if (s.status === "settled") {
+      if (!s.settled_at || received > Date.parse(s.settled_at) + this.configInt("post_settlement_complaint_days", 30) * 86_400_000) {
+        return { applied: false, reason: "window_closed", status: s.status };
+      }
+      phase = "post_settlement";
+    } else if (s.status === "executing") {
+      phase = "post_settlement";
+    } else if (["extracting", "in_review", "escalated", "approved"].includes(s.status)) {
+      if (s.objection_deadline && received >= Date.parse(s.objection_deadline)) return { applied: false, reason: "window_closed", status: s.status };
+      if (!receipt && s.decision !== "settle_no_receipt") return { applied: false, reason: "no_receipt_yet", status: s.status };
+      phase = "pre_settlement";
+    } else if (s.status === "void") {
+      return { applied: false, reason: "window_closed", status: s.status };
+    } else {
+      return { applied: false, reason: "no_receipt_yet", status: s.status };
+    }
+    let row: Row;
+    try {
+      row = this.insertRow("receipt_objections", {
+        ride_group_id: a.p_ride, receipt_id: receipt?.id ?? null, user_id: a.p_user, phase, reason_code: a.p_reason,
+        witness: !!a.p_witness, linked_to_initiator: !!a.p_linked, note: a.p_note ? String(a.p_note).slice(0, 1000) || null : null,
+      });
+    } catch (err) {
+      if ((err as PgError).code === "23505") return { applied: false, reason: "already_open", status: s.status };
+      throw err;
+    }
+    let status = s.status;
+    if (phase === "pre_settlement") {
+      const res = this.transition({ p_ride: a.p_ride, p_from: ["extracting", "in_review", "escalated", "approved"], p_to: "escalated",
+        p_patch: { add_escalation_reasons: ["objection_open"] }, p_actor_kind: "admin", p_actor_id: a.p_admin });
+      status = res.status ?? status;
+    }
+    this.event(a.p_ride, "objection", { objection_id: row.id, reason_code: a.p_reason, phase, channel: "email", rider_user_id: a.p_user,
+      received_at: new Date(received).toISOString(), settlement_status: s.status }, { actor_kind: "admin", actor_id: a.p_admin });
+    return { applied: true, objection_id: row.id, phase, status };
+  }
+
   /** Mirror of public.settlement_record_attestation. */
   recordAttestation(a: Row): Row {
     const s = this.find("ride_settlements", (r) => r.ride_group_id === a.p_ride);
@@ -970,7 +1016,9 @@ export class MemDb {
     const surcharge = vehicleClass === "large" ? route.large_vehicle_surcharge_cents ?? 0 : 0;
     const richtpreis = base + surcharge;
     const terms = settlementTerms(richtpreis, a.p_seats_total, fee, buffer);
-    const fareLow = a.p_direction === "to_hub" ? route.fare_low_to_hub_cents : route.fare_low_from_hub_cents;
+    // AGB § 6 Abs. 9 a: the lowest route fare plus the large-vehicle surcharge (migration 20261220110000).
+    const baseLow = a.p_direction === "to_hub" ? route.fare_low_to_hub_cents : route.fare_low_from_hub_cents;
+    const fareLow = baseLow == null ? null : baseLow + surcharge;
     return this.atomic(() => {
       const g = this.insertRow("ride_groups", {
         route_id: a.p_route, direction: a.p_direction, departure_at: a.p_departure_at,

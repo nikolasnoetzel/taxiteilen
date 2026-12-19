@@ -30,6 +30,7 @@ type Handler = (req: Request) => Promise<Response>;
 /** The edge functions the simulation can call (supabase/functions/<name>/index.ts). */
 const FUNCTIONS = [
   "accept-terms",
+  "admin-record-complaint",
   "account-delete",
   "account-export",
   "attest-ride",

@@ -5,10 +5,11 @@ import {
   digestSlot,
   inNoReceiptHold,
   nightlySlot,
+  overdueReviewItems,
   planTick,
   type TickRow,
 } from "../../supabase/functions/_shared/settlement-cron";
-import { SETTLEMENT_CONFIG_DEFAULTS } from "../../supabase/functions/_shared/settlement";
+import { parseSettlementConfig, SETTLEMENT_CONFIG_DEFAULTS } from "../../supabase/functions/_shared/settlement";
 
 const config = SETTLEMENT_CONFIG_DEFAULTS;
 const DEP = "2026-12-14T05:30:00.000Z"; // 06:30 Europe/Berlin
@@ -216,5 +217,54 @@ describe("review fixes: timers that never fired", () => {
     expect(kinds(r, "2026-12-15T15:59:00Z")).not.toContain("settle_due_missing");
     expect(kinds(r, "2026-12-15T16:00:00Z")).toContain("settle_due_missing");
     expect(kinds({ ...r, settleDueAt: "2026-12-17T10:00:00.000Z" }, "2026-12-15T16:00:00Z")).not.toContain("settle_due_missing");
+  });
+});
+
+describe("AGB receipt-2: fallback for items stuck in review (P20)", () => {
+  it("a receipt in review for 48 hours without a decision alerts the admins", () => {
+    const r = row({ status: "in_review", receiptsCount: 1, submittedAt: "2026-12-14T09:00:00.000Z" });
+    expect(kinds(r, "2026-12-16T08:59:00Z")).not.toContain("review_overdue");
+    expect(planTick(r, at("2026-12-16T09:00:00Z"), config)).toContainEqual({ kind: "review_overdue", since: "2026-12-14T09:00:00.000Z" });
+    for (const status of ["escalated", "extracting"] as const) {
+      expect(kinds({ ...r, status }, "2026-12-16T09:00:00Z")).toContain("review_overdue");
+    }
+    for (const status of ["approved", "executing", "settled", "void"] as const) {
+      expect(kinds({ ...r, status }, "2026-12-16T09:00:00Z")).not.toContain("review_overdue");
+    }
+  });
+
+  it("undecided 10 days after departure: escalated with an alert naming the 14-day date", () => {
+    const r = row({ status: "in_review", receiptsCount: 1, submittedAt: "2026-12-14T09:00:00.000Z" });
+    expect(kinds(r, "2026-12-24T05:29:00Z")).not.toContain("settlement_deadline");
+    const due = { kind: "settlement_deadline", deadline: "2026-12-28T05:30:00.000Z" };
+    expect(planTick(r, at("2026-12-24T05:30:00Z"), config)).toContainEqual({ ...due, escalate: true });
+    expect(planTick({ ...r, status: "extracting" }, at("2026-12-24T05:30:00Z"), config)).toContainEqual({ ...due, escalate: true });
+    // already with a person, or blocked: alert only
+    for (const status of ["escalated", "approved", "no_receipt_hold", "resubmit_requested"] as const) {
+      expect(planTick({ ...r, status }, at("2026-12-24T05:30:00Z"), config)).toContainEqual({ ...due, escalate: false });
+    }
+    for (const status of ["executing", "settled", "void"] as const) {
+      expect(kinds({ ...r, status }, "2026-12-27T00:00:00Z")).not.toContain("settlement_deadline");
+    }
+  });
+
+  it("open objections and reports older than 48 hours, oldest first", () => {
+    const items = [
+      { kind: "report" as const, id: "d1", rideId: "r1", createdAt: "2026-12-14T10:00:00.000Z" },
+      { kind: "objection" as const, id: "o1", rideId: "r1", createdAt: "2026-12-14T08:00:00.000Z" },
+      { kind: "objection" as const, id: "o2", rideId: "r2", createdAt: "2026-12-15T09:00:00.000Z" },
+    ];
+    expect(overdueReviewItems(items, at("2026-12-16T09:59:00Z")).map((i) => i.id)).toEqual(["o1"]);
+    expect(overdueReviewItems(items, at("2026-12-16T10:00:00Z")).map((i) => i.id)).toEqual(["o1", "d1"]);
+    expect(overdueReviewItems(items, at("2026-12-16T07:59:00Z"))).toEqual([]);
+  });
+});
+
+describe("P23: receipts are reviewed by a person unless the owner switches it", () => {
+  it("review_mode is manual by default and without a stored value", () => {
+    expect(SETTLEMENT_CONFIG_DEFAULTS.review_mode).toBe("manual");
+    expect(parseSettlementConfig([]).review_mode).toBe("manual");
+    expect(parseSettlementConfig(null).review_mode).toBe("manual");
+    expect(parseSettlementConfig([{ key: "review_mode", value: "something" }]).review_mode).toBe("manual");
   });
 });

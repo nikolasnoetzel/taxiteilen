@@ -142,6 +142,8 @@ export const TRANSACTIONAL_MAIL_LABELS = [
   "receipt_hold_initiator",
   "objection_received",
   "objection_initiator",
+  /** admin-record-complaint: the decision on an objection after the execution (§ 6 Abs. 6) */
+  "objection_decided",
   "settlement_capped_initiator",
   "settlement_delayed_rider",
   "settlement_result_rider",

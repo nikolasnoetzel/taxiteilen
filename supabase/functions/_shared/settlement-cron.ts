@@ -20,6 +20,16 @@ export const PROMPT_STALE_HOURS = 2;
 export const NOTICE_ALERT_HOURS = 6;
 /** executing for longer than this: admin alert. */
 export const STUCK_EXECUTING_HOURS = 24;
+/**
+ * AGB § 6 Abs. 4 and 6, § 9 Abs. 2: a receipt, an objection or a report
+ * without a decision for this long alerts the admins (once per item).
+ */
+export const REVIEW_ALERT_HOURS = 48;
+/** AGB § 5 Abs. 7, § 7 Abs. 3: refunds and the payout are due at the latest this many days after departure. */
+export const SETTLEMENT_LATEST_DAYS = 14;
+/** Undecided this many days after departure: escalated with an urgent alert, well before SETTLEMENT_LATEST_DAYS. */
+export const SETTLEMENT_ESCALATE_DAYS = 10;
+const DAY = 24 * HOUR;
 
 export interface TickRow {
   rideId: string;
@@ -60,7 +70,9 @@ export type TickAction =
   | { kind: "urgent"; deadline: string }
   | { kind: "notice_missing" }
   | { kind: "settle_due_missing" }
-  | { kind: "stuck_executing" };
+  | { kind: "stuck_executing" }
+  | { kind: "review_overdue"; since: string }
+  | { kind: "settlement_deadline"; deadline: string; escalate: boolean };
 
 /** Flight polling (cron-flight-status) runs until departure_at + 2 h; T0' follows it until then. */
 export const FLIGHT_POLL_AFTER_DEPARTURE_HOURS = 2;
@@ -163,6 +175,24 @@ export function planTick(row: TickRow, now: Date, config: SettlementConfig): Tic
     actions.push({ kind: "settle_due_missing" });
   }
 
+  // AGB § 6 Abs. 4: a receipt in review for 48 hours without a decision
+  // alerts the admins (once per submission).
+  if (["in_review", "escalated", "extracting"].includes(status) && row.submittedAt &&
+      t >= new Date(row.submittedAt).getTime() + REVIEW_ALERT_HOURS * HOUR) {
+    actions.push({ kind: "review_overdue", since: row.submittedAt });
+  }
+  // AGB § 5 Abs. 7, § 7 Abs. 3: refunds and the payout are due at the latest
+  // 14 days after departure. Still undecided after 10 days: escalated (from
+  // review) and an urgent alert naming the date.
+  if (!["pending_ride", "executing", "settled", "void"].includes(status) &&
+      t >= new Date(row.departureAt).getTime() + SETTLEMENT_ESCALATE_DAYS * DAY) {
+    actions.push({
+      kind: "settlement_deadline",
+      deadline: new Date(new Date(row.departureAt).getTime() + SETTLEMENT_LATEST_DAYS * DAY).toISOString(),
+      escalate: status === "in_review" || status === "extracting",
+    });
+  }
+
   if (status === "executing" && row.executionStartedAt &&
       t >= Math.max(
           new Date(row.executionStartedAt).getTime(),
@@ -172,6 +202,24 @@ export function planTick(row: TickRow, now: Date, config: SettlementConfig): Tic
     actions.push({ kind: "stuck_executing" });
   }
   return actions;
+}
+
+/** An open objection or report (AGB § 6 Abs. 6, § 9) waiting for an admin. */
+export interface OpenReviewItem {
+  kind: "objection" | "report";
+  id: string;
+  rideId: string;
+  createdAt: string;
+}
+
+/**
+ * AGB § 6 Abs. 6, § 9 Abs. 2: open objections and reports without a decision
+ * for REVIEW_ALERT_HOURS, oldest first (cron-settlement alerts once per item).
+ */
+export function overdueReviewItems(items: readonly OpenReviewItem[], now: Date): OpenReviewItem[] {
+  const limit = now.getTime() - REVIEW_ALERT_HOURS * HOUR;
+  return items.filter((i) => new Date(i.createdAt).getTime() <= limit)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
 }
 
 /** Europe/Berlin wall clock parts of an instant. */

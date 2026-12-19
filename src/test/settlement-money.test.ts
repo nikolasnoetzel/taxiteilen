@@ -350,6 +350,19 @@ class MemDb {
           return { data: this.setRefundStatus(args), error: null };
         case "ride_resale_allocation":
           return { data: this.allocation(args.p_group), error: null };
+        case "set_topup_status": {
+          // Mirror of set_topup_status for the tick tests: sticky end states, the patch as given.
+          const t = this.table("settlement_topups").find((r) => r.id === args.p_topup);
+          if (!t) return { data: { applied: false, reason: "not_found" }, error: null };
+          if (t.status !== args.p_to && ["succeeded", "waived", "canceled"].includes(t.status)) {
+            return { data: { applied: false, reason: "ignored_sticky", from: t.status, to: args.p_to, version: t.version }, error: null };
+          }
+          const from = t.status;
+          Object.assign(t, args.p_patch ?? {});
+          t.status = args.p_to;
+          t.version = (t.version ?? 0) + 1;
+          return { data: { applied: true, from, to: args.p_to, version: t.version }, error: null };
+        }
         case "enqueue_email": {
           const p = args.payload;
           this.mails.push({ to: p.to, label: p.label, subject: p.subject, text: p.text });
@@ -1805,6 +1818,93 @@ describe("payout decoupling: amendments", () => {
     await handleRefundEvent(admin(), sk(), { ...refund, pending_reason: "insufficient_funds" } as any, 1_900_000_300);
     expect(writes()).toBe(4);
     expect(pay(payIds[0]).settlement_refund_pending_reason).toBe("insufficient_funds");
+  });
+});
+
+// AGB § 5 Abs. 10: while an objection, a report or a chargeback on the ride is
+// open, the payment deadline does not run (no reminder, no default, no
+// warning); with the decision it starts anew and the rider gets the new date.
+describe("top-up deadline held by objection, report or chargeback (§ 5 Abs. 10)", () => {
+  const TOPUP = "topup-held";
+  const row = () => db.one("settlement_topups", (t) => t.id === TOPUP);
+  function seedOverdueTopup() {
+    seedReceiptRide();
+    db.table("settlement_topups").push({
+      id: TOPUP, payment_id: "pay-r1", ride_group_id: RIDE, user_id: "user-r1", amount_cents: 1035, share_cents: 900, fee_cents: 135,
+      status: "action_required", paid_via: null, failure_code: "card_declined", decline_code: null, offsession_attempts: 1, charge_runs: 1,
+      checkout_sessions: 0, stripe_payment_intent_id: null, stripe_charge_id: null, stripe_checkout_session_id: null,
+      action_required_at: "2026-12-12T10:00:00Z", due_at: "2026-12-19T10:00:00Z", reminders_sent: 2, succeeded_at: null,
+      defaulted_at: null, dispute_status: "none", refunded_cents: 0, advance_shortfall_cents: null,
+      version: 3, created_at: "2026-12-11T00:00:00Z",
+    });
+  }
+  const tick = () => topupStep(admin(), sk(), TOPUP, { config: DEFAULT_TOPUP_CONFIG, now: db.now, destination: "acct_init" });
+  const restarted = () => mailsOf("topup_deadline_restarted");
+  // db.now is 20.12.2026 10:00 UTC: the new deadline is 7 days later
+  const newDue = "2026-12-27T10:00:00.000Z";
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(db.now);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("an open objection holds the overdue deadline; after the decision it starts anew (7 days, reminders again)", async () => {
+    seedOverdueTopup();
+    db.table("receipt_objections").push({ id: "obj-1", ride_group_id: RIDE, user_id: "user-r2", status: "open", resolved_at: null });
+    expect((await tick())?.actions).toEqual([]);
+    expect(row().status).toBe("action_required");
+    expect(db.table("strikes")).toHaveLength(0);
+    expect(mailsOf("topup_defaulted_rider")).toHaveLength(0);
+    Object.assign(db.one("receipt_objections", (o) => o.id === "obj-1"), { status: "rejected", resolved_at: "2026-12-20T09:00:00Z" });
+    expect((await tick())?.actions).toEqual(["restart_deadline"]);
+    expect(row()).toMatchObject({ status: "action_required", action_required_at: "2026-12-20T10:00:00.000Z", due_at: newDue, reminders_sent: 0 });
+    expect(restarted()).toEqual([expect.objectContaining({ to: "r1@example.org" })]);
+    expect(restarted()[0].text).toContain("Frist beginnt neu");
+    expect(db.table("ride_group_events").some((e) => String(e.event).startsWith("topup_held:"))).toBe(false);
+  });
+
+  it("the next tick after a restart sends no second mail and the new deadline runs normally", async () => {
+    seedOverdueTopup();
+    db.table("disputes").push({ id: "d-1", ride_group_id: RIDE, status: "open", resolved_at: null });
+    await tick();
+    Object.assign(db.one("disputes", (d) => d.id === "d-1"), { status: "resolved_payout", resolved_at: "2026-12-20T09:30:00Z" });
+    await tick();
+    expect((await tick())?.actions).toEqual([]);
+    expect(restarted()).toHaveLength(1);
+    db.now = new Date(Date.parse(newDue) + 60_000);
+    vi.setSystemTime(db.now);
+    expect((await tick())?.actions[0]).toBe("default");
+    expect(row().status).toBe("defaulted");
+    expect(db.table("strikes")).toEqual([expect.objectContaining({ user_id: "user-r1", reason: "topup_unpaid" })]);
+  });
+
+  it("a report opened and decided between two ticks still restarts the deadline", async () => {
+    seedOverdueTopup();
+    db.table("disputes").push({ id: "d-2", ride_group_id: RIDE, status: "resolved_payout", resolved_at: "2026-12-19T08:00:00Z" });
+    expect((await tick())?.actions).toEqual(["restart_deadline"]);
+    expect(row().due_at).toBe(newDue);
+  });
+
+  it("a chargeback on the booking holds it too; once closed the deadline starts anew", async () => {
+    seedOverdueTopup();
+    pay("pay-r1").settlement_refund_status = "blocked_chargeback";
+    expect((await tick())?.actions).toEqual([]);
+    expect((await tick())?.actions).toEqual([]);
+    expect(row().status).toBe("action_required");
+    pay("pay-r1").settlement_refund_status = "pending";
+    expect((await tick())?.actions).toEqual(["restart_deadline"]);
+    expect(row().due_at).toBe(newDue);
+  });
+
+  it("without anything open the overdue top-up defaults as before (warning included)", async () => {
+    seedOverdueTopup();
+    db.table("receipt_objections").push({ id: "obj-old", ride_group_id: RIDE, user_id: "user-r2", status: "rejected", resolved_at: "2026-12-11T00:00:00Z" });
+    expect((await tick())?.actions[0]).toBe("default");
+    expect(row().status).toBe("defaulted");
+    expect(restarted()).toHaveLength(0);
+    expect(db.table("strikes")).toHaveLength(1);
   });
 });
 

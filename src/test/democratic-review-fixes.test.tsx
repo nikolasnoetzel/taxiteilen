@@ -155,6 +155,37 @@ describe("F13: the real admin card carries the v2 fields", () => {
     expect(screen.getByText("Bis Höchstgrenze verteilen")).toBeTruthy();
     expect(screen.queryByText("Initiator über Obergrenze (180 Tage)")).toBeNull();
   });
+
+  // AGB § 6 Abs. 4: "Betrag anpassen" only with one of the reasons a to i.
+  it("'Betrag anpassen' offers only the reasons a to i and saves nothing without one", async () => {
+    const { ADJUST_REASON_CODES } = await import("@/lib/settlement");
+    const real = await realCard(15000, 0);
+    const card = {
+      ...real,
+      receipts: [{ id: "rc1", has_image: false, blind_read_done: true, blind_read: { amount_total_cents: 15000, tip_cents: 0, note: null } }],
+    };
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const { RevealedCard } = await import("@/components/settlement/AdminReceipts");
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <RevealedCard card={card as never} onDecided={vi.fn()} startedAt={Date.now()} shortcut={null} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByText("Betrag anpassen"));
+    fireEvent.change(screen.getByLabelText("Betrag auf dem Beleg"), { target: { value: "140,00" } });
+    const select = screen.getByLabelText("Grund") as HTMLSelectElement;
+    const values = [...select.options].map((o) => o.value).filter(Boolean);
+    expect(values).toEqual([...ADJUST_REASON_CODES]);
+    expect([...select.options].map((o) => o.textContent?.slice(0, 2)).filter((l) => l !== "Gr"))
+      .toEqual(["a)", "b)", "c)", "d)", "e)", "f)", "g)", "h)", "i)"]);
+    expect(select.value).toBe("");
+    const save = screen.getByText("Entscheidung speichern").closest("button")!;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(select, { target: { value: "tip_removed" } });
+    expect(save.disabled).toBe(false);
+    expect(ADJUST_REASON_CODES).toHaveLength(9);
+  });
 });
 
 // ---------------------------------------------------------------------------

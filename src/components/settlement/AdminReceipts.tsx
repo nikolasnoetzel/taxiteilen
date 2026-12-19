@@ -24,7 +24,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { api, ApiRequestError } from "@/lib/api";
 import { berlinToIso } from "@/lib/format";
 import { formatEuro } from "@/lib/pricing";
-import { CHECK_DEFS } from "@/lib/settlement";
+import { ADJUST_REASON_CODES, CHECK_DEFS } from "@/lib/settlement";
 import type {
   AdminSettlementCard,
   FraudLabel,
@@ -66,7 +66,7 @@ const REASON_OPTIONS = [
   { value: "as_read", label: "Wie abgelesen" },
   { value: "tip_removed", label: "Trinkgeld herausgerechnet" },
   { value: "typo", label: "Tippfehler" },
-  { value: "above_cap", label: "Über der Obergrenze" },
+  { value: "above_cap", label: "Über der Puffergrenze" },
   { value: "unreadable", label: "Unlesbar" },
   { value: "wrong_date", label: "Falsches Datum" },
   { value: "duplicate", label: "Doppelt eingereicht" },
@@ -78,6 +78,24 @@ const REASON_OPTIONS = [
   { value: "ride_not_happened", label: "Fahrt fand nicht statt" },
   { value: "fraud", label: "Betrug" },
 ];
+
+/**
+ * "Betrag anpassen" only for a reason of § 6 Abs. 4 AGB (letters a to i); the
+ * values are ADJUST_REASON_CODES (review-receipt refuses any other).
+ */
+const ADJUST_REASON_OPTIONS: { value: (typeof ADJUST_REASON_CODES)[number]; label: string }[] = [
+  { value: "declared_mismatch", label: "a) Gedruckter Betrag weicht von der Angabe ab" },
+  { value: "tip_removed", label: "b) Trinkgeld im Betrag" },
+  { value: "detour", label: "c) Strecke oder Halt nur für den Initiator" },
+  { value: "typo", label: "d) Offensichtlich vertippt" },
+  { value: "duplicate", label: "e) Beleg schon für eine andere Fahrt verwendet" },
+  { value: "objection_upheld", label: "f) Einspruch berechtigt" },
+  { value: "alt_proof", label: "g) Anderer Nachweis" },
+  { value: "above_limit", label: "h) Über der Höchstgrenze" },
+  { value: "fraud", label: "i) Beleg verändert, erfunden oder von einer anderen Fahrt" },
+];
+
+const isAdjustReason = (r: string) => (ADJUST_REASON_CODES as readonly string[]).includes(r);
 
 const FRAUD_OPTIONS: { value: FraudLabel; label: string }[] = [
   { value: "genuine", label: "Echt" },
@@ -367,9 +385,12 @@ export function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: A
   const needsRider = decision === "refund_rider" || decision === "reclassify_no_show";
   const objectionsDone = openObjections.every((o) => outcomes[o.id]);
   const fraudNeedsStrike = fraud !== null && STRIKING.includes(fraud) && !strike && !note.trim();
+  // § 6 Abs. 4 AGB: an adjustment names one of the reasons a to i.
+  const reasonOptions = decision === "adjust" ? ADJUST_REASON_OPTIONS : REASON_OPTIONS;
+  const reasonOk = decision === "adjust" ? isAdjustReason(reason) : Boolean(reason);
   const ready =
     decision !== null &&
-    reason &&
+    reasonOk &&
     (!needsAmount || (amountCents !== null && amountCents > 0)) &&
     (!needsRider || rider) &&
     (decision === "dissolve" || objectionsDone) &&
@@ -610,10 +631,11 @@ export function RevealedCard({ card, onDecided, startedAt, shortcut }: { card: A
           <select
             id={`adm-reason-${card.ride_group_id}`}
             className="h-11 w-full rounded-xl border border-input bg-background px-3 text-base"
-            value={reason}
+            value={reasonOptions.some((r) => r.value === reason) ? reason : ""}
             onChange={(e) => setReason(e.target.value)}
           >
-            {REASON_OPTIONS.map((r) => (
+            {decision === "adjust" && !isAdjustReason(reason) && <option value="">Grund nach § 6 Abs. 4 AGB wählen</option>}
+            {reasonOptions.map((r) => (
               <option key={r.value} value={r.value}>
                 {r.label}
               </option>

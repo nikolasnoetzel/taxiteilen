@@ -28,7 +28,15 @@ import {
   unmark,
 } from "../_shared/settlement-io.ts";
 import { alertVoidOnLiveRide, initiatorSignals, noReceiptCents, runBackstop, startHold } from "../_shared/settlement-flow.ts";
-import { digestSlot, nightlySlot, planTick, type TickAction } from "../_shared/settlement-cron.ts";
+import {
+  digestSlot,
+  nightlySlot,
+  type OpenReviewItem,
+  overdueReviewItems,
+  planTick,
+  REVIEW_ALERT_HOURS,
+  type TickAction,
+} from "../_shared/settlement-cron.ts";
 import { runTopupTick } from "../_shared/settlement-topup-cron.ts";
 import { reconcileRecentTopups } from "../_shared/reconcile-settlement.ts";
 
@@ -92,6 +100,7 @@ serve(handler(async (req) => {
     counters.errors++;
     console.error("cron-settlement: top-up tick failed", { error: (err as Error).message });
   }
+  await reviewItemAlerts(admin, now, counters).catch((err) => console.error("cron-settlement: review item alerts failed", err));
   await refundAlerts(admin, counters).catch((err) => console.error("cron-settlement: refund alerts failed", err));
   await voidOnLiveRides(admin, now, counters).catch((err) => console.error("cron-settlement: void sweep failed", err));
   await digest(admin, now, config).catch((err) => console.error("cron-settlement: digest failed", err));
@@ -274,6 +283,35 @@ async function act(
       }
       return;
     }
+    case "review_overdue": {
+      // AGB § 6 Abs. 4: every receipt is reviewed by a person; 48 hours
+      // without a decision alerts once per submission.
+      if (await markOnce(admin, rideId, `settlement_review_overdue:${action.since}`)) {
+        await adminAlert(admin, "review_overdue", [
+          `Fahrt ${ctx.routeName}, ${ctx.emailCtx.departureLabel}: Beleg seit ${REVIEW_ALERT_HOURS} Stunden ohne Entscheidung (${settlement.status}).`,
+          `Eingereicht: ${deadlineLabel(action.since)}. Bitte jetzt prüfen.`,
+        ], rideId);
+        counters.alerts++;
+      }
+      return;
+    }
+    case "settlement_deadline": {
+      // AGB § 5 Abs. 7, § 7 Abs. 3: refunds and the payout at the latest 14
+      // days after departure. A receipt still in review moves to escalated.
+      if (action.escalate) {
+        await transition(admin, rideId, ["in_review", "extracting"], "escalated", {
+          add_escalation_reasons: ["settlement_deadline"],
+        }, { kind: "cron" });
+      }
+      if (await markOnce(admin, rideId, "settlement_deadline_14d")) {
+        await adminAlert(admin, "settlement_deadline", [
+          `Fahrt ${ctx.routeName}, ${ctx.emailCtx.departureLabel}: noch nicht abgerechnet (${settlement.status}).`,
+          `Erstattungen und Auszahlung müssen spätestens am ${deadlineLabel(action.deadline)} veranlasst sein (AGB § 5 Abs. 7, § 7 Abs. 3). Bitte heute entscheiden.`,
+        ], rideId);
+        counters.alerts++;
+      }
+      return;
+    }
     case "stuck_executing": {
       if (await markOnce(admin, rideId, `settlement_stuck:${settlement.execution_started_at}`)) {
         await adminAlert(admin, "stuck_executing", [
@@ -323,6 +361,38 @@ async function sendOnce(
     await unmark(admin, rideId, marker);
   }
   return queued > 0;
+}
+
+/**
+ * AGB § 6 Abs. 6, § 9 Abs. 2: open objections (also after the settlement) and
+ * reports of a person (not a bank's chargeback) without a decision for 48
+ * hours: one admin alert per item. Both hold the settlement until decided.
+ */
+async function reviewItemAlerts(admin: SupabaseClient, now: Date, counters: Counters): Promise<void> {
+  const before = new Date(now.getTime() - REVIEW_ALERT_HOURS * 3_600_000).toISOString();
+  const [objections, reports] = await Promise.all([
+    admin.from("receipt_objections").select("id, ride_group_id, created_at, phase")
+      .eq("status", "open").lte("created_at", before).order("created_at").limit(200),
+    admin.from("disputes").select("id, ride_group_id, created_at")
+      .eq("status", "open").eq("source", "user").lte("created_at", before).order("created_at").limit(200),
+  ]);
+  if (objections.error) throw new Error(`receipt_objections read failed: ${objections.error.message}`);
+  if (reports.error) throw new Error(`disputes read failed: ${reports.error.message}`);
+  const items: OpenReviewItem[] = [
+    ...((objections.data ?? []) as Array<{ id: string; ride_group_id: string; created_at: string }>)
+      .map((o) => ({ kind: "objection" as const, id: o.id, rideId: o.ride_group_id, createdAt: o.created_at })),
+    ...((reports.data ?? []) as Array<{ id: string; ride_group_id: string; created_at: string }>)
+      .map((d) => ({ kind: "report" as const, id: d.id, rideId: d.ride_group_id, createdAt: d.created_at })),
+  ];
+  for (const item of overdueReviewItems(items, now)) {
+    if (!(await markOnce(admin, item.rideId, `review_overdue:${item.kind}:${item.id}`))) continue;
+    const what = item.kind === "objection" ? "Ein Einspruch zum Beleg" : "Eine Meldung zur Fahrt";
+    await adminAlert(admin, "review_overdue", [
+      `${what} ist seit ${REVIEW_ALERT_HOURS} Stunden offen (seit ${deadlineLabel(item.createdAt)}).`,
+      "Die Abrechnung und die Auszahlung der Fahrt warten, bis entschieden ist. In der Regel entscheiden wir innerhalb von 5 Werktagen.",
+    ], item.rideId);
+    counters.alerts++;
+  }
 }
 
 /** Refunds failed/canceled, and chargebacks blocking a refund for more than 7 days (B.2, C.4). */

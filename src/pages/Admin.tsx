@@ -18,6 +18,7 @@ import { formatEuro, formatDepartureLong } from "@/lib/format";
 import { AdminReceipts, useAdminReceiptCount } from "@/components/settlement/AdminReceipts";
 import { AdminTopups, useAdminTopups } from "@/components/settlement/AdminTopups";
 import { AdminMoneyWaits } from "@/components/settlement/AdminMoneyWaits";
+import { AdminEmailComplaints } from "@/components/settlement/AdminEmailComplaints";
 import { useSettlementConfig } from "@/hooks/use-settlement";
 
 type DisputeKind = "user" | "stripe_chargeback" | "stripe_partial_refund";
@@ -290,23 +291,28 @@ const Admin = () => {
             <AdminMoneyWaits />
             <AdminReceipts />
           </div>
-        ) : isLoading || profileLoading ? (
-          <p className="py-12 text-center text-muted-foreground">Fälle werden geladen…</p>
-        ) : error ? (
-          <p className="py-12 text-center text-destructive">
-            {error instanceof Error ? error.message : "Fälle konnten nicht geladen werden."}
-          </p>
-        ) : disputes.length === 0 ? (
-          <div className="py-16 text-center">
-            <CheckCircle2 className="mx-auto mb-3 h-10 w-10 text-success" />
-            <p className="font-medium text-foreground">Keine offenen Fälle.</p>
-            <p className="text-sm text-muted-foreground">Alle Auszahlungen laufen automatisch.</p>
-          </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {disputes.map((item) => (
-              <DisputeCard key={item.dispute.id} item={item} onDone={refresh} />
-            ))}
+          <div className="space-y-8">
+            {isLoading || profileLoading ? (
+              <p className="py-12 text-center text-muted-foreground">Fälle werden geladen…</p>
+            ) : error ? (
+              <p className="py-12 text-center text-destructive">
+                {error instanceof Error ? error.message : "Fälle konnten nicht geladen werden."}
+              </p>
+            ) : disputes.length === 0 ? (
+              <div className="py-16 text-center">
+                <CheckCircle2 className="mx-auto mb-3 h-10 w-10 text-success" />
+                <p className="font-medium text-foreground">Keine offenen Fälle.</p>
+                <p className="text-sm text-muted-foreground">Alle Auszahlungen laufen automatisch.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                {disputes.map((item) => (
+                  <DisputeCard key={item.dispute.id} item={item} onDone={refresh} />
+                ))}
+              </div>
+            )}
+            {profile?.is_admin && <AdminEmailComplaints />}
           </div>
         )}
       </main>

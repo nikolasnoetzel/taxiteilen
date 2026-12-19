@@ -73,6 +73,17 @@ serve(handler(async (req) => {
   // forward, so this cancel is late as well.
   const finishesLateCancel = !free && payment?.status === "retained";
 
+  // AGB § 8: a paid seat can be cancelled until the departure time. From
+  // then on the seat is settled like a seat that rode along (or as a no-show);
+  // a problem with the ride goes through a report (§ 9, "Problem melden").
+  if (wasPaid && Date.now() >= new Date(group.departure_at).getTime()) {
+    throw new ApiError(
+      "ride_departed",
+      409,
+      "Die Abfahrt ist vorbei, stornieren geht nicht mehr. Gab es ein Problem mit der Fahrt? Dann melde es über „Problem melden“.",
+    );
+  }
+
   /**
    * Cancel the seat. `from` is the compare-and-swap guard: a webhook that
    * activates the seat or a dissolve that cancels it in between must not be

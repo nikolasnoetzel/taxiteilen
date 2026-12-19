@@ -52,6 +52,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   no_takeover_open: "Für diese Fahrt wird gerade kein Initiator gesucht.",
   takeover_expired: "Das Übernahme-Fenster ist abgelaufen.",
   ride_not_departed: "Das geht erst nach der Abfahrt.",
+  ride_departed: "Die Abfahrt ist vorbei, stornieren geht nicht mehr. Gab es ein Problem mit der Fahrt? Dann melde es über „Problem melden“.",
   window_closed: "Das Zeitfenster dafür ist abgelaufen.",
   dispute_already_open: "Du hast bereits ein Problem gemeldet.",
   dispute_window_closed:
@@ -156,6 +157,21 @@ const ERROR_MESSAGES: Record<string, string> = {
   attestation_required: "Ohne Bestätigung eines Mitfahrers geht das nicht.",
   amount_required: "Bitte gib den Betrag an.",
   amount_invalid: "Dieser Betrag passt nicht.",
+  adjust_reason_required: "Bitte wähle den Grund für die Abweichung (§ 6 Abs. 4 AGB, Buchstaben a bis i).",
+  // Admin: Einspruch oder Meldung per E-Mail (admin-record-complaint)
+  complaint_user_not_found:
+    "Zu dieser E-Mail-Adresse gibt es in der Fahrt keine Person. Prüf die Adresse oder nimm die Nutzer-ID.",
+  complaint_not_a_member: "Die Person hat in dieser Fahrt keinen bezahlten Platz.",
+  complaint_already_open: "Für diese Person und Fahrt ist schon ein Einspruch oder eine Meldung offen.",
+  complaint_window_closed: "Die Frist war beim Eingang der E-Mail schon vorbei.",
+  complaint_no_receipt:
+    "Zu dieser Fahrt gibt es keinen Beleg, gegen den sich ein Einspruch richten kann. Erfass es als Meldung.",
+  complaint_received_in_future: "Der Eingang der E-Mail liegt in der Zukunft. Bitte Datum und Uhrzeit prüfen.",
+  complaint_use_objection:
+    "Die Abrechnung wird schon ausgeführt. Meldungen gehen nur bis dahin. Erfass es als Einspruch, dann wartet der Rest der Abrechnung.",
+  decision_note_required: "Bitte schreib kurz die Begründung. Sie geht an die Person, die den Einspruch erhoben hat.",
+  objection_not_open: "Dieser Einspruch ist schon entschieden. Bitte lade die Liste neu.",
+  objection_in_review: "Diesen Einspruch entscheidest du in der Belegprüfung, zusammen mit dem Beleg.",
   objections_unresolved: "Bitte entscheide zuerst jede offene Meldung.",
   label_required: "Bei Betrug bitte einen Strike setzen oder begründen, warum nicht.",
   correction_window_closed: "Eine Korrektur geht nur bis 30 Tage nach der Abrechnung.",
@@ -246,6 +262,31 @@ export interface AdminDispute {
   reporter: { name: string | null; email: string | null; is_initiator: boolean } | null;
   payments: { user_id: string; amount_cents: number; share_cents: number; status: string }[];
 }
+
+/** An open objection after the execution started (admin-record-complaint list). */
+export interface AdminLateObjection {
+  id: string;
+  ride_group_id: string;
+  user_id: string;
+  reason_code: ObjectionReasonCode;
+  note: string | null;
+  created_at: string;
+  rider: { name: string | null; email: string | null };
+  ride: { routeName: string; departure_at: string; settlement_status: string | null } | null;
+}
+
+/** Record an objection or a report that came by e-mail (admin-record-complaint). */
+export type AdminRecordComplaintInput =
+  | {
+      action: "objection";
+      ride_group_id: string;
+      email?: string;
+      user_id?: string;
+      reason_code: ObjectionReasonCode;
+      note?: string;
+      received_at?: string;
+    }
+  | { action: "report"; ride_group_id: string; email?: string; user_id?: string; reason: string; received_at?: string };
 
 async function invoke<T>(fn: string, body: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.functions.invoke(fn, { body });
@@ -500,6 +541,16 @@ export const api = {
 
   /** D2: Checkout link for an open Nachzahlung (topup-checkout). */
   topupCheckout: (topup_id: string) => invoke<TopupCheckoutResult>("topup-checkout", { topup_id }),
+
+  /** P21: objections and reports that came by e-mail (admin-record-complaint). */
+  adminListLateObjections: () => invoke<{ objections: AdminLateObjection[] }>("admin-record-complaint", { action: "list" }),
+  adminRecordComplaint: (input: AdminRecordComplaintInput) =>
+    invoke<{ objection_id?: string; dispute_id?: string; phase?: string; settlement_status?: string; status?: string }>(
+      "admin-record-complaint",
+      { ...input },
+    ),
+  adminDecideObjection: (input: { objection_id: string; outcome: "upheld" | "rejected"; note: string }) =>
+    invoke<{ objection_id: string; status: string }>("admin-record-complaint", { action: "decide_objection", ...input }),
 
   /** D2: admin actions on an open Nachzahlung (admin-topup-action). */
   adminTopupAction: (input: AdminTopupActionInput) =>
