@@ -23,7 +23,7 @@ import { berlinToIso, formatDepartureShort } from "@/lib/format";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useSettlementConfig } from "@/hooks/use-settlement";
 import { routeRichtpreis, settlementTerms } from "@/lib/settlement";
-import { RECEIPT_DUTY_LABEL, createRideSummary } from "@/lib/settlement-view";
+import { RECEIPT_DUTY_LABEL, RIDES_ALONG_LABEL, createRideSummary } from "@/lib/settlement-view";
 
 /**
  * Stripe onboarding leaves the app (return_url is fixed), so the form is kept
@@ -195,6 +195,8 @@ const CreateRide = () => {
   const receiptMode = settlementConfig?.receiptModelEnabled === true;
   const queryClient = useQueryClient();
   const [receiptDuty, setReceiptDuty] = useState(false);
+  // AGB § 2 Abs. 5: only someone who rides along creates a ride (create-ride checks it)
+  const [ridesAlong, setRidesAlong] = useState(false);
   const receiptTerms = useMemo(() => {
     if (!receiptMode || !selected) return null;
     try {
@@ -245,6 +247,7 @@ const CreateRide = () => {
         meeting_point: meetingPoint || undefined,
         seats_total: seats,
         num_persons: persons,
+        rides_along: ridesAlong,
         ...(receiptMode ? { receipt_duty_accepted: receiptDuty } : {}),
       });
       // A copy left over from a Stripe trip (page kept alive by the back/forward
@@ -304,7 +307,7 @@ const CreateRide = () => {
   // Phones: once a route is picked the publish button moves into a bar fixed
   // to the bottom of the screen (the in-page button is then hidden below md).
   const showMobileBar = Boolean(selected) && !showSignIn && !showConnectGate;
-  const publishDisabled = submitting || !selected || !date || (receiptMode && (!receiptDuty || !receiptTerms));
+  const publishDisabled = submitting || !selected || !date || !ridesAlong || (receiptMode && (!receiptDuty || !receiptTerms));
 
   // Summary line in the mobile bar — display only, the submit still uses berlinToIso as before.
   const whenLabel = (() => {
@@ -489,6 +492,16 @@ const CreateRide = () => {
                     onChange={(e) => setMeetingPoint(e.target.value)}
                   />
                 </div>
+                <label htmlFor="rides-along" className="flex min-h-11 cursor-pointer items-start gap-3 text-sm font-semibold">
+                  <Checkbox
+                    id="rides-along"
+                    className="mt-0.5 h-5 w-5"
+                    checked={ridesAlong}
+                    onCheckedChange={(v) => setRidesAlong(v === true)}
+                    aria-required="true"
+                  />
+                  <span>{RIDES_ALONG_LABEL}</span>
+                </label>
               </div>
 
               {/* Preis-Preview: Beleg-Abrechnung (F.3) */}

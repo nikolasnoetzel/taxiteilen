@@ -289,6 +289,9 @@ export const RECEIPT_LATE_CANCEL_TEXT =
 
 export const RECEIPT_DUTY_LABEL = "Ich lasse mir eine Taxameter-Quittung geben und lade sie nach der Fahrt hoch.";
 
+/** AGB § 2 Abs. 5: required when creating or taking over a ride (create-ride, takeover-initiator check rides_along). */
+export const RIDES_ALONG_LABEL = "Ich fahre selbst mit.";
+
 export const RECEIPT_MASKING_HINT =
   "Adressen, Kartennummer und Fahrername darfst du abdecken. Betrag, Datum, Uhrzeit und Taxi-Nummer müssen lesbar bleiben.";
 

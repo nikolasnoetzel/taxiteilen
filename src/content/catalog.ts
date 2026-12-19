@@ -11,6 +11,7 @@
  */
 import { ALL_CREDITS } from "@/components/home/photos";
 import { SITE_NAME } from "@/config/site";
+import { termsPath, VERSIONED_TERMS_PAGES } from "@/lib/terms-pages";
 import type { FaqItem } from "./types";
 import { AIRPORTS } from "./hubs";
 import { SNAP_AIRPORTS, SNAP_ROUTES, SNAPSHOT_DATE } from "./snapshot";
@@ -491,6 +492,27 @@ function buildCatalog(): PageEntry[] {
     llmsSummary: "Fotos, Urheber und Lizenzen",
   });
 
+  // AGB in a fixed version (/agb/receipt-2, AGB § 15 Abs. 2): linked from
+  // Checkout and the booking confirmation. Prerendered like /agb, but noindex
+  // (same text as /agb today), so not in sitemap.xml or llms.txt.
+  const agb = LEGAL_PAGES.find((l) => l.path === "/agb")!;
+  const versionedTerms = VERSIONED_TERMS_PAGES.map((version) =>
+    globalEntry({
+      path: termsPath(version),
+      kind: "legal",
+      crumbName: agb.name,
+      title: `AGB, Fassung „${version}“ | TaxiTeilen`,
+      description: `Allgemeine Geschäftsbedingungen von TaxiTeilen in der Fassung „${version}“, wie sie für Fahrten aus dieser Fassung gelten.`,
+      h1: agb.h1,
+      indexable: false,
+      gateFailures: ["versioned copy of /agb"],
+      breadcrumbs: false,
+      lastmod: agb.lastmod,
+      markdown: () => `# ${agb.h1}\n\nFassung „${version}“.\n`,
+      llmsSummary: agb.description,
+    }),
+  );
+
   const legal = LEGAL_PAGES.map((l) =>
     globalEntry({
       path: l.path,
@@ -520,6 +542,7 @@ function buildCatalog(): PageEntry[] {
     guide,
     credits,
     ...legal,
+    ...versionedTerms,
   ];
 }
 

@@ -43,7 +43,7 @@ import {
   adminAlert,
   deadlineLabel,
   emailsOf,
-  hasAcceptedTerms,
+  hasAcceptedRideTerms,
   HELD_PAYMENT_STATUSES,
   heldBookings,
   initiatorPersons,
@@ -125,7 +125,8 @@ serve(handler(async (req) => {
     throw new ApiError("not_initiator", 403, "Nur wer die Fahrt organisiert, kann den Beleg hochladen.");
   }
   const config = await loadSettlementConfig(admin);
-  if (!(await hasAcceptedTerms(admin, user.id, config.terms_version_receipt))) {
+  // AGB § 15 Abs. 2, 3: the terms of the ride, not the current ones (P7)
+  if (!(await hasAcceptedRideTerms(admin, user.id, group, config.terms_version_receipt))) {
     throw new ApiError("terms_update_required", 409, "Unsere AGB haben sich geändert. Bitte lies und bestätige sie, dann geht es weiter.");
   }
   let settlement = await loadSettlement(admin, rideId);
@@ -467,6 +468,7 @@ serve(handler(async (req) => {
         kind: "receipt", totalCents, sharedCents: sharedFareCents, rCapCents: terms.rCapCents, bookings,
         objectionDeadline: null, generation,
         rulesVersion: terms.rulesVersion, bufferPct: terms.bufferPct, rMaxCents: terms.rMaxCents ?? null,
+        feePct: terms.feePct,
       });
     }
     if (exactSha) {

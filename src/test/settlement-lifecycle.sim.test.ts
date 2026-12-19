@@ -337,6 +337,7 @@ async function fixedRide(o: { resale?: boolean } = {}) {
   const ina = w.user("Ina", { connect: "ready" });
   const created = await w.ok("create-ride", ina, {
     route_id: World.KIEL, direction: "to_hub", departure_at: "2026-12-16T06:00:00.000Z", seats_total: 4, num_persons: 1,
+    rides_along: true,
   });
   const ride = created.ride_group_id as string;
   const riders = [w.user("Rider1"), w.user("Rider2"), w.user("Rider3")];
@@ -429,7 +430,12 @@ describe("J.2 #11 takeover before departure", () => {
     w.stripe.addAccount("acct_taker", true);
     const refused = await w.call("takeover-initiator", taker, { ride_group_id: r.ride });
     expect(refused.status).toBeGreaterThanOrEqual(400);
-    await w.ok("takeover-initiator", taker, { ride_group_id: r.ride, receipt_duty_accepted: true, accepted_terms_version: "receipt-1" });
+    // AGB § 2 Abs. 5 (P22): without "Ich fahre selbst mit." nothing happens
+    const noRidesAlong = await w.call("takeover-initiator", taker, { ride_group_id: r.ride, receipt_duty_accepted: true, accepted_terms_version: "receipt-1" });
+    expect(noRidesAlong.status).toBe(400);
+    expect(noRidesAlong.body.error).toBe("rides_along_required");
+    expect(w.ride(r.ride).status).toBe("initiator_needed");
+    await w.ok("takeover-initiator", taker, { ride_group_id: r.ride, rides_along: true, receipt_duty_accepted: true, accepted_terms_version: "receipt-1" });
     await w.deliverWebhooks();
     expect(w.ride(r.ride).initiator_id).toBe(taker);
     const r2: RideSetup = { ...r, initiator: taker, riders: r.riders.slice(1), persons: [1, 1] };

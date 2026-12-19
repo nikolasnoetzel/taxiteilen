@@ -87,7 +87,7 @@ async function signUp() {
   fireEvent.change(screen.getByLabelText("Vor- und Nachname"), { target: { value: "Anna Beispiel" } });
   fireEvent.change(screen.getByLabelText("E-Mail"), { target: { value: "anna@example.de" } });
   fireEvent.change(screen.getByLabelText("Passwort"), { target: { value: "geheim1234" } });
-  fireEvent.click(screen.getByRole("checkbox"));
+  for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
   fireEvent.click(screen.getByRole("button", { name: "Konto erstellen" }));
   await settle();
   codeInput();
@@ -123,6 +123,39 @@ describe("Auth code step", () => {
     // The sign-up resend, never auth-recover (it would replace the new password)
     expect(apiMock.resendConfirmation).toHaveBeenCalledWith("anna@example.de", "geheim1234", "/fahrt/abc");
     expect(apiMock.recoverPassword).not.toHaveBeenCalled();
+  });
+
+  it("asks for the AGB, the privacy notice and the age separately (AGB § 3 Abs. 1, 2)", async () => {
+    apiMock.signUp.mockResolvedValue({ ok: true });
+    renderAuth("/auth?mode=signup");
+    fireEvent.change(screen.getByLabelText("Vor- und Nachname"), { target: { value: "Anna Beispiel" } });
+    fireEvent.change(screen.getByLabelText("E-Mail"), { target: { value: "anna@example.de" } });
+    fireEvent.change(screen.getByLabelText("Passwort"), { target: { value: "geheim1234" } });
+    const boxes = screen.getAllByRole("checkbox");
+    expect(boxes).toHaveLength(3);
+    expect(screen.getByText(/Ich akzeptiere die/)).toHaveTextContent("Ich akzeptiere die AGB.");
+    expect(screen.getByText(/zur Kenntnis genommen/)).toHaveTextContent("Ich habe die Datenschutzerklärung zur Kenntnis genommen.");
+    expect(screen.getByText("Ich bin mindestens 18 Jahre alt.")).toBeInTheDocument();
+    const submit = screen.getByRole("button", { name: "Konto erstellen" });
+    // Each box alone is not enough
+    for (const box of boxes) {
+      fireEvent.click(box);
+      expect(submit).toBeDisabled();
+      fireEvent.click(box);
+    }
+    fireEvent.click(boxes[0]);
+    fireEvent.click(boxes[1]);
+    expect(submit).toBeDisabled();
+    fireEvent.click(boxes[2]);
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    await settle();
+    expect(apiMock.signUp).toHaveBeenCalledWith(expect.objectContaining({
+      terms_accepted: true,
+      privacy_acknowledged: true,
+      age_confirmed: true,
+      terms_version: "receipt-2",
+    }));
   });
 
   it("moves on when the account is signed in from another tab", async () => {

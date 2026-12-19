@@ -16,6 +16,7 @@ import {
   settlementTemplates,
 } from "./emails.ts";
 import { SETTLEMENT_NOTICE_TTL_MINUTES } from "./email-queue.ts";
+import { sharePersonsOf } from "./pricing.ts";
 import {
   parseSettlementConfig,
   planRideSettlement,
@@ -132,6 +133,9 @@ export interface ReceiptGroupFields {
   topup_min_cents?: number | null;
   fare_range_low_cents?: number | null;
   fare_range_high_cents?: number | null;
+  /** AGB version when the ride was created (frozen; AGB § 15 Abs. 2). Absent before 20261220120000. */
+  terms_version?: string | null;
+  created_at?: string;
 }
 
 export type ReceiptGroup = GroupContext["group"] & ReceiptGroupFields;
@@ -278,6 +282,38 @@ export async function hasAcceptedTerms(admin: SupabaseClient, userId: string, ve
     .maybeSingle();
   if (error) throw new Error(`terms_acceptances read failed: ${error.message}`);
   return !!data;
+}
+
+/**
+ * Pure rule of public.has_accepted_ride_terms (20261220120000_terms_per_ride):
+ * for a ride, the terms that apply to it count (AGB § 15 Abs. 2, 3), not only
+ * the current ones. Accepted: the ride's version, the current version, or any
+ * acceptance after the ride was created (whoever takes a ride over accepts the
+ * then current version, § 8 Abs. 4).
+ */
+export function rideTermsAccepted(
+  acceptances: { version: string; accepted_at: string }[],
+  ride: { terms_version?: string | null; created_at?: string | null },
+  currentVersion: string,
+): boolean {
+  const rideVersion = ride.terms_version ?? currentVersion;
+  const createdAt = ride.created_at ? Date.parse(ride.created_at) : NaN;
+  return acceptances.some((a) =>
+    a.version === rideVersion || a.version === currentVersion ||
+    (Number.isFinite(createdAt) && Date.parse(a.accepted_at) >= createdAt)
+  );
+}
+
+/** Receipt upload and "no receipt" (P7): has the user accepted the terms that apply to this ride? */
+export async function hasAcceptedRideTerms(
+  admin: SupabaseClient,
+  userId: string,
+  ride: { terms_version?: string | null; created_at?: string | null },
+  currentVersion: string,
+): Promise<boolean> {
+  const { data, error } = await admin.from("terms_acceptances").select("version, accepted_at").eq("user_id", userId);
+  if (error) throw new Error(`terms_acceptances read failed: ${error.message}`);
+  return rideTermsAccepted((data ?? []) as { version: string; accepted_at: string }[], ride, currentVersion);
 }
 
 export type TermsSource = "signup" | "terms_gate" | "checkout" | "takeover" | "create_ride";
@@ -527,6 +563,8 @@ export async function notifyRidersFigures(
     bufferPct?: number;
     rMaxCents?: number | null;
     chargeDateLabel?: string | null;
+    /** ride_groups.fee_pct (label of the fee line, AGB § 7 Abs. 7) */
+    feePct?: number;
   },
 ): Promise<number> {
   const held = input.bookings.filter((b) => HELD_PAYMENT_STATUSES.includes(b.payment_status));
@@ -555,6 +593,8 @@ export async function notifyRidersFigures(
       upfrontCents: b.amount_cents,
       rMaxCents: input.rMaxCents ?? null,
       chargeDateLabel: input.chargeDateLabel ?? null,
+      sharePersons: sharePersonsOf(amounts.final_share_cents, plan.seatShareCents),
+      feePct: input.feePct,
     });
     const v2 = input.rulesVersion === 2;
     await enqueueEmail(admin, to, mail, "receipt_submitted_rider", input.asNotice === false ? {} : {

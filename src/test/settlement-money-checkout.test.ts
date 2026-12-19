@@ -1,6 +1,7 @@
 // join-ride Checkout content (spec C.1). Fixed rides must get exactly the
 // line item they got before the receipt model; receipt rides show the amount
-// charged today first (N.1), the buffer as its own line and the AGB consent.
+// charged today first (N.1), share, service fee and buffer on lines of their
+// own (AGB § 7 Abs. 7, P17) and the AGB consent with the ride's version (P7).
 import { describe, expect, it } from "vitest";
 import {
   BUFFER_LINE_DESCRIPTION,
@@ -8,6 +9,8 @@ import {
   checkoutContent,
   receiptSubmitMessage,
   receiptTermsMessage,
+  receiptTermsMessageV2,
+  SERVICE_FEE_LINE_DESCRIPTION,
 } from "../../supabase/functions/_shared/stripe-checkout";
 import { settlementTerms, upfrontCharge } from "../../supabase/functions/_shared/settlement";
 import { riderCharge } from "../../supabase/functions/_shared/pricing";
@@ -67,14 +70,18 @@ describe("fixed rides: unchanged Checkout", () => {
 });
 
 describe("receipt rides (C.1): Kiel, Richtpreis 150 EUR, 4 seats", () => {
-  it("one person: 43,13 share and fee at the Richtpreis plus 4,31 buffer = 47,44 today", () => {
+  it("one person: 37,50 share + 5,63 fee at the Richtpreis plus 4,31 buffer = 47,44 today, three lines (P17)", () => {
     const content = checkoutContent(receiptInput(1));
-    expect(content.line_items.map((l) => l.price_data.unit_amount)).toEqual([4313, 431]);
+    expect(content.line_items.map((l) => l.price_data.unit_amount)).toEqual([3750, 563, 431]);
     expect(content.line_items.reduce((s, l) => s + l.price_data.unit_amount * l.quantity, 0)).toBe(4744);
-    expect(content.line_items[0].price_data.product_data.name).toBe(`TaxiTeilen: ${ROUTE}`);
-    expect(content.line_items[0].price_data.product_data.description)
-      .toBe("Fahrtanteil am Richtpreis für 1 Person und 15 % Servicegebühr. Kostenlose Stornierung bis 24 Stunden vor Abfahrt.");
-    expect(content.line_items[1].price_data.product_data).toEqual({ name: BUFFER_LINE_NAME, description: BUFFER_LINE_DESCRIPTION });
+    expect(content.line_items[0].price_data.product_data.name).toBe("Fahrtanteil für 1 Person");
+    expect(content.line_items[0].price_data.product_data.description).toBe(
+      `${ROUTE}. Dein Anteil an den Taxikosten am Richtpreis, den du dem Initiator der Fahrt schuldest. ` +
+        "Kostenlose Stornierung bis 24 Stunden vor Abfahrt.",
+    );
+    expect(content.line_items[1].price_data.product_data)
+      .toEqual({ name: "Servicegebühr TaxiTeilen, 15 %", description: SERVICE_FEE_LINE_DESCRIPTION });
+    expect(content.line_items[2].price_data.product_data).toEqual({ name: BUFFER_LINE_NAME, description: BUFFER_LINE_DESCRIPTION });
     expect(content.extraMetadata).toEqual({ settlement_model: "receipt" });
     expect(content.consent_collection).toEqual({ terms_of_service: "required" });
     expect(content.locale).toBe("de");
@@ -90,8 +97,9 @@ describe("receipt rides (C.1): Kiel, Richtpreis 150 EUR, 4 seats", () => {
 
   it("two persons: 94,88 today", () => {
     const content = checkoutContent(receiptInput(2, false));
-    expect(content.line_items.map((l) => l.price_data.unit_amount)).toEqual([8625, 863]);
-    expect(content.line_items[0].price_data.product_data.description).toContain("für 2 Personen");
+    expect(content.line_items.map((l) => l.price_data.unit_amount)).toEqual([7500, 1125, 863]);
+    expect(content.line_items[0].price_data.product_data.name).toBe("Fahrtanteil für 2 Personen");
+    expect(content.line_items[1].price_data.product_data.name).toBe("Servicegebühr TaxiTeilen, 15 %");
     expect(content.line_items[0].price_data.product_data.description).toContain("nach dem Taxibeleg ab");
     expect(content.custom_text!.submit.message.startsWith("Heute zahlst du 94,88")).toBe(true);
   });
@@ -102,9 +110,51 @@ describe("receipt rides (C.1): Kiel, Richtpreis 150 EUR, 4 seats", () => {
     expect(receiptTermsMessage("https://example.org///")).toContain("(https://example.org/agb)");
   });
 
+  it("AGB consent names and links the ride's version (§ 15 Abs. 2, P7); the metadata keeps it", () => {
+    const content = checkoutContent({ ...receiptInput(1), termsVersion: "receipt-2" });
+    expect(content.custom_text!.terms_of_service_acceptance.message).toBe(
+      "Ich akzeptiere die [AGB in der Fassung „receipt-2“](https://taxi-teilen.de/agb/receipt-2), insbesondere § 5 (Abrechnung nach Beleg).",
+    );
+    expect(content.extraMetadata).toEqual({ settlement_model: "receipt", terms_version: "receipt-2" });
+    // A version without a page of its own (rides of receipt-1) links /agb without naming it
+    expect(receiptTermsMessage(SITE, "receipt-1")).toBe(receiptTermsMessage(SITE));
+    expect(receiptTermsMessageV2(SITE, 1380, "receipt-2")).toContain("(https://taxi-teilen.de/agb/receipt-2)");
+  });
+
+  it("v2: the versioned consent and metadata, amounts unchanged", () => {
+    const terms = settlementTerms(15000, 4, 15, 20, { rulesVersion: 2 });
+    const c = upfrontCharge(terms, 1);
+    const content = checkoutContent({
+      model: "receipt", routeName: ROUTE, persons: 1, amountCents: c.amount_cents, shareCents: c.share_cents,
+      feeCents: c.fee_cents, bufferCents: c.buffer_cents, feePct: 15, freeCancellation: true, siteUrl: SITE,
+      rulesVersion: 2, capFareCents: terms.rCapCents, maxTopupCents: 1380, termsVersion: "receipt-2",
+    });
+    expect(content.line_items.map((l) => l.price_data.unit_amount)).toEqual([c.share_cents, c.fee_cents, c.buffer_cents]);
+    expect(content.line_items.reduce((s, l) => s + l.price_data.unit_amount, 0)).toBe(c.amount_cents);
+    expect(content.extraMetadata).toMatchObject({ rules_version: "2", terms_version: "receipt-2" });
+    expect(content.custom_text!.terms_of_service_acceptance.message).toContain("[AGB in der Fassung „receipt-2“]");
+  });
+
+  it("sums to the payment row for every booking size (payments_amount_parts)", () => {
+    for (const rulesVersion of [1, 2] as const) {
+      for (const persons of [1, 2, 3, 4, 5, 6, 7]) {
+        const terms = settlementTerms(17000, 8, 15, rulesVersion === 1 ? 10 : 20, { rulesVersion });
+        const c = upfrontCharge(terms, persons);
+        const content = checkoutContent({
+          model: "receipt", routeName: ROUTE, persons, amountCents: c.amount_cents, shareCents: c.share_cents,
+          feeCents: c.fee_cents, bufferCents: c.buffer_cents, feePct: 15, freeCancellation: true, siteUrl: SITE,
+        });
+        const lines = content.line_items.map((l) => l.price_data.unit_amount);
+        expect(lines[0], `${persons}`).toBe(c.share_cents);
+        expect(lines[1], `${persons}`).toBe(c.fee_cents);
+        expect(lines.reduce((s, x) => s + x, 0), `${persons}`).toBe(c.amount_cents);
+      }
+    }
+  });
+
   it("a buffer of 0 gets no line and no buffer sentence", () => {
     const content = checkoutContent({ ...receiptInput(1), amountCents: 4313, bufferCents: 0 });
-    expect(content.line_items).toHaveLength(1);
+    expect(content.line_items).toHaveLength(2);
     expect(content.custom_text!.submit.message).not.toContain("Puffer");
     expect(receiptSubmitMessage(4313, 0, 4313)).not.toContain("Puffer");
   });
@@ -127,6 +177,6 @@ describe("receipt rides (C.1): Kiel, Richtpreis 150 EUR, 4 seats", () => {
       expect(text).not.toMatch(/bis zu \d/i);
       expect(text).not.toMatch(/\bSie\b|\bIhr(e|en|em)?\b/);
     }
-    expect(texts[0]).toContain("TaxiTeilen");
+    expect(texts).toContain("Servicegebühr TaxiTeilen, 15 %");
   });
 });

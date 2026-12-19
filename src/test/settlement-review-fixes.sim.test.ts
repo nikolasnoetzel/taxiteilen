@@ -252,7 +252,7 @@ describe("M2/S4: a takeover racing the void of a lapsed window", () => {
     await w.cron("cron-lock-rides");
     expect(w.settlement(r.ride).status).toBe("pending_ride");
     expect(w.ride(r.ride).status).toBe("open");
-    const fin = await w.call("takeover-initiator", taker, { ride_group_id: r.ride, receipt_duty_accepted: true, accepted_terms_version: "receipt-1" });
+    const fin = await w.call("takeover-initiator", taker, { ride_group_id: r.ride, rides_along: true, receipt_duty_accepted: true, accepted_terms_version: "receipt-1" });
     expect(fin.status).toBe(200);
     const r2: RideSetup = { ...r, initiator: taker, riders: r.riders.slice(1), persons: [1, 1] };
     const dep = Date.parse(w.ride(r.ride).departure_at);
@@ -275,7 +275,7 @@ describe("M2/S4: a takeover racing the void of a lapsed window", () => {
     await w.processMail();
     expect(w.adminMails().some((m) => /aufgelöst, die Fahrt selbst aber nicht/.test(m.text))).toBe(true);
     // the taker's own request finishes on the resume path and gives the ride back
-    const fin = await w.call("takeover-initiator", taker, { ride_group_id: r.ride, receipt_duty_accepted: true, accepted_terms_version: "receipt-1" });
+    const fin = await w.call("takeover-initiator", taker, { ride_group_id: r.ride, rides_along: true, receipt_duty_accepted: true, accepted_terms_version: "receipt-1" });
     expect(fin.status).toBe(409);
     expect(fin.body.error).toBe("takeover_expired");
     expect(w.ride(r.ride).status).toBe("initiator_needed");
@@ -291,7 +291,7 @@ describe("M2/S4: a takeover racing the void of a lapsed window", () => {
     const { r, taker } = await initiatorNeeded();
     const s = w.settlement(r.ride);
     await w.db.rpc("settlement_transition", { p_ride: r.ride, p_from: [s.status], p_to: "void", p_patch: {}, p_actor_kind: "cron" });
-    const res = await w.call("takeover-initiator", taker, { ride_group_id: r.ride, receipt_duty_accepted: true, accepted_terms_version: "receipt-1" });
+    const res = await w.call("takeover-initiator", taker, { ride_group_id: r.ride, rides_along: true, receipt_duty_accepted: true, accepted_terms_version: "receipt-1" });
     expect(res.status).toBe(409);
     expect(w.ride(r.ride).status).toBe("initiator_needed");
   });

@@ -10,6 +10,9 @@
 // eine Beleg-Fahrt angelegt, gebucht oder übernommen werden soll (der Server
 // antwortet dann terms_update_required und requestTermsConsent öffnet ihn
 // wieder). Bestehende Buchungen bleiben ohne Zustimmung nutzbar (AGB § 15 Abs. 3).
+// Wie die Registrierung (AGB § 3 Abs. 1, 2) trennt die erste Zustimmung die
+// AGB von der Kenntnisnahme der Datenschutzerklärung und fragt das Alter ab;
+// eine neue Fassung betrifft nur die AGB.
 import { useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
@@ -23,6 +26,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProfile } from "@/hooks/use-profile";
@@ -35,6 +39,9 @@ const TermsGate = () => {
   const { data: profile } = useProfile();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const [termsChecked, setTermsChecked] = useState(false);
+  const [privacyChecked, setPrivacyChecked] = useState(false);
+  const [ageChecked, setAgeChecked] = useState(false);
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const requestedAt = useSyncExternalStore(subscribeTermsRequest, termsRequestedAt, termsRequestedAt);
 
@@ -46,6 +53,7 @@ const TermsGate = () => {
   const needsNewTerms = Boolean(user && receiptMode && termsAccepted === false);
   const putOff = dismissedAt !== null && requestedAt <= dismissedAt;
   if (!needsConsent && (!needsNewTerms || putOff)) return null;
+  const firstConsentComplete = termsChecked && privacyChecked && ageChecked;
 
   const accept = async () => {
     setBusy(true);
@@ -84,19 +92,52 @@ const TermsGate = () => {
             {needsConsent ? "Fast geschafft" : "Unsere AGB haben sich geändert"}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {needsConsent
-              ? "Um TaxiTeilen zu nutzen, bestätige bitte unsere "
-              : "Neue Fahrten rechnen wir nach dem echten Taxibeleg ab. Deine bisherigen Buchungen kannst du auch ohne Zustimmung weiter nutzen. Für neue Fahrten lies und bestätige bitte unsere "}
-            <Link to="/agb" target="_blank" className="py-2 text-primary underline">
-              AGB
-            </Link>{" "}
-            und die{" "}
-            <Link to="/datenschutz" target="_blank" className="py-2 text-primary underline">
-              Datenschutzerklärung
-            </Link>
-            .
+            {needsConsent ? (
+              "Um TaxiTeilen zu nutzen, bestätige bitte diese drei Punkte."
+            ) : (
+              <>
+                Neue Fahrten rechnen wir nach dem echten Taxibeleg ab. Deine bisherigen Buchungen kannst du auch ohne
+                Zustimmung weiter nutzen. Für neue Fahrten lies und bestätige bitte unsere{" "}
+                <Link to="/agb" target="_blank" className="py-2 text-primary underline">
+                  AGB
+                </Link>
+                . Wie wir deine Daten verarbeiten, steht in der{" "}
+                <Link to="/datenschutz" target="_blank" className="py-2 text-primary underline">
+                  Datenschutzerklärung
+                </Link>
+                .
+              </>
+            )}
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {needsConsent && (
+          <div className="space-y-3 text-sm">
+            <label htmlFor="gate-terms" className="flex min-h-11 cursor-pointer items-start gap-3">
+              <Checkbox id="gate-terms" className="mt-0.5" checked={termsChecked} onCheckedChange={(v) => setTermsChecked(v === true)} />
+              <span>
+                Ich akzeptiere die{" "}
+                <Link to="/agb" target="_blank" className="text-primary underline">
+                  AGB
+                </Link>
+                .
+              </span>
+            </label>
+            <label htmlFor="gate-privacy" className="flex min-h-11 cursor-pointer items-start gap-3">
+              <Checkbox id="gate-privacy" className="mt-0.5" checked={privacyChecked} onCheckedChange={(v) => setPrivacyChecked(v === true)} />
+              <span>
+                Ich habe die{" "}
+                <Link to="/datenschutz" target="_blank" className="text-primary underline">
+                  Datenschutzerklärung
+                </Link>{" "}
+                zur Kenntnis genommen.
+              </span>
+            </label>
+            <label htmlFor="gate-age" className="flex min-h-11 cursor-pointer items-start gap-3">
+              <Checkbox id="gate-age" className="mt-0.5" checked={ageChecked} onCheckedChange={(v) => setAgeChecked(v === true)} />
+              <span>Ich bin mindestens 18 Jahre alt.</span>
+            </label>
+          </div>
+        )}
         <AlertDialogFooter className="sticky bottom-0 -mx-5 -mb-5 gap-2 bg-background px-5 pb-5 pt-1 sm:static sm:m-0 sm:gap-0 sm:p-0">
           {needsConsent ? (
             <Button variant="ghost" onClick={() => signOut()} disabled={busy}>
@@ -107,7 +148,7 @@ const TermsGate = () => {
               Später
             </Button>
           )}
-          <Button onClick={accept} disabled={busy}>
+          <Button onClick={accept} disabled={busy || (needsConsent && !firstConsentComplete)}>
             {busy ? "Wird gespeichert…" : "Akzeptieren"}
           </Button>
         </AlertDialogFooter>

@@ -34,3 +34,29 @@ export function riderCharge(seatPrice: number, numPersons: number): RiderCharge 
 export function formatEuro(cents: number): string {
   return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(cents / 100);
 }
+
+/** "1 Person", "2 Personen". */
+export function personsLabel(persons: number): string {
+  return persons === 1 ? "1 Person" : `${persons} Personen`;
+}
+
+/**
+ * AGB § 7 Abs. 7: payment confirmation and settlement show the share apart
+ * from the service fee and the buffer. Line item and mail label of the share:
+ * "Fahrtanteil für 2 Personen" (without a known number of persons: "Fahrtanteil").
+ */
+export function fareShareLineName(persons?: number | null): string {
+  return persons != null && Number.isInteger(persons) && persons >= 1 ? `Fahrtanteil für ${personsLabel(persons)}` : "Fahrtanteil";
+}
+
+/** Line item and mail label of the fee: "Servicegebühr TaxiTeilen, 15 %". */
+export function serviceFeeLineName(feePct: number = PLATFORM_FEE_PERCENT): string {
+  return `Servicegebühr TaxiTeilen, ${feePct} %`;
+}
+
+/** Persons a final share covers (final_share = f × (p − k), receipt settlement A.6); null when it cannot be told. */
+export function sharePersonsOf(finalShareCents: number | null | undefined, seatShareCents: number | null | undefined): number | null {
+  if (finalShareCents == null || !seatShareCents || seatShareCents <= 0) return null;
+  const persons = finalShareCents / seatShareCents;
+  return Number.isInteger(persons) && persons >= 1 ? persons : null;
+}

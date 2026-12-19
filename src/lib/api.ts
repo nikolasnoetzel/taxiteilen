@@ -85,7 +85,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   invalid_email: "Bitte gib eine gültige E-Mail-Adresse ein.",
   weak_password: "Dein Passwort braucht mindestens 8 Zeichen.",
   invalid_name: "Bitte gib deinen vollständigen Namen ein.",
-  terms_required: "Bitte akzeptiere AGB und Datenschutzerklärung.",
+  terms_required: "Bitte akzeptiere die AGB.",
+  privacy_required: "Bitte bestätige, dass du die Datenschutzerklärung zur Kenntnis genommen hast.",
+  age_required: "TaxiTeilen kannst du erst ab 18 Jahren nutzen. Bitte bestätige dein Alter.",
   rate_limited: "Zu viele Versuche. Bitte warte einen Moment.",
   signup_failed: "Die Registrierung hat nicht geklappt. Bitte versuche es erneut.",
   invalid_flight_number: "Bitte gib eine gültige Flugnummer ein, z. B. LH2042.",
@@ -139,6 +141,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   receipt_parts_invalid: "Bei zwei Taxis brauchen wir zwei Belege.",
   confirm_required: "Bitte bestätige, dass das der Originalbeleg ist.",
   receipt_duty_required: "Bitte bestätige, dass du eine Quittung vom Taxameter verlangst.",
+  rides_along_required: "Bitte bestätige, dass du selbst mitfährst.",
   objection_window_closed: `Die Frist ist abgelaufen. Schreib uns an ${SUPPORT_EMAIL}, wir schauen es uns trotzdem an.`,
   objection_already_open: "Du hast dich schon gemeldet. Wir melden uns.",
   objections_suspended: `Bitte nutze „Die Fahrt hat nicht stattgefunden“ oder schreib uns an ${SUPPORT_EMAIL}.`,
@@ -337,6 +340,8 @@ export const api = {
     // Request-Body genau wie bisher (undefined fällt beim Serialisieren weg).
     receipt_duty_accepted?: boolean;
     accepted_terms_version?: string;
+    // AGB § 2 Abs. 5: "Ich fahre selbst mit." (Pflicht, beide Modelle)
+    rides_along: boolean;
   }) => invoke<{ ride_group_id: string; settlement_model?: "fixed" | "receipt" }>("create-ride", input),
 
   joinRide: (ride_group_id: string, num_persons: number) =>
@@ -348,8 +353,12 @@ export const api = {
   cancelRide: (ride_group_id: string) =>
     invoke<{ status: string; refunds: number; strike: boolean }>("cancel-ride", { ride_group_id }),
 
-  takeoverInitiator: (ride_group_id: string, terms?: { receipt_duty_accepted: boolean; accepted_terms_version?: string }) =>
-    invoke<{ status: string }>("takeover-initiator", { ride_group_id, ...terms }),
+  // rides_along: "Ich fahre selbst mit." (AGB § 2 Abs. 5), required by the server;
+  // receipt_duty_accepted only for receipt rides.
+  takeoverInitiator: (
+    ride_group_id: string,
+    consent: { rides_along: boolean; receipt_duty_accepted?: boolean; accepted_terms_version?: string },
+  ) => invoke<{ status: string }>("takeover-initiator", { ride_group_id, ...consent }),
 
   markNoShow: (ride_group_id: string, rider_user_id: string) =>
     invoke<{ status: string }>("mark-no-show", { ride_group_id, rider_user_id }),
@@ -394,7 +403,19 @@ export const api = {
     invoke<{ ok: true; flight_number: string | null; monitoring?: boolean }>("set-flight", { ride_group_id, flight_number }),
 
   // Account e-mails are sent by our own functions (Resend), not Supabase Auth
-  signUp: (input: { email: string; password: string; full_name: string; phone?: string; terms_accepted: boolean; next?: string }) =>
+  // AGB § 3 Abs. 1, 2: AGB accepted, privacy notice acknowledged, at least 18
+  // (three separate checkboxes); terms_version names the accepted AGB version.
+  signUp: (input: {
+    email: string;
+    password: string;
+    full_name: string;
+    phone?: string;
+    terms_accepted: boolean;
+    privacy_acknowledged: boolean;
+    age_confirmed: boolean;
+    terms_version?: string;
+    next?: string;
+  }) =>
     invoke<{ ok: true }>("auth-signup", input),
 
   resendConfirmation: (email: string, password: string, next?: string) =>

@@ -54,6 +54,7 @@ import {
   topupCapApplied,
 } from "./settlement.ts";
 import { loadGroup, loadProfiles } from "./rides.ts";
+import { sharePersonsOf } from "./pricing.ts";
 import {
   type Admin,
   claimMarker,
@@ -1715,7 +1716,8 @@ async function sendRiderResults(
   const todo = mailable.filter((p) => !sent.has(`settlement_result_rider:${p.id}`));
   if (todo.length === 0) return true;
   const profiles = await loadProfiles(admin, [...new Set(todo.map((p) => p.user_id))]);
-  const { emailCtx } = await loadGroup(admin, rideId);
+  const { group, emailCtx } = await loadGroup(admin, rideId);
+  const feePct = Number((group as { fee_pct?: number | null }).fee_pct ?? 15);
   const counted = s.counted_amount_cents ?? Math.min(s.approved_amount_cents ?? 0, v2 ? s.r_max_cents ?? s.r_cap_cents : s.r_cap_cents);
   let unsent = 0;
   const now = new Date();
@@ -1742,6 +1744,9 @@ async function sendRiderResults(
       rMaxCents: s.r_max_cents ?? null,
       refundState: waiting ? "waiting" : "sent",
       refundExpectedOn: futureOrNull(p.charge_available_on, now),
+      // AGB § 7 Abs. 7: labels of the share and fee lines
+      sharePersons: sharePersonsOf(p.final_share_cents, s.final_seat_share_cents),
+      feePct,
     }]);
     if (!queued) unsent++;
   }

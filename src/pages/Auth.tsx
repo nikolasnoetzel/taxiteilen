@@ -7,6 +7,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
 import { RECOVERY_CODE_TYPES, resetPasswordPath, SIGNUP_CODE_TYPES } from "@/lib/otp";
 import { safeInternalPath } from "@/lib/redirect";
+import { AGB_PAGE_VERSION } from "@/lib/terms-pages";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -50,7 +51,11 @@ const Auth = () => {
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
+  // AGB § 3 Abs. 1, 2: three separate confirmations (auth-signup checks each)
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const [privacyAcknowledged, setPrivacyAcknowledged] = useState(false);
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
+  const consentComplete = termsAccepted && privacyAcknowledged && ageConfirmed;
   const [loading, setLoading] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
   // While this tab checks a code, the session that appears is its result and
@@ -107,11 +112,17 @@ const Auth = () => {
       full_name: fullName.trim(),
       phone: phone.trim() || undefined,
       terms_accepted: true,
+      privacy_acknowledged: true,
+      age_confirmed: true,
+      // The version /agb shows in this build; the server stores it when it is the current one
+      terms_version: AGB_PAGE_VERSION,
       next: redirect,
     });
 
   const handleSignup = async () => {
-    if (!termsAccepted) throw new Error("Bitte akzeptiere AGB und Datenschutzerklärung.");
+    if (!termsAccepted) throw new Error("Bitte akzeptiere die AGB.");
+    if (!privacyAcknowledged) throw new Error("Bitte bestätige, dass du die Datenschutzerklärung zur Kenntnis genommen hast.");
+    if (!ageConfirmed) throw new Error("TaxiTeilen kannst du erst ab 18 Jahren nutzen. Bitte bestätige dein Alter.");
     await register();
     showCodeStep("signup", true);
   };
@@ -351,19 +362,46 @@ const Auth = () => {
               )}
 
               {mode === "signup" && (
-                <div className="flex items-start gap-3">
-                  <Checkbox
-                    id="terms"
-                    className="mt-0.5"
-                    checked={termsAccepted}
-                    onCheckedChange={(checked) => setTermsAccepted(checked === true)}
-                  />
-                  <label htmlFor="terms" className="text-sm leading-snug text-muted-foreground">
-                    Ich akzeptiere die{" "}
-                    <Link to="/agb" className="py-2 font-medium text-foreground underline underline-offset-4" target="_blank">AGB</Link>{" "}
-                    und die{" "}
-                    <Link to="/datenschutz" className="py-2 font-medium text-foreground underline underline-offset-4" target="_blank">Datenschutzerklärung</Link>.
-                  </label>
+                <div className="space-y-3">
+                  <div className="flex items-start gap-3">
+                    <Checkbox
+                      id="terms"
+                      className="mt-0.5"
+                      checked={termsAccepted}
+                      onCheckedChange={(checked) => setTermsAccepted(checked === true)}
+                      aria-required="true"
+                    />
+                    <label htmlFor="terms" className="text-sm leading-snug text-muted-foreground">
+                      Ich akzeptiere die{" "}
+                      <Link to="/agb" className="py-2 font-medium text-foreground underline underline-offset-4" target="_blank">AGB</Link>.
+                    </label>
+                  </div>
+                  <div className="flex items-start gap-3">
+                    <Checkbox
+                      id="privacy"
+                      className="mt-0.5"
+                      checked={privacyAcknowledged}
+                      onCheckedChange={(checked) => setPrivacyAcknowledged(checked === true)}
+                      aria-required="true"
+                    />
+                    <label htmlFor="privacy" className="text-sm leading-snug text-muted-foreground">
+                      Ich habe die{" "}
+                      <Link to="/datenschutz" className="py-2 font-medium text-foreground underline underline-offset-4" target="_blank">Datenschutzerklärung</Link>{" "}
+                      zur Kenntnis genommen.
+                    </label>
+                  </div>
+                  <div className="flex items-start gap-3">
+                    <Checkbox
+                      id="age"
+                      className="mt-0.5"
+                      checked={ageConfirmed}
+                      onCheckedChange={(checked) => setAgeConfirmed(checked === true)}
+                      aria-required="true"
+                    />
+                    <label htmlFor="age" className="text-sm leading-snug text-muted-foreground">
+                      Ich bin mindestens 18 Jahre alt.
+                    </label>
+                  </div>
                 </div>
               )}
 
@@ -396,7 +434,7 @@ const Auth = () => {
                 type="submit"
                 size="lg"
                 className="w-full"
-                disabled={loading || (mode === "signup" && !termsAccepted)}
+                disabled={loading || (mode === "signup" && !consentComplete)}
               >
                 {loading
                   ? "Einen Moment …"
