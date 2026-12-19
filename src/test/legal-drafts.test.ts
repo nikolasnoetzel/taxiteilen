@@ -1,18 +1,19 @@
 // Legal texts against the code.
 //
-// 1. The Datenschutz draft in docs/drafts quotes the published page under
-//    „Bisher", „Bleibt", „Wandert" and „Gestrichen". Those quotes must be the
-//    text that is live today (src/pages/Datenschutz.tsx), or applying the
-//    draft silently reverts later changes (review finding: the AGB draft was
-//    written against an older AGB and brought back the 60-minute phone-order
-//    duty and the old taximeter sentence).
+// 1. The Datenschutz draft docs/drafts/datenschutz-belege.md was published on
+//    20.12.2026 in src/pages/Datenschutz.tsx. While it was pending, its quotes
+//    had to be the live text, so that applying it could not revert later
+//    changes. Now the published page is checked against the code instead:
+//    retention periods, who sees receipts and phone numbers, the reasons that
+//    block deleting an account, the outside services the server calls and the
+//    automated decisions of § 11 Abs. 5 AGB.
 // 2. The AGB draft docs/drafts/agb-beleg-abrechnung.md was published on
 //    19.12.2026 as the AGB „receipt-2" (src/pages/AGB.tsx). Its quotes refer
 //    to the old fixed-price AGB, so instead of quoting, the published AGB is
 //    checked against the parameters of the code: every rule, deadline and
 //    example figure the AGB promise must be what settlement.ts, policy.ts,
 //    stripe-topup.ts and the Checkout consent actually do.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -40,6 +41,7 @@ import {
   TOPUP_PAYMENT_DAYS,
   upfrontCharge,
 } from "../../supabase/functions/_shared/settlement";
+import { DELETION_BLOCKER_MESSAGES } from "../../supabase/functions/_shared/account";
 import { TOPUP_MAX_OFFSESSION_ATTEMPTS } from "../../supabase/functions/_shared/stripe-topup";
 import { receiptTermsMessage, receiptTermsMessageV2 } from "../../supabase/functions/_shared/stripe-checkout";
 
@@ -57,18 +59,6 @@ function pageText(path: string): string {
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 
-/** „…" quotes in the paragraphs that start with one of the quoting words. */
-function quotes(draft: string): string[] {
-  const out: string[] = [];
-  for (const para of draft.split(/\n\s*\n/)) {
-    if (!/^(Bisher|Bleibt|Wandert|Gestrichen)\b/.test(para.trim())) continue;
-    for (const m of para.matchAll(/„([^"“]+)["“]/g)) {
-      out.push(norm(m[1]).replace(/\s*…$/, ""));
-    }
-  }
-  return out;
-}
-
 /** 5520 -> "55,20 €" */
 const eur = (cents: number) => `${(cents / 100).toFixed(2).replace(".", ",")} €`;
 /** 19200 -> "192 €" (whole euros, as the AGB write fares) */
@@ -82,20 +72,174 @@ const WORDS: Record<number, string> = { 1: "einmal", 2: "zwei", 3: "drei" };
 const ORDINALS: Record<number, string> = { 3: "dritten" };
 const MAX_ADVANCE_DAYS = Number(/const MAX_ADVANCE_DAYS = (\d+);/.exec(read("supabase/functions/create-ride/index.ts"))![1]);
 
-describe("docs/drafts/datenschutz-belege.md", () => {
-  const text = read("docs/drafts/datenschutz-belege.md");
+describe("Datenschutz draft (published)", () => {
+  const draft = norm(read("docs/drafts/datenschutz-belege.md").replace(/^> ?/gm, ""));
   const live = pageText("src/pages/Datenschutz.tsx");
 
-  it("names the version of the page it is based on, and that version is live", () => {
-    const m = /Datenschutz-Grundlage: „(Stand: [^"“]+)["“]/.exec(norm(text.replace(/^> ?/gm, "")));
-    expect(m, "Datenschutz-Grundlage missing").not.toBeNull();
-    expect(live).toContain(m![1]);
+  it("is marked as published in src/pages/Datenschutz.tsx, with the lawyer's review still open", () => {
+    expect(draft.startsWith("# UMGESETZT:")).toBe(true);
+    expect(draft).toContain("veröffentlicht am 20.12.2026 in `src/pages/Datenschutz.tsx`, anwaltliche Prüfung steht aus");
+    expect(draft).not.toMatch(/Nicht veröffentlichen/);
   });
 
-  it("quotes the live text verbatim", () => {
-    const qs = quotes(text);
-    expect(qs.length).toBeGreaterThan(0);
-    for (const q of qs) expect(live, q).toContain(q);
+  it("names the published version, and that version is live", () => {
+    const m = /Veröffentlichte Fassung: „(Stand: [^"“]+)["“]/.exec(draft);
+    expect(m, "Veröffentlichte Fassung missing").not.toBeNull();
+    expect(live).toContain(m![1]);
+  });
+});
+
+describe("published privacy policy (src/pages/Datenschutz.tsx)", () => {
+  // Visible text; a link right before a full stop leaves a space, drop it.
+  const page = pageText("src/pages/Datenschutz.tsx").replace(/\s+([.,;:])/g, "$1");
+  const src = read("src/pages/Datenschutz.tsx");
+  const migration = (name: string) => read(`supabase/migrations/${name}`);
+
+  it("is dated 20 December 2026, in the page and in the sitemap", () => {
+    expect(page).toContain("Zuletzt aktualisiert: 20. Dezember 2026");
+    expect(page).toContain("Stand: 20. Dezember 2026");
+    expect(read("src/content/catalog.ts")).toMatch(/path: "\/datenschutz",[\s\S]{0,400}?lastmod: "2026-12-20"/);
+  });
+
+  it("names the controller, its seat and the Bavarian supervisory authority", () => {
+    for (const s of [
+      "NMLN Verwaltung GmbH",
+      "Leopoldstraße 20, 80802 München",
+      "Sitz der Gesellschaft: Kiel, Amtsgericht Kiel, HRB 26289 KI",
+      "support@taxi-teilen.de",
+      "Zuständig ist das Bayerische Landesamt für Datenschutzaufsicht (BayLDA), weil die NMLN Verwaltung GmbH (Sitz Kiel) von München aus geführt wird: Promenade 18, 91522 Ansbach, www.lda.bayern.de.",
+    ]) {
+      expect(page, s).toContain(s);
+    }
+    expect(page).not.toMatch(/Sitz in München/);
+  });
+
+  it("treats Stripe as an independent controller, not as a processor", () => {
+    expect(page).toContain("Stripe Payments Europe, Limited, und Stripe Technology Europe, Limited");
+    expect(page).toContain("überwiegend selbst Verantwortlicher im Sinne der DSGVO und nicht unser Auftragsverarbeiter");
+    const processors = page.slice(page.indexOf("5. Dienstleister"), page.indexOf("6. Automatisierte"));
+    expect(processors).not.toMatch(/Stripe/);
+  });
+
+  it("lists every outside service the server functions call", () => {
+    const NAMES: Record<string, string> = {
+      "api.resend.com": "Resend (Plus Five Five, Inc.)",
+      "api.aviationstack.com": "Flugdaten-Dienst",
+      "aerodatabox.p.rapidapi.com": "Flugdaten-Dienst",
+    };
+    // Code imports, our own site and XML namespaces are not data recipients.
+    const IGNORED = new Set(["deno.land", "esm.sh", "www.taxi-teilen.de", "taxi-teilen.de", "www.w3.org"]);
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const f of readdirSync(join(ROOT, dir))) {
+        const p = `${dir}/${f}`;
+        if (statSync(join(ROOT, p)).isDirectory()) walk(p);
+        else if (p.endsWith(".ts")) files.push(p);
+      }
+    };
+    walk("supabase/functions");
+    const hosts = new Set<string>();
+    for (const f of files) for (const m of read(f).matchAll(/https:\/\/([a-z0-9.-]+)/gi)) hosts.add(m[1].toLowerCase());
+    for (const h of hosts) {
+      if (IGNORED.has(h) || h.endsWith("stripe.com") || h.endsWith("supabase.co")) continue;
+      expect(NAMES[h], `outside service ${h} is not in the privacy policy`).toBeDefined();
+      expect(page).toContain(NAMES[h]);
+    }
+    for (const s of ["Supabase Inc.", "Vercel Inc.", "Resend (Plus Five Five, Inc.)", "Frankfurt am Main"]) expect(page).toContain(s);
+    // No flight data provider is switched on without a key; the page says so.
+    expect(page).toContain("Flugdaten-Dienst (derzeit nicht aktiv)");
+  });
+
+  it("states the retention periods the code uses", () => {
+    expect(CFG.image_retention_days).toBe(180);
+    expect(page).toContain(`${CFG.image_retention_days} Tage, nachdem die Abrechnung der Fahrt ausgeführt (§ 6 Abs. 10 der AGB) oder die Fahrt aufgelöst wurde`);
+    expect(page).toContain(`Bild-Fingerabdruck eines Belegs: ${CFG.phash_lookback_days} Tage nach dem Hochladen`);
+    // receipt_retention_due: settled or void, nothing open on the ride.
+    const due = migration("20261215110000_settlement_lifecycle.sql");
+    expect(due).toMatch(/s\.status IN \('settled','void'\)/);
+    for (const t of ["receipt_objections", "disputes", "blocked_chargeback", "settlement_corrections"]) expect(due).toContain(t);
+    expect(page).toContain("Solange zu der Fahrt ein Einspruch, eine Meldung, eine Rückbuchung, eine nicht ausgeführte Erstattung oder eine Korrektur offen ist, löschen wir nicht.");
+    expect(page).toContain("Hochgeladene Fotos, die zu keinem Beleg gehören: nach 24 Stunden.");
+    expect(page).toContain("bis zu 10 Jahre (§ 147 AO, § 257 HGB)");
+    expect(page).not.toMatch(/3 Jahre nach (der )?letzte[rn]? Aktivität/);
+  });
+
+  it("says who sees a receipt, as get-receipt-image allows it", () => {
+    const fn = read("supabase/functions/get-receipt-image/index.ts");
+    const seconds = Number(/const SIGNED_URL_SECONDS = (\d+);/.exec(fn)![1]);
+    expect(page).toContain(`Links aus, die ${seconds / 60} Minuten gelten`);
+    expect(fn).toContain('.in("status", ["active", "no_show", "cancelled_late"])');
+    expect(page).toContain("sehen der Initiator und jeder Mitfahrende, der in der Fahrt einen Platz bezahlt hat, auch nach später Stornierung oder Markierung als nicht erschienen, solange seine Zahlung für die Fahrt besteht");
+  });
+
+  it("states the phone window of get_ride_phones", () => {
+    const sql = migration("20261213100000_account.sql");
+    expect(sql).toContain("now() >= g.departure_at - interval '24 hours'");
+    expect(sql).toContain("now() <= g.departure_at + interval '6 hours'");
+    expect(sql).toContain("g.status <> 'cancelled'");
+    expect(page).toContain("von 24 Stunden vor bis 6 Stunden nach der Abfahrt");
+    expect(page).toContain("Bei einer abgesagten Fahrt sieht sie niemand");
+  });
+
+  it("names every reason that blocks deleting the account", () => {
+    const PHRASES: Record<keyof typeof DELETION_BLOCKER_MESSAGES, string> = {
+      upcoming_ride: "eine anstehende Fahrt hast",
+      open_membership: "eine deiner Fahrten weniger als 48 Stunden zurückliegt",
+      takeover_pending: "eine von dir abgesagte Fahrt noch übernommen werden kann",
+      unsettled_payout: "eine Auszahlung",
+      refund_pending: "oder Erstattung aussteht",
+      settlement_pending: "eine deiner Fahrten noch nach dem Taxibeleg abgerechnet wird",
+      topup_open: "eine Nachzahlung von dir",
+      topup_owed: "oder an dich als Initiator offen ist",
+      open_dispute: "ein gemeldetes Problem offen ist",
+    };
+    expect(Object.keys(PHRASES).sort()).toEqual(Object.keys(DELETION_BLOCKER_MESSAGES).sort());
+    const section = page.slice(page.indexOf("8. Konto löschen"), page.indexOf("9. Deine Rechte"));
+    for (const [k, p] of Object.entries(PHRASES)) expect(section, k).toContain(p);
+    // § 14 Abs. 3 AGB: deletion on request, open matters are finished first.
+    expect(section).toContain("Du kannst die Löschung auch jederzeit per E-Mail an support@taxi-teilen.de verlangen.");
+  });
+
+  it("lists exactly the automated decisions of § 11 Abs. 5 AGB, with the right to a human review", () => {
+    const section = page.slice(page.indexOf("6. Automatisierte Entscheidungen"), page.indexOf("7. Speicherdauer"));
+    expect(section).toContain("Abrechnung ohne Beleg (§ 6 Abs. 9 der AGB):");
+    expect(section).toContain("Verwarnungen (§ 12 Abs. 1 Buchstaben a und c der AGB):");
+    expect(section).toContain(`Sperre nach der ${ORDINALS[STRIKES_UNTIL_BLOCKED]} Verwarnung (§ 12 Abs. 4 der AGB):`);
+    expect(section).toContain(`Mit der ${ORDINALS[STRIKES_UNTIL_BLOCKED]} nicht verfallenen Verwarnung sperrt das System das Konto.`);
+    expect(section).toContain("Buchungssperre bei offener Nachzahlung (§ 12 Abs. 7 der AGB):");
+    const items = src.slice(src.indexOf("6. Automatisierte Entscheidungen"), src.indexOf("7. Speicherdauer"));
+    expect(items.match(/<li>/g)?.length).toBe(4);
+    expect(section).toContain(`${CFG.hold_backstop_hours / 24} Tage (${CFG.hold_backstop_hours} Stunden) nach Beginn der Wartezeit`);
+    expect(section).toContain(`weniger als ${CANCEL_CUTOFF_HOURS} Stunden vor der Abfahrt`);
+    expect(section).toContain(`innerhalb der Frist von ${TOPUP_PAYMENT_DAYS} Tagen`);
+    expect(section).toContain("Art. 22 Abs. 2 lit. a DSGVO");
+    expect(section).toContain("Ein Mitarbeiter, der an der Entscheidung nicht beteiligt war, prüft sie");
+    // The 80 % repeat rule awaits an owner decision and is not in the AGB.
+    expect(section).not.toMatch(/80 ?%/);
+    expect(src).toContain('<h2 className={h2Class}>6. Automatisierte Entscheidungen (Art. 22 DSGVO)</h2>');
+  });
+
+  it("covers the processing the review found missing (gap P6)", () => {
+    for (const s of [
+      "Gruppenchat:",
+      "Gespeicherte Zahlungsart für eine Fahrt:",
+      "Taxibelege:",
+      "Einsprüche und Meldungen:",
+      "Nach Auflösung einer Fahrt ohne Beleg:",
+      "mit den Bankverbindungen gesperrter Konten abgleichen (§ 12 Abs. 5 der AGB)",
+      "Widerspruchsrecht (Art. 21 DSGVO):",
+      "Datenübertragbarkeit (Art. 20)",
+    ]) {
+      expect(page, s).toContain(s);
+    }
+  });
+
+  it("uses the AGB terms and no dashes", () => {
+    expect(page).toContain("Puffergrenze");
+    expect(page).toContain("Höchstgrenze");
+    expect(src).not.toMatch(/Obergrenze/);
+    expect(src).not.toMatch(/[\u2013\u2014]/);
+    expect(page).not.toMatch(/\[[A-Z][A-Z -]{2,}\]/);
   });
 });
 

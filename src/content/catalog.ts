@@ -125,7 +125,7 @@ const LEGAL_PAGES = [
     title: "Datenschutzerklärung | TaxiTeilen",
     description: "Welche Daten TaxiTeilen verarbeitet, wofür und wie lange, und welche Rechte du hast.",
     h1: "Datenschutzerklärung",
-    lastmod: "2026-12-12",
+    lastmod: "2026-12-20",
     placeholders: false,
   },
   {
