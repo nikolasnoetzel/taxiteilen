@@ -1,6 +1,42 @@
-# ENTWURF: Datenschutzerklärung, Ergänzungen für Taxibelege und Nachbelastung
+# UMGESETZT: Datenschutzerklärung, Ergänzungen für Taxibelege und Nachbelastung
 
-> **Entwurf für die anwaltliche Prüfung. Nicht veröffentlichen.**
+> **Umgesetzt: veröffentlicht am 20.12.2026 in `src/pages/Datenschutz.tsx`,
+> anwaltliche Prüfung steht aus (Punkt A4 der Anwaltsnotiz zu den AGB
+> „receipt-2“).** Veröffentlichte Fassung: „Stand: 20. Dezember 2026“. Die
+> Seite ist neu gegliedert (1 Daten, 2 Zwecke und Rechtsgrundlagen, 3 Wer
+> deine Daten sieht, 4 Stripe, 5 Dienstleister, 6 Automatisierte
+> Entscheidungen, 7 Speicherdauer, 8 Konto löschen, 9 Rechte, 10 Cookies und
+> lokaler Speicher, 11 Änderungen) und folgt den AGB „receipt-2“ und dem Code.
+> Maßgeblich ist der Text in `src/pages/Datenschutz.tsx`;
+> `src/test/legal-drafts.test.ts` prüft ihn gegen den Code (Fristen,
+> Sichtbarkeit der Belege, Hinderungsgründe der Kontolöschung, externe
+> Dienste, automatisierte Entscheidungen nach § 11 Abs. 5 AGB).
+>
+> Abweichungen vom Entwurf unten: Aufsicht BayLDA mit der Begründung „von
+> München aus geführt“ (Sitz Kiel); Stripe (Stripe Payments Europe, Limited,
+> und Stripe Technology Europe, Limited) als überwiegend eigener
+> Verantwortlicher statt Auftragsverarbeiter; Belegfotos und Freitexte 180
+> Tage nach Ausführung der Abrechnung oder Auflösung (Wert
+> `image_retention_days` im Code; die Frage an den Steuerberater bleibt
+> offen); Belegbild sehen alle zahlenden Mitfahrenden, nicht nur „auf
+> Nachfrage“ (`get-receipt-image`); aus dem Originalfoto werden nur
+> Aufnahmezeit und „Standortdaten vorhanden“ gelesen, ein Abgleich mit dem
+> Ziel findet nicht statt; die automatisierten Entscheidungen sind die vier
+> aus § 11 Abs. 5 AGB (Regel ohne Beleg ohne die 80-%-Kürzung, die laut AGB
+> entfällt; Verwarnungen nach § 12 Abs. 1 Buchstaben a und c; Sperre nach der
+> dritten nicht verfallenen Verwarnung; Buchungssperre bei offener
+> Nachzahlung); neu sind Gruppenchat, Weitergabe von Namen und E-Mail-Adressen
+> an den Initiator nach § 6 Abs. 9 Buchstabe b AGB, Abgleich der
+> Bankverbindung mit gesperrten Konten, Kontolöschung per E-Mail (§ 14 Abs. 3
+> AGB) und Widerspruchsrecht. Die Löschung nach 3 Jahren Inaktivität ist
+> gestrichen, weil der Code sie nicht kennt. Statt „Obergrenze“ heißt es
+> „Puffergrenze“.
+>
+> Ab hier der Entwurf in seinem ursprünglichen Stand; die Zitate unter
+> „Bisher“ stammen aus der Fassung vom 12. Dezember 2026, die nicht mehr
+> online ist.
+>
+> Ursprünglicher Hinweis: Entwurf für die anwaltliche Prüfung.
 > Nicht in `src/pages/Datenschutz.tsx` übernehmen, bevor der Anwalt freigegeben
 > hat und der Steuerberater über die Aufbewahrung der Belegfotos entschieden
 > hat. Eine Mitteilung an Bestandsnutzer mit 30 Tagen Vorlauf entfällt: Es gibt

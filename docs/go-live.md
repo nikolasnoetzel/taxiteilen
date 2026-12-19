@@ -169,10 +169,15 @@ prüfen, dass die Produktions-Domains auf dem neuen Deployment liegen (sonst
   (wie auf den anderen Seiten des Inhabers: Leopoldstraße 20, 80802 München;
   Sitz Kiel, Amtsgericht Kiel HRB 26289 KI; Kontakt support@taxi-teilen.de,
   kein Telefon). AGB und Datenschutz nennen denselben Betreiber, die drei
-  Seiten sind indexierbar. Datenschutz: Platzhalter füllen und als
-  Auftragsverarbeiter nennen: **Supabase** (Frankfurt), **Vercel**,
-  **Resend**, **Stripe**. Mit allen vier einen AV-Vertrag (DPA) abschließen —
-  jeweils im Dashboard unter Legal/Privacy anklickbar.
+  Seiten sind indexierbar. Datenschutz: am 20.12.2026 neu gefasst
+  (Stand: 20. Dezember 2026, passend zu den AGB „receipt-2“ und zum Code;
+  anwaltliche Prüfung steht aus, Punkt A4). Auftragsverarbeiter sind
+  **Supabase** (Frankfurt), **Vercel** und **Resend**; mit allen dreien einen
+  AV-Vertrag (DPA) abschließen, jeweils im Dashboard unter Legal/Privacy
+  anklickbar. **Stripe** (Stripe Payments Europe, Limited, und Stripe
+  Technology Europe, Limited) ist für die Zahlungsabwicklung überwiegend
+  selbst Verantwortlicher; das DPA von Stripe gilt nur, soweit Stripe
+  ausnahmsweise in unserem Auftrag verarbeitet. Aufsicht: BayLDA.
 - AGB: Fassung „receipt-2“ (Abrechnung nach Beleg, Regelversion 2) am
   19.12.2026 in `src/pages/AGB.tsx` veröffentlicht (Stand: 19. Dezember 2026,
   § 1 bis § 17, Anlage 1 Widerrufsbelehrung, Anlage 2 Muster-Widerrufsformular);
