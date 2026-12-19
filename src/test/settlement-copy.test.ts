@@ -129,6 +129,25 @@ describe("rider mails (P2, P10, Q5)", () => {
     expect(v1).toContain("Weniger als 24 Stunden vor Abfahrt: Stornierst du jetzt, rechnen wir deinen Platz");
   });
 
+  it("P2 with P17/P7 (merged): limits and booking details together, as stripe-webhook sends them", () => {
+    const ctx = { routeName: "Kiel → Hamburg Airport", departureLabel: "x", rideUrl: "https://x" };
+    const m = mails.join_confirmed_receipt(ctx, 5520, 4600, true, ONE, {
+      persons: 1, shareCents: 4000, feeCents: 600, bufferCents: 920, feePct: 15, termsVersion: "receipt-2",
+    });
+    const text = plain(m.text);
+    // gaps-a: Puffergrenze and Höchstbetrag der Nachzahlung, no ceiling at the upfront payment
+    expect(text).toContain("Kostet das Taxi mehr als 192,00 €, buchen wir höchstens 13,80 € nach.");
+    expect(text).not.toMatch(/zahlst du nie/);
+    // gaps-c: share, fee and buffer on lines of their own and the ride's AGB version
+    expect(text).toContain("Fahrtanteil für 1 Person");
+    expect(text).toContain("40,00 €");
+    expect(text).toContain("Servicegebühr TaxiTeilen, 15 %");
+    expect(text).toContain("6,00 €");
+    expect(text).toContain("9,20 €");
+    expect(text).toContain("/agb/receipt-2");
+    expect(`${m.subject}${text}`).not.toMatch(/[\u2013\u2014]|Obergrenze/);
+  });
+
   it("P10: late cancel, no-show and ride-fixed mails use the same wording; Q5 waiting time in the ride-fixed mail", () => {
     const ctx = { routeName: "r", departureLabel: "x", rideUrl: "https://x" };
     const late = plain(mails.cancelled_late_receipt(ctx, 5520, ONE).text);

@@ -265,7 +265,7 @@ async function defaultTopup(admin: Admin, stripe: Stripe, topup: TopupRow, ctx: 
     rideId: topup.ride_group_id, paymentId: topup.payment_id,
     detail: `Nachbelastung ${topup.amount_cents} Cent nach Fristablauf nicht bezahlt. ` +
       (ctx.config.advanceEnabled ? "Vorschuss an die Initiator:in im Rahmen des Budgets." : "Vorschuss ausgeschaltet.") +
-      (topup.failure_code === "not_notified" ? " Ohne vorherige Betragsmitteilung: kein Strike, bitte von Hand entscheiden." : ""),
+      (topup.failure_code === "not_notified" ? " Ohne vorherige Betragsmitteilung: keine Verwarnung, bitte von Hand entscheiden." : ""),
   }, { marker: `alert:topup_defaulted:${topup.id}` });
   return true;
 }

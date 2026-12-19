@@ -222,6 +222,9 @@ describe("published privacy policy (src/pages/Datenschutz.tsx)", () => {
   it("covers the processing the review found missing (gap P6)", () => {
     for (const s of [
       "Gruppenchat:",
+      // chat reports and removals (gap Q2, package B1; AGB § 11 Abs. 4 to 8)
+      "Meldest du eine Nachricht, speichern wir den Grund und deinen Hinweis.",
+      "den ursprünglichen Text bewahren wir auf, damit ein Widerspruch gegen die Entscheidung geprüft werden kann (§ 11 Abs. 8 der AGB)",
       "Gespeicherte Zahlungsart für eine Fahrt:",
       "Taxibelege:",
       "Einsprüche und Meldungen:",
