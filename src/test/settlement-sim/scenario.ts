@@ -30,6 +30,8 @@ export interface ReceiptRideOpts {
   /** reuse people from an earlier ride of the same world */
   initiator?: string;
   admin?: string;
+  /** card per rider booking (StripeSim: AVAILABLE_AT_ONCE_CARD is available at once) */
+  cards?: Array<string | undefined>;
 }
 
 /** Flag on, initiator accepts the terms, creates the ride, riders book and pay, lock at T-24 h, departure. */
@@ -49,7 +51,7 @@ export async function receiptRide(w: World, o: ReceiptRideOpts = {}): Promise<Ri
   const riders: string[] = [];
   for (const [i, n] of persons.entries()) {
     const rider = w.user(`Rider${i + 1}${o.initiator ? "b" : ""}`, { terms: true });
-    await w.joinAndPay(ride, rider, n);
+    await w.joinAndPay(ride, rider, n, o.cards?.[i]);
     riders.push(rider);
   }
   const setup = { ride, initiator, riders, admin, departure, persons };

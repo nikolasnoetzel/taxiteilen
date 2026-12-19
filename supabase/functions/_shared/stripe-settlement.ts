@@ -1,4 +1,4 @@
-// Receipt settlement: the money path in cron-payout (spec C.2 to C.4, C.6;
+// Receipt settlement: the money path in cron-payout (spec C.2 to C.4;
 // money math A.4 to A.7 in ./settlement.ts). Fixed-price rides never get here
 // (cron-payout selects them with settlement_model = 'fixed'); the one fixed
 // ride change, the resale cap of A.6, is applyFixedResaleCap below and is
@@ -10,15 +10,20 @@
 //     with a guarded update (`final_share_cents IS NULL`), capacity assertion
 //     sum(final_share) <= f * K. A frozen row is never recomputed.
 //  2. Refund half: lookup by metadata, dispute re-check, create with the key
-//     `settle-refund-<payment id>`, record id + status from the Refund object.
-//     Then refunds_done_at and the rider mails (once per payment).
+//     `settle-refund-<payment id>` (after a balance refusal
+//     `settle-refund-<payment id>-a<n>`), record id + status from the Refund
+//     object. Then refunds_done_at. Rider mails go out per booking (once per
+//     payment), also while another booking's refund waits.
 //  3. Transfer half (also needs Connect, no payout hold, initiator not
 //     blocked): transfer of final_share minus netted receivables, without
 //     source_transaction when the platform absorbed a manual refund (A.7).
-//     Only such a platform-funded transfer waits for the available balance
-//     (C.6 balance guard, per transfer); refunds and transfers with
-//     source_transaction never do. Then transfers_done_at and payout_sent.
+//     Then transfers_done_at and payout_sent.
 //  4. Both done: ride locked -> completed, settlement executing -> settled.
+//
+// Refunds and transfers with source_transaction never wait for the platform
+// balance; only movements funded from it wait, per item, under one lease
+// (_shared/platform-funds.ts, money_waits). The old ride-wide balance guard
+// (C.6) is gone (payout decoupling, 19.12.2026).
 //
 // Every step is idempotent (B.5): guarded DB writes, Stripe idempotency keys,
 // a Stripe lookup before every create. A failed read never reads as "nothing
@@ -40,7 +45,6 @@ import {
   transferIdempotencyKey,
 } from "./money.ts";
 import {
-  berlinDate,
   finalCharge,
   finalSeatShare,
   type RulesVersion,
@@ -61,6 +65,19 @@ import {
   sendOnce,
 } from "./stripe-settlement-notify.ts";
 import { paidTopupTransfersCents, runTopupsForRide, sendInitiatorTopupPayout } from "./settlement-topup-cron.ts";
+import {
+  alertPlatformBalance,
+  availableOnOf,
+  futureOrNull,
+  isBalanceRefusal,
+  noteMoneyWait,
+  openMoneyWaits,
+  PLATFORM_FUNDS_STRIPE_OPTIONS,
+  resolveMoneyWait,
+  settlementRefundKey,
+  syncSettlementRefundWait,
+  withPlatformFunds,
+} from "./platform-funds.ts";
 import { endMandate } from "./stripe-topup.ts";
 
 /** Executing settlements per run (each costs a few Stripe calls per payment). */
@@ -95,6 +112,12 @@ export interface SettlementPaymentRow extends PaymentRow {
   topup_fee_cents?: number | null;
   topup_waived_cents?: number | null;
   topup_notified_cents?: number | null;
+  /** when the booking's charge becomes available at Stripe (balance transaction) */
+  charge_available_on?: string | null;
+  /** attempt of the settlement refund's idempotency key (1 = the old key) */
+  settlement_refund_attempt?: number | null;
+  /** pending_reason of the recorded Refund (null = not pending) */
+  settlement_refund_pending_reason?: string | null;
 }
 
 /**
@@ -191,22 +214,26 @@ export interface SettlementRunResults {
   settlements_started: number;
   settled: number;
   waiting_for_settlement: number;
-  waiting_for_balance: number;
   settlement_paused: number;
   settlement_refunds: number;
   settlement_refunds_recovered: number;
   settlement_refund_errors: number;
+  /** refunds Stripe refused for lack of balance (retried next tick under a new attempt key) */
+  settlement_refunds_waiting_balance: number;
   settlement_blocked_chargeback: number;
   settlement_transfers: number;
   settlement_transfer_errors: number;
+  /** transfers that wait for the platform balance (pre-check or Stripe refusal) */
+  settlement_transfers_waiting_balance: number;
   settlement_errors: number;
 }
 
 export function emptySettlementResults(): SettlementRunResults {
   return {
-    settlements_started: 0, settled: 0, waiting_for_settlement: 0, waiting_for_balance: 0, settlement_paused: 0,
+    settlements_started: 0, settled: 0, waiting_for_settlement: 0, settlement_paused: 0,
     settlement_refunds: 0, settlement_refunds_recovered: 0, settlement_refund_errors: 0,
-    settlement_blocked_chargeback: 0, settlement_transfers: 0, settlement_transfer_errors: 0, settlement_errors: 0,
+    settlement_refunds_waiting_balance: 0, settlement_blocked_chargeback: 0, settlement_transfers: 0,
+    settlement_transfer_errors: 0, settlement_transfers_waiting_balance: 0, settlement_errors: 0,
   };
 }
 
@@ -493,7 +520,7 @@ export async function bookCorrectionReceivable(
  * expired): the payment is 'refunded' and never transferred. Guarded on the
  * held statuses. A settlement refund still waiting to be created (pending,
  * no Refund id) is not needed any more: not_needed_refunded, so it neither
- * holds up refunds_done_at nor counts in the balance guard (C.6).
+ * holds up refunds_done_at nor is reserved any more.
  */
 async function markRefundedByHand(admin: Admin, payment: SettlementPaymentRow, rideId: string): Promise<void> {
   const { error } = await admin
@@ -561,122 +588,6 @@ async function chargebackLost(admin: Admin, stripe: Stripe, payment: SettlementP
       detail: "Die Bank hat die Zahlung zurückgebucht, der Anteil war aber schon an die Initiator:in ausgezahlt. Bitte von Hand klären.",
     }, { marker: `alert:chargeback_lost:${payment.id}` });
   }
-}
-
-// ---------------------------------------------------------------------------
-// C.6 balance guard
-// ---------------------------------------------------------------------------
-
-/** EUR available on the platform balance. */
-export async function availableEurCents(stripe: Stripe): Promise<number> {
-  const balance = await stripe.balance.retrieve();
-  return (balance.available ?? [])
-    .filter((b: { currency: string; amount: number }) => b.currency === "eur")
-    .reduce((sum: number, b: { amount: number }) => sum + b.amount, 0);
-}
-
-/**
- * C.6 money the platform balance must still cover for executing settlements:
- * pending settlement refunds without a Refund yet (on executing rides, of
- * payments whose money is still with us or already transferred), and
- * transfers that cannot use source_transaction (platform_absorbed > 0) not
- * made yet. Reporting only: since the E2E fixes neither the start of a
- * settlement nor its refunds wait on this sum. Stripe holds a card refund
- * as pending until the balance covers it, and a transfer with
- * source_transaction uses its charge, so only a platform-funded transfer
- * waits (balanceFundingGate, per transfer).
- */
-export async function committedSettlementCents(admin: Admin): Promise<number> {
-  const { data: executing, error: executingError } = await admin
-    .from("ride_settlements")
-    .select("ride_group_id")
-    .eq("status", "executing");
-  if (executingError) throw new Error(`executing settlements lookup failed: ${executingError.message}`);
-  const executingIds = ((executing ?? []) as Array<{ ride_group_id: string }>).map((r) => r.ride_group_id);
-  const { data: refunds, error } = executingIds.length === 0
-    ? { data: [], error: null }
-    : await admin
-      .from("payments")
-      .select("settlement_refund_cents")
-      .in("ride_group_id", executingIds)
-      .in("status", [...HELD_STATUSES, "transferred"])
-      .eq("settlement_refund_status", "pending")
-      .is("stripe_settlement_refund_id", null);
-  if (error) throw new Error(`pending settlement refunds lookup failed: ${error.message}`);
-  // Amendment 16: one funding predicate (needsPlatformFunding) for every
-  // base transfer that cannot use its charge as source_transaction.
-  const { data: absorbed, error: absorbedError } = await admin
-    .from("payments")
-    .select("amount_cents, final_share_cents, settlement_refund_cents, topup_cents, topup_share_cents, prior_refunded_cents, platform_absorbed_cents")
-    .not("final_share_cents", "is", null)
-    .in("status", HELD_STATUSES);
-  if (absorbedError) throw new Error(`absorbed transfers lookup failed: ${absorbedError.message}`);
-  // Advances and waivers of top-ups come from the platform balance too (C.5).
-  const { data: reserved, error: reservedError } = await admin
-    .from("settlement_topup_transfers")
-    .select("amount_cents")
-    .in("kind", ["advance", "waive"])
-    .eq("status", "pending");
-  if (reservedError) throw new Error(`top-up reservations lookup failed: ${reservedError.message}`);
-  const sum = (rows: Array<Record<string, number | null>> | null, key: string) =>
-    (rows ?? []).reduce((s, r) => s + (r[key] ?? 0), 0);
-  const funded = ((absorbed ?? []) as SettlementPaymentRow[])
-    .filter((p) => needsPlatformFunding(p))
-    .reduce((s, p) => s + baseShareCents(p), 0);
-  return sum(refunds as Array<Record<string, number | null>>, "settlement_refund_cents") + funded +
-    sum(reserved as Array<Record<string, number | null>>, "amount_cents");
-}
-
-/** balance_low at most once per Europe/Berlin day (marker on the first ride that waits). */
-async function alertBalanceLow(admin: Admin, rideId: string, needed: number, available: number, now: Date): Promise<void> {
-  const marker = `alert:balance_low:${berlinDate(now)}`;
-  const { data, error } = await admin.from("ride_group_events").select("ride_group_id")
-    .in("event", [marker, `${marker}:logged`]).limit(1);
-  if (error) {
-    console.error("balance_low marker lookup failed", { error: error.message });
-    return;
-  }
-  if ((data ?? []).length > 0) return;
-  await sendMoneyAlert(admin, "balance_low", {
-    rideId,
-    detail: `Eine Überweisung aus dem Plattform-Guthaben (ohne zugehörige Zahlung) braucht ${needed} Cent, verfügbar sind ${available} Cent. ` +
-      "Sie wartet, bis das Guthaben reicht. Erstattungen und die übrigen Überweisungen laufen weiter. " +
-      "Plattform-Auszahlungen müssen auf manuell stehen.",
-  }, { marker });
-}
-
-/**
- * C.6 per transfer (since the E2E fixes): the available EUR balance is read
- * once per ride run, on the first transfer that needs it, and every funded
- * transfer is subtracted from it. Too little: the transfer waits (counted,
- * balance_low alert once a day). Balance not readable: it waits as well.
- */
-export function balanceFundingGate(
-  admin: Admin,
-  stripe: Stripe,
-  rideId: string,
-  results: SettlementRunResults,
-  now: Date,
-): FundingGate {
-  let available: number | null = null;
-  return async (amountCents: number) => {
-    if (available == null) {
-      try {
-        available = await availableEurCents(stripe);
-      } catch (err) {
-        console.error("Platform balance not readable: funded transfer waits", { ride: rideId, error: (err as Error).message });
-        results.waiting_for_balance++;
-        return false;
-      }
-    }
-    if (available < amountCents) {
-      results.waiting_for_balance++;
-      await alertBalanceLow(admin, rideId, amountCents, available, now);
-      return false;
-    }
-    available -= amountCents;
-    return true;
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -766,23 +677,14 @@ async function syncReceivable(admin: Admin, receivableId: string): Promise<void>
 // C.2 step 9: the transfer of one frozen payment
 // ---------------------------------------------------------------------------
 
-export type SettlementTransferOutcome = "created" | "recovered" | "zero" | "skipped" | "waiting_for_balance";
-
-/**
- * C.6 per transfer: true when the platform balance can pay a transfer
- * without source_transaction of this many cents now (it reserves them for
- * the rest of the run). False: the transfer waits, nothing is created.
- */
-export type FundingGate = (amountCents: number) => Promise<boolean>;
+export type SettlementTransferOutcome = "created" | "recovered" | "zero" | "skipped" | "waiting_balance";
 
 /**
  * transferShare for receipt rides: amount = final_share - netted receivables,
  * metadata kind 'settlement', source_transaction only when the charge still
  * holds the share (platform_absorbed = 0). A transfer of 0 is recorded as
  * transferred without a Stripe call. Same lookup-before-create and the same
- * idempotency key as money.ts transferShare. A transfer that must come from
- * the platform balance asks `fundingGate` first and waits
- * ('waiting_for_balance') while the available balance is too small.
+ * idempotency key as money.ts transferShare.
  */
 export async function transferSettlementShare(
   admin: Admin,
@@ -790,7 +692,6 @@ export async function transferSettlementShare(
   payment: SettlementPaymentRow,
   destinationAccount: string,
   initiatorId: string,
-  fundingGate?: FundingGate,
 ): Promise<SettlementTransferOutcome> {
   const current = await readPaymentRow(admin, payment.id);
   if (!current || current.status !== payment.status || !HELD_STATUSES.includes(current.status)) {
@@ -844,26 +745,60 @@ export async function transferSettlementShare(
     return "zero";
   }
 
-  const absorbed = needsPlatformFunding(current);
-  if (absorbed && fundingGate && !(await fundingGate(amount))) return "waiting_for_balance";
-  const transfer = await stripe.transfers.create(
-    {
-      amount,
-      currency: "eur",
-      destination: destinationAccount,
-      transfer_group: current.ride_group_id,
-      ...(current.stripe_charge_id && !absorbed ? { source_transaction: current.stripe_charge_id } : {}),
-      metadata: {
-        payment_id: current.id,
-        ride_group_id: current.ride_group_id,
-        kind: "settlement",
-        ...(netted > 0 ? { netted_cents: String(netted) } : {}),
-      },
+  // Sourced transfers (the charge still holds the share) never wait for the
+  // platform balance. Only a transfer without source_transaction is paid from
+  // the available platform balance: it runs under the platform-funds lease and
+  // only when the free balance covers it (payout decoupling, D4).
+  const sourced = !!current.stripe_charge_id && !needsPlatformFunding(current);
+  const params = (row: SettlementPaymentRow) => ({
+    amount,
+    currency: "eur",
+    destination: destinationAccount,
+    transfer_group: row.ride_group_id,
+    ...(sourced ? { source_transaction: row.stripe_charge_id as string } : {}),
+    metadata: {
+      payment_id: row.id,
+      ride_group_id: row.ride_group_id,
+      kind: "settlement",
+      ...(netted > 0 ? { netted_cents: String(netted) } : {}),
     },
-    { idempotencyKey: transferIdempotencyKey(current) },
-  );
-  await recordTransfer(admin, current, transfer);
-  return "created";
+  });
+  if (sourced) {
+    const transfer = await stripe.transfers.create(params(current), { idempotencyKey: transferIdempotencyKey(current) });
+    await recordTransfer(admin, current, transfer);
+    return "created";
+  }
+
+  const gate = await withPlatformFunds(admin, stripe, {
+    kind: "settlement_transfer", itemId: current.id, rideId: current.ride_group_id, amountCents: amount,
+    excludePaymentId: current.id,
+  }, async (): Promise<SettlementTransferOutcome> => {
+    // Amendment 7: another worker may have moved this payment while we waited
+    // for the lease (a refund landed, a transfer under another key). Re-read,
+    // look up again and build the key from the re-read row.
+    const again = await readPaymentRow(admin, current.id);
+    if (!again || again.status !== current.status || again.updated_at !== current.updated_at) {
+      console.warn("Settlement transfer skipped: payment changed while waiting for the platform funds lease", {
+        payment: current.id, read: current.status, now: again?.status ?? null,
+      });
+      return "skipped";
+    }
+    const found = await findTransferForPayment(stripe, again);
+    if (found) {
+      await recordTransfer(admin, again, found);
+      if (found.reversed) {
+        throw new Error(`transfer ${found.id} for payment ${again.id} exists but was reversed: decide by hand`);
+      }
+      return "recovered";
+    }
+    const transfer = await stripe.transfers.create(params(again), {
+      idempotencyKey: transferIdempotencyKey(again), ...PLATFORM_FUNDS_STRIPE_OPTIONS,
+    });
+    await recordTransfer(admin, again, transfer);
+    return "created";
+  }, new Date());
+  if (gate.status === "waiting") return "waiting_balance";
+  return gate.value;
 }
 
 // ---------------------------------------------------------------------------
@@ -1006,16 +941,15 @@ export interface ChargeTerms {
   topupMinCents: number;
 }
 
-/** Frozen amounts of a booking with X = 0 (preview for the capacity check and the balance guard). */
+/** Frozen amounts of a booking with X = 0 (preview for the capacity check). */
 function previewBookings(
   allocation: AllocationRow[],
   amounts: Map<string, number>,
   seatShareCents: number,
   feePct: number,
   terms: ChargeTerms,
-): { finalShares: number[]; refunds: number } {
+): { finalShares: number[] } {
   const finalShares: number[] = [];
-  let refunds = 0;
   for (const a of allocation) {
     if (!HELD_STATUSES.includes(a.payment_status)) continue;
     const amount = amounts.get(a.payment_id);
@@ -1031,17 +965,15 @@ function previewBookings(
       topupMinCents: terms.topupMinCents,
     });
     finalShares.push(fc.final_share_cents);
-    refunds += fc.settlement_refund_cents;
   }
-  return { finalShares, refunds };
+  return { finalShares };
 }
 
 /**
  * Transition 14 with its preconditions: amounts explainable, capacity (A.4).
- * Returns the executing row, or null when the ride waits (counted) or was
- * escalated. The platform balance is no precondition any more (C.6 moved to
- * the transfer half): refunds go out right away, Stripe holds a card refund
- * as pending while the available balance is short.
+ * The platform balance plays no part (payout decoupling): refunds and sourced
+ * transfers do not need it, platform-funded items wait per item. Returns the
+ * executing row, or null when the ride waits (counted) or was escalated.
  */
 async function startSettlement(
   admin: Admin,
@@ -1152,6 +1084,9 @@ async function executeSettlement(
     results.settlement_paused++;
     return;
   }
+  // Items of this ride that wait for the platform balance (keys `${kind}:${id}`);
+  // the refund and transfer steps add and remove keys as they go.
+  const waits = await openMoneyWaits(admin, rideId);
 
   const allocation = await resaleAllocation(admin, rideId);
   const allocationById = new Map(allocation.map((a) => [a.payment_id, a]));
@@ -1263,7 +1198,7 @@ async function executeSettlement(
     const p = entry.payment;
     if (p.status === "refunded" || p.final_share_cents == null) continue;
     try {
-      entry.payment = await refundStep(admin, stripe, rideId, p, results);
+      entry.payment = await refundStep(admin, stripe, rideId, p, results, waits);
     } catch (err) {
       results.settlement_refund_errors++;
       console.error("Settlement refund step failed: retried next run (lookup first)", {
@@ -1299,14 +1234,14 @@ async function executeSettlement(
     current = (await readSettlement(admin, rideId)) ?? current;
   }
   // Result and payout mails are retried while the settlement is executing;
-  // completion below waits for them (bounded by MAIL_RETRY_HOURS).
+  // completion below waits for them (bounded by MAIL_RETRY_HOURS). Rider
+  // results go out per booking (payout decoupling D8): a booking whose refund
+  // waits for the platform balance does not hold up the others' mails.
   let mailsOwed = false;
-  if (current.refunds_done_at) {
-    if (!(await sendRiderResults(admin, rideId, current, settle.map((e) => e.payment)))) mailsOwed = true;
-  }
+  if (!(await sendRiderResults(admin, rideId, current, settle.map((e) => e.payment), waits))) mailsOwed = true;
 
   // ---- 3. Transfer half --------------------------------------------------
-  const transfersDone = await transferHalf(admin, stripe, deps, ride, current, settle, results);
+  const transfersDone = await transferHalf(admin, stripe, deps, ride, current, settle, results, waits);
   current = (await readSettlement(admin, rideId)) ?? current;
   if (transfersDone && !current.transfers_done_at) {
     const res = await transition(admin, rideId, ["executing"], "executing", { transfers_done_at: new Date().toISOString() }, current.version);
@@ -1412,7 +1347,10 @@ async function freezePayment(
 ): Promise<SettlementPaymentRow | null> {
   const chargeId = await chargeIdOf(stripe, payment);
   if (!chargeId) throw new Error(`payment ${payment.id} has no charge: cannot be settled`);
-  const charge = await stripe.charges.retrieve(chargeId);
+  // The balance transaction says when Stripe makes the charge available
+  // (charge_available_on: reserved balance, rider and initiator dates).
+  const charge = await stripe.charges.retrieve(chargeId, { expand: ["balance_transaction"] });
+  const availableOn = availableOnOf(charge as { balance_transaction?: unknown });
   if (charge.refunded || charge.amount_refunded >= payment.amount_cents) {
     await markRefundedByHand(admin, payment, rideId);
     return null;
@@ -1476,6 +1414,7 @@ async function freezePayment(
         }
         : {}),
       ...(payment.stripe_charge_id ? {} : { stripe_charge_id: chargeId }),
+      ...(availableOn ? { charge_available_on: availableOn } : {}),
     })
     .eq("id", payment.id)
     .is("final_share_cents", null)
@@ -1518,6 +1457,51 @@ export async function ensureTopupRows(admin: Admin, rideId: string, payments: Se
   return due.length;
 }
 
+/**
+ * Parameters of a settlement refund create. Amendment 4: attempt 1 sends
+ * exactly the parameters of the code before the payout decoupling (Stripe
+ * compares them under the same idempotency key); later attempts add
+ * metadata.attempt under their own key.
+ */
+export function settlementRefundParams(
+  chargeId: string,
+  amount: number,
+  paymentId: string,
+  rideId: string,
+  attempt: number,
+): { charge: string; amount: number; reason: "requested_by_customer"; metadata: Record<string, string> } {
+  return {
+    charge: chargeId,
+    amount,
+    reason: "requested_by_customer",
+    metadata: attempt <= 1
+      ? { kind: "settlement", payment_id: paymentId, ride_group_id: rideId }
+      : { kind: "settlement", payment_id: paymentId, ride_group_id: rideId, attempt: String(attempt) },
+  };
+}
+
+/** pending_reason of a Refund as stored (null when not pending). */
+export function refundPendingReason(refund: Pick<Stripe.Refund, "status"> & { pending_reason?: string | null }): string | null {
+  if (refund.status !== "pending") return null;
+  const r = refund.pending_reason;
+  return r === "charge_pending" || r === "insufficient_funds" ? r : "processing";
+}
+
+/**
+ * After a definite balance refusal: the next try uses attempt + 1 (a new
+ * idempotency key; Stripe replays the cached refusal under the old one). CAS
+ * on the attempt; not applied (another run bumped, refund recorded) is fine.
+ */
+async function bumpRefundAttempt(admin: Admin, paymentId: string, attempt: number): Promise<void> {
+  const { error } = await admin.from("payments")
+    .update({ settlement_refund_attempt: Math.min(attempt + 1, 1000) })
+    .eq("id", paymentId)
+    .eq("settlement_refund_attempt", attempt)
+    .eq("settlement_refund_status", "pending")
+    .is("stripe_settlement_refund_id", null);
+  if (error) console.error("settlement refund attempt not bumped (the same key is retried)", { payment: paymentId, error: error.message });
+}
+
 /** C.2 steps 4 to 7 (and the blocked_chargeback re-check, the webhook's fallback). */
 async function refundStep(
   admin: Admin,
@@ -1525,6 +1509,7 @@ async function refundStep(
   rideId: string,
   payment: SettlementPaymentRow,
   results: SettlementRunResults,
+  waits: Set<string> = new Set(),
 ): Promise<SettlementPaymentRow> {
   const status = payment.settlement_refund_status;
   const chargeId = payment.stripe_charge_id ?? await chargeIdOf(stripe, payment);
@@ -1542,7 +1527,7 @@ async function refundStep(
       await setRefundStatus(admin, payment.id, "pending");
       const fresh = await reread();
       if (fresh.settlement_refund_status !== "pending") return fresh;
-      return await refundStep(admin, stripe, rideId, fresh, results);
+      return await refundStep(admin, stripe, rideId, fresh, results, waits);
     }
     results.settlement_blocked_chargeback++;
     return payment;
@@ -1589,16 +1574,14 @@ async function refundStep(
       }, { marker: `alert:blocked_chargeback:${payment.id}` });
       return await reread();
     }
-    // Step 6: create under the payment's key.
+    // Step 6: create under the payment's key (attempt 1: the old key). No
+    // balance pre-check: Stripe nets a refund of a pending charge against it
+    // or holds it as pending; only a definite refusal waits (below).
+    const attempt = Math.max(1, payment.settlement_refund_attempt ?? 1);
     try {
       refund = await stripe.refunds.create(
-        {
-          charge: chargeId,
-          amount,
-          reason: "requested_by_customer",
-          metadata: { kind: "settlement", payment_id: payment.id, ride_group_id: rideId },
-        },
-        { idempotencyKey: `settle-refund-${payment.id}` },
+        settlementRefundParams(chargeId, amount, payment.id, rideId, attempt),
+        { idempotencyKey: settlementRefundKey(payment.id, attempt) },
       );
     } catch (err) {
       if (isChargeDisputedError(err)) {
@@ -1610,15 +1593,34 @@ async function refundStep(
         await markRefundedByHand(admin, payment, rideId);
         return await reread();
       }
+      if (isBalanceRefusal(err, "refund")) {
+        // Only this booking waits; the next tick looks up first and retries
+        // under the next attempt key. Counted as a wait, not as an error.
+        const now = new Date();
+        await bumpRefundAttempt(admin, payment.id, attempt);
+        await noteMoneyWait(admin, {
+          kind: "settlement_refund", itemId: payment.id, rideId, reason: "stripe_balance_refused",
+          amountCents: amount, expectedAt: futureOrNull(payment.charge_available_on, now),
+        });
+        waits.add(`settlement_refund:${payment.id}`);
+        await alertPlatformBalance(admin, rideId, { kind: "settlement_refund", amountCents: amount, reason: "stripe_balance_refused" }, now);
+        results.settlement_refunds_waiting_balance++;
+        return await reread();
+      }
       throw err; // stays pending without id: the next run looks up first
     }
     results.settlement_refunds++;
   }
 
-  // Step 7: record id and status from the Refund object.
+  // Step 7: record id, status and pending_reason from the Refund object.
+  const reason = refundPendingReason(refund as Stripe.Refund & { pending_reason?: string | null });
   const { data: recorded, error } = await admin
     .from("payments")
-    .update({ stripe_settlement_refund_id: refund.id, settlement_refunded_at: new Date().toISOString() })
+    .update({
+      stripe_settlement_refund_id: refund.id,
+      settlement_refunded_at: new Date().toISOString(),
+      settlement_refund_pending_reason: reason,
+    })
     .eq("id", payment.id)
     .eq("settlement_refund_status", "pending")
     .is("stripe_settlement_refund_id", null)
@@ -1641,6 +1643,14 @@ async function refundStep(
       await alertRefundFailed(admin, rideId, payment.id, refund);
     }
   }
+  // Amendment 1: the wait follows the row (Stripe holds the refund for lack of
+  // balance: open; anything else: closed). One SQL function for cron and webhook.
+  const key = `settlement_refund:${payment.id}`;
+  if (reason === "insufficient_funds" || waits.has(key)) {
+    const sync = await syncSettlementRefundWait(admin, payment.id, rideId, amount, new Date());
+    if (sync.open) waits.add(key);
+    else waits.delete(key);
+  }
   return await reread();
 }
 
@@ -1660,11 +1670,22 @@ export async function alertRefundFailed(admin: Admin, rideId: string, paymentId:
 export const MAIL_RETRY_HOURS = 6;
 
 /**
- * settlement_result_rider once per payment, after refunds_done_at (C.2 step 8).
+ * settlement_result_rider once per payment, as soon as that booking's refund
+ * half is done for now (C.2 step 8; per booking since the payout decoupling):
+ * refund created, nothing to refund, or the refund waits for the platform
+ * balance (open money_waits row: the "waiting" variant with the date on which
+ * the booking's charge becomes available). A pending refund without id and
+ * without a wait (transient Stripe error) is not mailed yet.
  * False while a mail that can go out is still unsent (its enqueue failed and
  * the marker was released): the caller keeps the settlement executing.
  */
-async function sendRiderResults(admin: Admin, rideId: string, s: ExecSettlement, payments: SettlementPaymentRow[]): Promise<boolean> {
+async function sendRiderResults(
+  admin: Admin,
+  rideId: string,
+  s: ExecSettlement,
+  payments: SettlementPaymentRow[],
+  waits: Set<string> = new Set(),
+): Promise<boolean> {
   const v2 = settlementVersion(s) === 2;
   // v2: a booking with a top-up gets its result once the top-up is charged
   // off-session ("nachgebucht"); a link payment gets topup_paid_rider instead.
@@ -1676,11 +1697,14 @@ async function sendRiderResults(admin: Admin, rideId: string, s: ExecSettlement,
       offSessionPaid.set(t.payment_id, t.status === "succeeded" && t.paid_via === "off_session");
     }
   }
-  const mailable = payments.filter((p) =>
-    p.status !== "refunded" && p.final_share_cents != null &&
-    ["none", "pending", "succeeded", "manual_paid"].includes(p.settlement_refund_status ?? "") &&
-    ((p.topup_cents ?? 0) === 0 || offSessionPaid.get(p.id) === true)
-  );
+  const mailable = payments.filter((p) => {
+    if (p.status === "refunded" || p.final_share_cents == null) return false;
+    if ((p.topup_cents ?? 0) !== 0 && offSessionPaid.get(p.id) !== true) return false;
+    const st = p.settlement_refund_status ?? "";
+    if (["none", "succeeded", "manual_paid"].includes(st)) return true;
+    if (st !== "pending") return false;
+    return !!p.stripe_settlement_refund_id || waits.has(`settlement_refund:${p.id}`);
+  });
   if (mailable.length === 0) return true;
   const sent = await markersWithPrefix(admin, rideId, "settlement_result_rider:");
   const todo = mailable.filter((p) => !sent.has(`settlement_result_rider:${p.id}`));
@@ -1689,9 +1713,12 @@ async function sendRiderResults(admin: Admin, rideId: string, s: ExecSettlement,
   const { emailCtx } = await loadGroup(admin, rideId);
   const counted = s.counted_amount_cents ?? Math.min(s.approved_amount_cents ?? 0, v2 ? s.r_max_cents ?? s.r_cap_cents : s.r_cap_cents);
   let unsent = 0;
+  const now = new Date();
   for (const p of todo) {
     const to = profiles.get(p.user_id)?.email;
     if (!to) continue;
+    const waiting = p.settlement_refund_status === "pending" && (!p.stripe_settlement_refund_id ||
+      ["charge_pending", "insufficient_funds"].includes(p.settlement_refund_pending_reason ?? ""));
     const queued = await sendOnce(admin, rideId, `settlement_result_rider:${p.id}`, to, "settlement_result_rider", [emailCtx, rideId, {
       totalCents: s.approved_total_cents,
       sharedCents: s.approved_amount_cents ?? counted,
@@ -1708,14 +1735,16 @@ async function sendRiderResults(admin: Admin, rideId: string, s: ExecSettlement,
       topupFeeCents: p.topup_fee_cents ?? 0,
       upfrontCents: p.amount_cents,
       rMaxCents: s.r_max_cents ?? null,
+      refundState: waiting ? "waiting" : "sent",
+      refundExpectedOn: futureOrNull(p.charge_available_on, now),
     }]);
     if (!queued) unsent++;
   }
   if (unsent === 0 || !hasTemplate("settlement_result_rider")) return true;
   // sendOnce is also false when another run holds the marker (sent there):
   // only a payment whose marker is missing still owes its mail.
-  const now = await markersWithPrefix(admin, rideId, "settlement_result_rider:");
-  return todo.every((p) => !profiles.get(p.user_id)?.email || now.has(`settlement_result_rider:${p.id}`));
+  const marked = await markersWithPrefix(admin, rideId, "settlement_result_rider:");
+  return todo.every((p) => !profiles.get(p.user_id)?.email || marked.has(`settlement_result_rider:${p.id}`));
 }
 
 /** Why transfers must not run right now, or null (payoutHold of cron-payout plus the receipt gates). */
@@ -1736,6 +1765,7 @@ async function transferHalf(
   s: ExecSettlement,
   settle: PaymentPlanEntry[],
   results: SettlementRunResults,
+  waits: Set<string> = new Set(),
 ): Promise<boolean> {
   const open = settle.map((e) => e.payment).filter((p) => p.status !== "refunded" && p.status !== "transferred");
   if (open.length === 0) return true;
@@ -1776,28 +1806,50 @@ async function transferHalf(
   }
   account ??= "none";
 
-  // C.6: only a transfer without source_transaction waits for the balance.
-  const fundingGate = balanceFundingGate(admin, stripe, ride.id, results, deps.now?.() ?? new Date());
   for (const payment of ready) {
     const hold = await transferHold(admin, ride.id);
     if (hold) {
       console.warn("Settlement transfers stopped mid-run", { ride: ride.id, hold });
       return false;
     }
+    const waitKey = `settlement_transfer:${payment.id}`;
     try {
-      const outcome = await transferSettlementShare(admin, stripe, payment, account, ride.initiator_id, fundingGate);
+      const outcome = await transferSettlementShare(admin, stripe, payment, account, ride.initiator_id);
       if (outcome === "created" || outcome === "zero") results.settlement_transfers++;
-      if (outcome === "skipped" || outcome === "waiting_for_balance") allDone = false;
+      if (outcome === "skipped") allDone = false;
+      if (outcome === "waiting_balance") {
+        // Platform-funded transfer: free balance too small (or lease busy). Only this payment waits.
+        results.settlement_transfers_waiting_balance++;
+        allDone = false;
+      } else if (outcome !== "skipped" && waits.has(waitKey)) {
+        await resolveMoneyWait(admin, "settlement_transfer", payment.id);
+        waits.delete(waitKey);
+      }
     } catch (err) {
       console.error("Settlement transfer failed", { ride: ride.id, payment: payment.id, error: (err as Error).message });
+      // transfer_failed rotates the idempotency key (updated_at) for the retry.
       const { error: failError } = await admin
         .from("payments")
         .update({ status: "transfer_failed" })
         .eq("id", payment.id)
         .eq("status", payment.status);
       if (failError) console.error("Could not mark transfer_failed", { payment: payment.id, error: failError.message });
-      results.settlement_transfer_errors++;
       allDone = false;
+      if (isBalanceRefusal(err, "transfer")) {
+        // Stripe needs available balance for this one (e.g. a source charge
+        // that is already settled): only this payment waits, counted as a wait.
+        const now = new Date();
+        const amount = payment.final_share_cents != null ? baseShareCents(payment) : 0;
+        results.settlement_transfers_waiting_balance++;
+        await noteMoneyWait(admin, {
+          kind: "settlement_transfer", itemId: payment.id, rideId: ride.id, reason: "stripe_balance_refused",
+          amountCents: amount, expectedAt: futureOrNull(payment.charge_available_on, now),
+        });
+        waits.add(waitKey);
+        await alertPlatformBalance(admin, ride.id, { kind: "settlement_transfer", amountCents: amount, reason: "stripe_balance_refused" }, now);
+      } else {
+        results.settlement_transfer_errors++;
+      }
     }
   }
   return allDone;
@@ -1826,7 +1878,7 @@ async function sendPayoutSent(admin: Admin, ride: RideRow, s: ExecSettlement, f:
   const paidIds = rows.map((t) => t.payment_id);
   const { data: paidRows, error: paidError } = await admin
     .from("payments")
-    .select("id, final_share_cents, topup_share_cents")
+    .select("id, final_share_cents, topup_share_cents, charge_available_on")
     .in("id", paidIds);
   if (paidError) {
     console.error("payout_sent skipped: payments lookup failed", { ride: ride.id, error: paidError.message });
@@ -1848,6 +1900,15 @@ async function sendPayoutSent(admin: Admin, ride: RideRow, s: ExecSettlement, f:
   if (!to || !hasTemplate("payout_sent_receipt")) return true;
   const { emailCtx } = await loadGroup(admin, ride.id);
   const counted = s.counted_amount_cents ?? Math.min(s.approved_amount_cents ?? 0, s.r_cap_cents);
+  // The day Stripe frees the money on the initiator's account: the latest
+  // available_on of the paid bookings' charges, when it lies ahead.
+  const amountById = new Map(rows.map((t) => [t.payment_id, t.amount_cents]));
+  const availableOn = futureOrNull(((paidRows ?? []) as Array<{ id: string; charge_available_on?: string | null }>)
+    .filter((p) => (amountById.get(p.id) ?? 0) > 0)
+    .map((p) => p.charge_available_on ?? null)
+    .filter((v): v is string => !!v)
+    .sort()
+    .at(-1) ?? null, new Date());
   if (await sendOnce(admin, ride.id, "payout_sent_receipt", to, "payout_sent_receipt", [emailCtx, total, {
     totalCents: s.decision === "settle_no_receipt" ? null : s.approved_total_cents,
     countedCents: counted,
@@ -1855,6 +1916,7 @@ async function sendPayoutSent(admin: Admin, ride: RideRow, s: ExecSettlement, f:
     paidSeats,
     nettedCents: netted,
     topupShareCents: topupShare,
+    availableOn,
   }])) return true;
   // False from sendOnce: another run holds the marker (sent), or the enqueue
   // failed and the marker was released (owed).

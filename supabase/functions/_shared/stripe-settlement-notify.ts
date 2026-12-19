@@ -167,10 +167,12 @@ export interface MoneyAlertInfo {
   paymentId?: string | null;
   /** Plain-text detail for the admin (codes and amounts only, no personal data). */
   detail: string;
+  /** Further lines after the detail, each at most 300 characters (the template cuts longer lines). */
+  notes?: string[];
 }
 
 export const MONEY_ALERT_TITLES: Record<MoneyAlertKind, string> = {
-  balance_low: "Guthaben reicht nicht für eine Überweisung aus dem Plattform-Guthaben",
+  balance_low: "Plattform-Guthaben reicht nicht",
   settlement_refund_failed: "Abrechnungs-Erstattung fehlgeschlagen",
   capacity_invariant: "Abrechnung gestoppt: mehr Plätze bezahlt als angeboten",
   settlement_amount_invalid: "Abrechnung gestoppt: Betrag fehlt oder passt nicht",
@@ -218,6 +220,7 @@ export function moneyAlertLines(kind: MoneyAlertKind, info: MoneyAlertInfo): str
   return [
     MONEY_ALERT_TITLES[kind],
     info.detail,
+    ...(info.notes ?? []),
     ...(info.rideId ? [`Fahrt: ${info.rideId}`] : []),
     ...(info.paymentId ? [`Zahlung: ${info.paymentId}`] : []),
     `Code: ${kind}`,

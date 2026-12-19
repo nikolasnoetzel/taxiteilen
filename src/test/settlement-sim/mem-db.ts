@@ -19,6 +19,7 @@ import {
   settlementTerms,
   type SettlementStatus,
 } from "../../../supabase/functions/_shared/settlement";
+import { PLATFORM_FUNDS_RPCS, platformFundsRpc, type MirrorDb } from "../platform-funds-mirror";
 
 export type Row = Record<string, any>;
 export type DbError = { message: string; code?: string; details?: string };
@@ -32,7 +33,9 @@ const DEFAULTS: Record<string, Record<string, unknown>> = {
   // reminder_emails: 20261213100000_account (NOT NULL DEFAULT true)
   profiles: { created_at: NOW, updated_at: NOW, stripe_connect_onboarding_complete: false, is_admin: false, reminder_emails: true },
   ride_groups: { status: "open", created_at: NOW, updated_at: NOW, seats_total: 4, settlement_model: "fixed", fee_pct: 15, buffer_pct: 0, vehicle_class: "standard" },
-  payments: { currency: "eur", status: "requires_payment", created_at: NOW, updated_at: NOW, buffer_cents: 0 },
+  // settlement_refund_attempt: 20261219100000_payout_decoupling (NOT NULL DEFAULT 1)
+  payments: { currency: "eur", status: "requires_payment", created_at: NOW, updated_at: NOW, buffer_cents: 0, settlement_refund_attempt: 1 },
+  money_waits: { since: NOW, last_checked_at: NOW, checks: 1 },
   email_send_log: { created_at: NOW },
   email_send_state: { id: 1, batch_size: 10, send_delay_ms: 200, auth_email_ttl_minutes: 15, transactional_email_ttl_minutes: 60, updated_at: NOW },
   app_settings: { updated_at: NOW },
@@ -71,6 +74,7 @@ const PK: Record<string, string[]> = {
   email_send_state: ["id"],
   payment_signals: ["payment_id"],
   profile_settlement_private: ["user_id"],
+  platform_funds_state: ["id"],
 };
 const NO_UUID = new Set(Object.keys(PK));
 
@@ -95,6 +99,7 @@ const UNIQUES: Record<string, UniqueSpec[]> = {
   ],
   disputes: [{ name: "idx_disputes_one_open_user_report", cols: ["ride_group_id", "raised_by"], where: (r) => r.status === "open" && r.source === "user" }],
   email_send_log: [{ name: "idx_email_send_log_message_sent_unique", cols: ["message_id"], where: (r) => r.status === "sent" }],
+  money_waits: [{ name: "uq_money_waits_open", cols: ["item_kind", "item_id"], where: (r) => r.resolved_at == null }],
 };
 
 const SINGULAR: Record<string, string> = {
@@ -378,6 +383,8 @@ export class MemDb {
   storage = new Map<string, StoredObject>();
   users = new Map<string, { id: string; email: string }>();
   rpcLog: Array<{ fn: string; args: Row }> = [];
+  /** payout decoupling RPCs (platform-funds-mirror.ts) on this database */
+  readonly mirror: MirrorDb = { table: (n) => this.table(n), now: () => new Date(), newId: () => this.uuid() };
   private seq = 0;
   private msgSeq = 0;
   private failures: Array<{ key: string; error: DbError; times: number }> = [];
@@ -609,6 +616,7 @@ export class MemDb {
   }
 
   private call(fn: string, a: Row): unknown {
+    if (PLATFORM_FUNDS_RPCS.has(fn)) return platformFundsRpc(this.mirror, fn, a);
     switch (fn) {
       case "get_app_secrets": return {};
       case "claim_auth_rate": return true;

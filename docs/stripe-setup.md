@@ -100,12 +100,19 @@ Stand 17.12.2026 (mit Nachbelastung, Regelversion 2): gebaut, nicht eingerichtet
 einmal. Reihenfolge und alle anderen Freigaben: `docs/settlement.md`.
 
 1. **Plattform-Auszahlungen auf manuell** (Settings → Payouts → Payout
-   schedule: Manual). Abrechnungs-Erstattungen brauchen **verfügbares**
-   Guthaben; bei täglicher Auszahlung blieben sie `pending` und scheitern nach
-   45 Tagen. Die Gebühren zahlst du danach von Hand an die eigene Bank aus und
-   lässt dabei immer das Geld der laufenden Fahrten auf dem Konto. Ein Wächter
-   in `cron-payout` startet keine Abrechnung, wenn das Guthaben nicht reicht,
-   und meldet das dem Admin.
+   schedule: Manual). Vorschüsse, Verzichte, Transfers ohne
+   `source_transaction` und Geld schon verbuchter Zahlungen (Erstattungen und
+   Transfers auf Charges, die Stripe schon verfügbar gemacht hat) brauchen
+   **verfügbares** Guthaben; bei täglicher Auszahlung wäre es weg, Stripe hielte
+   Erstattungen zurück und sie scheiterten nach 45 Tagen. Abrechnungen warten
+   nicht auf das Guthaben; nur Posten aus dem Plattform-Guthaben warten (Liste
+   in /admin unter Belege, mit verfügbar, gebunden und frei). Die Gebühren
+   zahlst du von Hand an die eigene Bank aus, nach einer Regel: Nur auszahlen,
+   wenn in /admin nichts wartet, und dann höchstens den freien Betrag.
+   **Vor der ersten Live-Zahlung** beim **Live**-Konto `GET /v1/balance_settings`
+   lesen: `payments.payouts.schedule.interval` muss `manual` sein (Sandbox
+   geprüft am 19.12.2026; `node scripts/stripe-bootstrap.mjs --verify` prüft
+   das ebenfalls).
 2. **Kundenmails für Erstattungen aus** (Settings → Customer emails →
    Refunds). Unsere Mail `settlement_result_rider` erklärt die Erstattung;
    eine zusätzliche Stripe-Mail mit krummem Betrag verwirrt.

@@ -249,6 +249,34 @@ export interface AdminSettlementList {
   truncated?: boolean;
   /** D2: open top-ups, ordered by due date */
   topups?: AdminTopupRow[];
+  /** Payout decoupling: platform balance (last cron-payout snapshot) and items waiting for platform money */
+  money?: AdminPlatformMoney | null;
+}
+
+export type MoneyWaitKind = "settlement_refund" | "settlement_transfer" | "topup_advance" | "topup_waive" | "topup_share";
+export type MoneyWaitReason = "platform_balance" | "stripe_balance_refused" | "stripe_refund_pending";
+
+/** admin-list-settlements section "money" */
+export interface AdminPlatformMoney {
+  available_cents: number | null;
+  reserved_cents: number | null;
+  free_cents: number | null;
+  checked_at: string | null;
+  waits: AdminMoneyWait[];
+}
+
+export interface AdminMoneyWait {
+  id: string;
+  item_kind: MoneyWaitKind;
+  item_id: string;
+  ride_group_id: string;
+  route_label: string | null;
+  departure_at: string | null;
+  reason: MoneyWaitReason;
+  amount_cents: number;
+  expected_at: string | null;
+  since: string;
+  checks: number;
 }
 
 // ---------------------------------------------------------------------------

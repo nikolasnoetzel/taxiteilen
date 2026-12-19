@@ -145,6 +145,14 @@ bleiben):
 > Wer eine Fahrt als neuer Initiator übernimmt (§ 6), übernimmt auch diese
 > Pflichten.
 
+Hinweis für den Anwalt (kein Teil des AGB-Texts, Stand 19.12.2026): „automatisch
+ausgezahlt" heißt, TaxiTeilen überweist die Endanteile im ersten Lauf nach der
+Freigabe an das Stripe-Konto des Initiators. Wann das Geld auf seinem Bankkonto
+ankommt, hängt davon ab, wann Stripe die Zahlungen der Mitfahrenden verbucht
+(bei neuen Konten bis zu 7 Tage nach der Buchung, danach 1 bis 3 Werktage für
+die Auszahlung an die Bank). Reicht die Formulierung, oder braucht es einen
+Satz zur Gutschrift auf dem Bankkonto?
+
 ### § 5 Richtpreis, Puffer, Abrechnung nach Beleg, Nachbelastung, Servicegebühr (neu gefasst)
 
 Gestrichen (heutiger § 5, Festpreis-Regeln; ersetzt durch den neuen § 5): „Einen

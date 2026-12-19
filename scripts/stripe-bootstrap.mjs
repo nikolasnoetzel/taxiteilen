@@ -18,8 +18,10 @@
 //      list (its events plus the required ones), so its signing secret stays.
 //   3. --verify changes nothing and exits 1 when an endpoint or a required
 //      event is missing, or when the platform payout schedule is not
-//      'manual' (receipt settlement precondition, spec C.6: settlement refunds
-//      need money on the available balance).
+//      'manual' (receipt settlement precondition: platform-funded movements,
+//      i.e. advances, waivers and transfers without source, and money of
+//      already-settled payments need the available balance; settlements do
+//      not wait for it).
 //   4. Prints the remaining manual steps (Connect activation can't be done via API).
 //
 // The key is read from the environment only. Never commit keys.
@@ -86,7 +88,11 @@ export function enabledEventsParams(events) {
   return params;
 }
 
-/** C.6 precondition: the platform's payouts are manual. */
+/**
+ * Precondition: the platform's payouts are manual. Platform-funded movements
+ * (advances, waivers, transfers without source) and money of already-settled
+ * payments need the available balance; settlements do not wait for it.
+ */
 export function payoutScheduleIssue(account) {
   const interval = account?.settings?.payouts?.schedule?.interval ?? null;
   return interval === "manual" ? null : `platform payout schedule is '${interval ?? "unknown"}', must be 'manual'`;

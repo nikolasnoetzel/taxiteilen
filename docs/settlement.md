@@ -227,7 +227,7 @@ wird als Fast-Forward auf den Live-Branch, nie mit `--force`.
 |---|---|---|
 | 1 | **Anwalt und Steuerberater.** Anwalt gibt frei: Preisanzeige („Heute zahlst du 55,20 €" als größte Zahl, „Voraussichtlich 46,00 €" direkt darunter, Preisspanne, Beispieltabelle mit Nachbelastung), Fahrtkarte, Checkout-Texte mit der Einwilligung zur Nachbelastung, AGB § 2, 4, 5, 6, 6a, 7, 8, 9, Datenschutz. Steuerberater entscheidet: Umsatzsteuer auf die Servicegebühr und Aufbewahrung der Belegfotos. Inhaber bestätigt die Abweichungen (Abschnitt 10) | **offen.** Entwürfe: `docs/drafts/agb-beleg-abrechnung.md`, `docs/drafts/datenschutz-belege.md`. P9 bis P15 stehen in `docs/policies.md` (markiert als „gilt erst ab Einschalten") |
 | 2 | **Richtpreise je Richtung**, Großraum-Zuschlag, `fare_low`/`fare_high` für alle Strecken; Ziel: höchstens 10 % der Belege über der Obergrenze | **erledigt** im Code (Migration `20261215100000`, Anhang A). Offen: Kiel und Oldenburg mit niedriger Sicherheit, Termine für Tarifänderungen (Anhang A) |
-| 3 | **Stripe** (Sandbox und live): Plattform-Auszahlungen **manuell**, Kundenmails für Erstattungen aus, AGB-Link für Checkout gesetzt, `node scripts/stripe-bootstrap.mjs` ergänzt die Events `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.closed`, `charge.dispute.funds_reinstated` und für die Nachbelastung `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.requires_action`, `payment_intent.processing` am bestehenden Endpoint, danach `--verify` grün | **offen.** Script fertig und getestet, nie gegen Stripe gelaufen. Schritte in `docs/stripe-setup.md`, „Beleg-Abrechnung" |
+| 3 | **Stripe** (Sandbox und live): Plattform-Auszahlungen **manuell** (Vorschüsse, Verzichte, Transfers ohne `source_transaction` und Geld schon verbuchter Zahlungen brauchen verfügbares Guthaben; Abrechnungen warten nicht darauf; live vor der ersten Zahlung `GET /v1/balance_settings` prüfen: `payments.payouts.schedule.interval = manual`), Kundenmails für Erstattungen aus, AGB-Link für Checkout gesetzt, `node scripts/stripe-bootstrap.mjs` ergänzt die Events `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.closed`, `charge.dispute.funds_reinstated` und für die Nachbelastung `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.requires_action`, `payment_intent.processing` am bestehenden Endpoint, danach `--verify` grün | **offen.** Script fertig und getestet, nie gegen Stripe gelaufen. Schritte in `docs/stripe-setup.md`, „Beleg-Abrechnung" |
 | 4 | **Migrationen** anwenden, in Dateinamen-Reihenfolge, jede einzeln (MCP `apply_migration`, nie `supabase db push`): `20261215100000_receipt_settlement.sql`, `20261215110000_settlement_lifecycle.sql`, `20261215120000_settlement_frontend.sql`, `20261215130000_account_settlement.sql`. Alle wiederholbar; Start mit `receipt_model_enabled = false`, `review_mode = 'manual'`, `legal_gate_version = 0` | **erledigt 14.12.2026** (pg_net-Lader, md5 geprüft, Trockenlauf vorher). Bricht die erste mit einer Liste von Zahlungen ab, deren Betrag nicht Anteil + Gebühr + Puffer ist: Liste klären, nicht die Prüfung entfernen. Hinweise `NOTICE` zu Strecken ohne Richtpreis lesen |
 | 5 | **`stripe-webhook`** deployen. Muss live sein, bevor es die erste Abrechnungs-Erstattung geben kann (er erkennt unsere Erstattungen und öffnet sonst Fälle) | **erledigt 14.12.2026** (`cc1a366`) |
 | 6 | **Alle 41 Functions** (die 25 bestehenden und die 16 neuen), nicht nur die geänderten: die geteilten Module (`_shared/emails.ts`, `email-layout.ts`, `account.ts`, `config.ts`, `customers.ts`, `stripe-checkout.ts` u. a.) haben sich geändert und stecken in mehr Functions, als eine Liste geänderter Functions zeigt. `verify_jwt = false` nur für die Cron- und Webhook-Functions (`supabase/config.toml`; neu: `cron-settlement`, `cron-receipt-retention`, `extract-receipt`), sonst ruft jeder Cron-Lauf 401. Alle am selben SHA, und zwar dem **zusammengeführten** aus dem Tor oben, nie direkt von `settlement-build` (Einzeiler-Import, `docs/ROADMAP.md`, Betriebs-Wissen). Vault: `ADMIN_ALERT_EMAIL` und `SUPPORT_EMAIL` | **Functions erledigt 14.12.2026** (alle 41 an `cc1a366`); Vault-Adressen offen. Ohne `ADMIN_ALERT_EMAIL` gehen Admin-Hinweise nur ins Log. Bis die Functions deployt sind, ruft der neue Cron `taxiteilen-settlement` ins Leere (404 in `net._http_response`, harmlos) |
@@ -413,8 +413,9 @@ prüfen. Eine Fahrt lässt sich nicht nachträglich auf Festpreis umstellen.
   Rückbuchung blockiert eine Erstattung; Mail an die Mitfahrer 6 h nach dem
   Beleg noch nicht raus; Abrechnung hängt seit 24 h in `executing`; Beleg
   fehlt (Wartezeit beginnt); Beleg doppelt verwendet; Beschwerde nach der
-  Abrechnung; Prüfmodus auf `manual` zurückgestuft; Guthaben reicht nicht
-  (höchstens einmal am Tag).
+  Abrechnung; Prüfmodus auf `manual` zurückgestuft; Plattform-Guthaben reicht
+  für einen Posten nicht (Vorschuss, Verzicht, Transfer ohne Quelle, von
+  Stripe abgelehnt oder zurückgehalten), höchstens einmal am Tag.
 
 **Reihenfolge in der Prüfliste:** nach Frist, die nächste zuerst. Zuerst
 `escalated` und `in_review` mit Frist unter 24 h, dann der Rest. Fälle in
@@ -481,16 +482,27 @@ prüfen. Eine Fahrt lässt sich nicht nachträglich auf Festpreis umstellen.
 - **Rückbuchung blockiert** (`blocked_chargeback`): nichts tun; gewonnen geht
   es automatisch weiter, verloren ist die Zahlung erledigt.
 - **Abrechnung hängt** (`executing` seit 24 h): meist fehlt das
-  Auszahlungskonto des Initiators (Mail `payout_blocked` ging raus) oder ein
-  Fall ist offen. Erstattungen an die Mitfahrer laufen trotzdem.
-- **Guthaben reicht nicht** (Hinweis `balance_low`): Abrechnung und
-  Erstattungen laufen trotzdem (Erstattungen bleiben bei Stripe `pending`, bis
-  Guthaben da ist). Warten muss nur ein Transfer, den die Plattform aus dem
-  eigenen Guthaben vorstreckt (Charge schon von Hand erstattet, erlassene oder
-  gedeckelte Nachbelastung); er geht im nächsten Lauf mit Guthaben raus.
-  Plattform-Auszahlung an die eigene Bank kleiner halten. Gebühren werden von
-  Hand ausgezahlt (Stripe-Auszahlungen stehen auf manuell); dabei immer das
-  Geld der laufenden Fahrten auf dem Konto lassen.
+  Auszahlungskonto des Initiators (Mail `payout_blocked` ging raus), ein
+  Fall ist offen oder ein Posten wartet auf Plattform-Guthaben (Liste in
+  /admin). Erstattungen an die Mitfahrer laufen trotzdem.
+- **Plattform-Guthaben reicht nicht:** Was wartet, steht in /admin unter
+  Belege („Wartet auf Guthaben", mit verfügbar, gebunden und frei): Vorschüsse,
+  Verzichte, Transfers ohne `source_transaction`, Anteile außerhalb von Stripe
+  bezahlter Nachzahlungen und einzelne Erstattungen oder Transfers, die Stripe
+  mangels Guthaben abgelehnt oder zurückgehalten hat. Nicht warten Erstattungen
+  und Transfers mit `source_transaction` (sie gehen im ersten Lauf nach
+  `settle_due_at` raus). Zu tun: abwarten, bis die Zahlungen bei Stripe
+  verbucht sind (die Tage stehen in der Liste); jeder `cron-payout`-Lauf
+  versucht es erneut. Nichts an die eigene Bank auszahlen, das hält genau
+  diese Posten auf. Eine von Stripe zurückgehaltene Erstattung schickt Stripe
+  selbst, sobald das Guthaben reicht; nach 45 Tagen scheitert sie, dann gilt
+  der Ablauf für eine gescheiterte Erstattung oben. Regel für Auszahlungen von
+  Hand (Stripe-Auszahlungen stehen auf manuell): Nur auszahlen, wenn in /admin
+  nichts wartet, und dann höchstens den freien Betrag.
+  Die Antwort von `cron-payout` zählt wartende Posten in
+  `settlement_refunds_waiting_balance` und `settlement_transfers_waiting_balance`
+  (das frühere `waiting_for_balance` und der Guthaben-Wächter vor dem Start
+  sind entfallen).
 
 **Nach der Abrechnung** (bis 30 Tage nach `settled_at`): Überzahlung aus
 später Meldung, Duplikat oder Fälschung über `settlement-correction`
@@ -550,7 +562,8 @@ erledigt ist (`ride_settlements.topups_done_at`).
 - **Gedeckelt oder erlassen:** Ist die Nachbelastung kleiner als ihr Anteil
   (Grenze aus der Mitteilung oder dem Mandat), zahlt die Plattform den Rest
   des Anteils an den Initiator aus ihrem Guthaben (`needsPlatformFunding`),
-  nie über `source_transaction` der Buchung.
+  nie über `source_transaction` der Buchung, und wartet dafür auf freies
+  Guthaben (`frei = verfügbar - gebunden`, `money_waits`).
 - **Kein Budget mehr für den Vorschuss:** `reserve_topup_transfer('advance')`
   vermerkt den Rest in `advance_shortfall_cents`; die Nachbelastung gilt dann
   für den Initiator als erledigt (die Forderung gegen den Mitfahrer bleibt).

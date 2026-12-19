@@ -1911,3 +1911,65 @@ export function resolveObjection(input: {
   }
   return none(null);
 }
+
+// ---------------------------------------------------------------------------
+// Payout decoupling (19.12.2026): reserved platform balance
+// ---------------------------------------------------------------------------
+
+/** Rows the reserved-balance mirror reads (columns of the SQL function). */
+export interface ReservedInput {
+  payments: ReadonlyArray<{
+    id: string;
+    status: string;
+    amount_cents: number;
+    charge_available_on?: string | null;
+    settlement_refund_status?: string | null;
+    settlement_refund_cents?: number | null;
+    final_share_cents?: number | null;
+    topup_share_cents?: number | null;
+    prior_refunded_cents?: number | null;
+  }>;
+  topups?: ReadonlyArray<{ id: string; status: string; dispute_status?: string | null; paid_via?: string | null; share_cents: number }>;
+  topupTransfers?: ReadonlyArray<{ id: string; topup_id: string; amount_cents: number; status: string; source_charge_id?: string | null }>;
+  corrections?: ReadonlyArray<{ amount_cents: number; status: string }>;
+}
+
+/**
+ * Pure mirror of the SQL function platform_funds_reserved_cents
+ * (20261219100000_payout_decoupling.sql): third-party money (riders' and
+ * initiators') that already sits in the AVAILABLE platform balance and still
+ * has to leave it. Unknown availability counts as available (conservative).
+ * excludePaymentId drops only that payment's base share (its refund stays).
+ */
+export function reservedPlatformCentsOf(
+  rows: ReservedInput,
+  now: Date,
+  opts: { excludePaymentId?: string | null; excludeTopupTransferId?: string | null } = {},
+): number {
+  const t = now.getTime();
+  let sum = 0;
+  for (const p of rows.payments) {
+    if (!["paid", "retained", "transfer_failed", "transferred"].includes(p.status)) continue;
+    const on = p.charge_available_on ? Date.parse(p.charge_available_on) : null;
+    if (on != null && Number.isFinite(on) && on > t) continue;
+    if (p.status === "transferred" && p.settlement_refund_status !== "pending") continue;
+    if (p.settlement_refund_status === "pending") sum += p.settlement_refund_cents ?? 0;
+    if (p.status === "transferred" || p.id === opts.excludePaymentId) continue;
+    sum += p.final_share_cents == null
+      ? Math.max(0, p.amount_cents - (p.prior_refunded_cents ?? 0))
+      : Math.max(0, p.final_share_cents - (p.topup_share_cents ?? 0));
+  }
+  const transfers = rows.topupTransfers ?? [];
+  for (const topup of rows.topups ?? []) {
+    if (topup.status !== "succeeded" || ["open", "lost"].includes(topup.dispute_status ?? "none")) continue;
+    if (topup.paid_via !== "off_session" && topup.paid_via !== "checkout") continue;
+    const sent = transfers.filter((x) => x.topup_id === topup.id && (x.status === "pending" || x.status === "paid"))
+      .reduce((s, x) => s + x.amount_cents, 0);
+    sum += Math.max(0, topup.share_cents - sent);
+  }
+  for (const x of transfers) {
+    if (x.status === "pending" && !x.source_charge_id && x.id !== opts.excludeTopupTransferId) sum += x.amount_cents;
+  }
+  for (const c of rows.corrections ?? []) if (c.status === "pending") sum += c.amount_cents;
+  return sum;
+}

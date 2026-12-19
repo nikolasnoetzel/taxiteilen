@@ -241,7 +241,10 @@ export async function topupStep(admin: Admin, stripe: Stripe, topupId: string, c
         const kind = action === "advance" ? "advance" : action === "transfer_waive" ? "waive" : "share";
         const out = await transferTopupPart(admin, stripe, topup, kind, ctx.destination);
         if (out.outcome === "created" || out.outcome === "recovered") result.transferredCents += out.amountCents;
-        if (kind === "advance") {
+        // Payout decoupling, amendment 5: an advance that waits for the
+        // platform balance (or failed at Stripe) is no "budget used up"; a
+        // reservation without budget ('nothing', 0 Cent) still alerts.
+        if (kind === "advance" && out.outcome !== "waiting" && out.outcome !== "failed") {
           const owed = topup.share_cents - topupTransferredCents(transfers);
           if (out.amountCents < owed) {
             await sendMoneyAlert(admin, "topup_advance_short", {

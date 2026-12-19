@@ -10,6 +10,29 @@ Beleg-Abrechnung `docs/settlement.md`.
 der auf Vercel und dem neuen Supabase-Projekt läuft. `main` wird noch von
 Lovable (alte v1-Instanz) gesynct; nicht ungefragt nach `main` pushen.
 
+## 19.12.2026: Auszahlung vom verfügbaren Guthaben entkoppelt (Branch `payout-fix`, nicht ausgerollt)
+
+Befund aus dem Live-E2E vom 18.12.2026: Erstattungen an die Mitfahrer und die
+Auszahlung an den Initiator warteten beide auf verfügbares Plattform-Guthaben
+(`waiting_for_balance`), zum Start also etwa 7 Tage nach der Buchung. Fix:
+- Der fahrtweite Guthaben-Wächter vor `approved` → `executing` ist weg.
+  Erstattungen und Transfers mit `source_transaction` gehen im ersten Lauf
+  nach `settle_due_at` raus. Nur Geld aus dem Plattform-Guthaben (Transfers
+  ohne Quelle, Vorschuss, Verzicht, Anteil außerhalb von Stripe bezahlter
+  Nachzahlungen) wartet, je Posten, auf `frei = verfügbar - gebunden`.
+- Migration `20261219100000_payout_decoupling.sql` (additiv, wiederholbar,
+  schreibt keine Zeilen): fünf `payments`-Spalten
+  (`charge_available_on`, `charge_available_checked_at`,
+  `settlement_refund_attempt`, `settlement_refund_pending_reason`,
+  `settlement_refund_checked_at`), Tabellen `money_waits` und
+  `platform_funds_state`, die RPCs dazu, `get_ride_settlement_extra` mit
+  `my_refund`, `payout_available_on`, `payout_transferred_cents`.
+- Functions: alle, die `_shared` nutzen, an einem SHA; zuerst
+  `stripe-webhook`, dann `cron-payout` und `cron-settlement`, dann der Rest,
+  danach das Frontend. Erst nach dem laufenden Live-E2E.
+- Plattform-Auszahlungen bleiben manuell. Regel: Nur auszahlen, wenn in
+  /admin nichts wartet, und dann höchstens den freien Betrag.
+
 ## Handoff 18.12.2026 (demokratische Abrechnung live, Sandbox)
 
 Ausgerollt am 18.12.2026, alles an SHA `bfb1150`:

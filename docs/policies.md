@@ -113,8 +113,9 @@ Idempotency-Key, der für denselben Vorgang gleich bleibt (Erstattung `refund-<p
   lesen, und bei Stripe nach einem schon bestehenden Transfer genau dieser Zahlung
   suchen (`transfer_group` = Fahrt-ID, `metadata.payment_id`). Ein Transfer, dessen
   Antwort oder DB-Eintrag verloren ging, wird nachgetragen, nicht doppelt gezahlt.
-- **`transfer_failed`:** Lehnt Stripe den Transfer ab (z. B. Guthaben noch nicht
-  verfügbar), wird die Zahlung `transfer_failed` — nur wenn sie noch im gelesenen
+- **`transfer_failed`:** Lehnt Stripe den Transfer ab (z. B. weil das verfügbare
+  Guthaben für einen Transfer ohne `source_transaction` oder auf eine schon verfügbare
+  Zahlung nicht reicht; dann steht der Posten zusätzlich in `money_waits`), wird die Zahlung `transfer_failed` — nur wenn sie noch im gelesenen
   Status ist, eine inzwischen gelandete Erstattung wird nie überschrieben. Die Fahrt
   bleibt `locked`, der nächste Lauf versucht es erneut: erst die Stripe-Suche, dann
   ein Transfer mit neuem Idempotency-Key (Stripe würde einen gecachten Fehler sonst
@@ -514,7 +515,8 @@ netto 37,50 €.
 zurückbekommen, der Fall wurde mit „Auszahlung freigeben" geschlossen. Bei
 F = 150 €: Lücke 4,31 €, X = 10,00 €, Abrechnungs-Erstattung 0, die Plattform
 trägt 5,69 €. Der Transfer über 37,50 € läuft ohne `source_transaction` aus dem
-Plattform-Guthaben.
+Plattform-Guthaben und wartet, bis das freie Plattform-Guthaben reicht; die anderen
+Transfers der Fahrt laufen.
 
 **Zustände** (`ride_settlements.status`; nur `settlement_transition` ändert
 ihn, mit Versionszähler und Eintrag in `settlement_events`):
@@ -544,13 +546,7 @@ Mitfahrer mit gehaltener Zahlung.
 
 1. **Start** (`approved` → `executing`): nur wenn `settle_due_at` erreicht ist,
    kein Fall (P8) und keine Meldung offen, der Initiator nicht gesperrt und die
-   Fahrt `locked` ist. Das verfügbare Stripe-Guthaben hält den Start nicht
-   auf: Erstattungen gehen sofort an Stripe (bei zu wenig Guthaben bleiben sie
-   dort `pending`), Transfers mit `source_transaction` brauchen kein Guthaben.
-   Nur ein Transfer, den die Plattform aus dem eigenen Guthaben vorstreckt
-   (Charge schon von Hand erstattet, erlassene oder gedeckelte Nachbelastung),
-   wartet auf Guthaben; dann bekommt der Admin einmal den Hinweis
-   `balance_low`.
+   Fahrt `locked` ist. Das Stripe-Guthaben spielt für den Start keine Rolle.
 2. **Einfrieren** (einmal pro Zahlung, vor jedem Geld-Aufruf): Charge bei
    Stripe lesen. Läuft eine Rückbuchung, wird die Zahlung `blocked_chargeback`,
    sonst `prior_refunded_cents` = bisher erstattet. Beträge nach den Formeln
@@ -558,20 +554,70 @@ Mitfahrer mit gehaltener Zahlung.
    Σ Endanteil ≤ f × K.
 3. **Erstattungs-Hälfte** (wartet nur auf: kein offener Fall, keine offene
    Meldung, keine laufende Rückbuchung): bei Stripe suchen, Rückbuchung erneut
-   prüfen, Erstattung anlegen, Status aus dem Refund-Objekt übernehmen. Sind alle
-   Erstattungen angestoßen: `refunds_done_at`, dann je Mitfahrer einmal die Mail
-   `settlement_result_rider`.
+   prüfen, Erstattung anlegen (ohne Guthaben-Prüfung), Status und `pending_reason`
+   aus dem Refund-Objekt übernehmen. Lehnt Stripe eine Erstattung mangels Guthaben
+   ab, wartet nur diese eine (Eintrag in `money_waits`, der nächste Lauf versucht
+   es mit neuem Key). Hält Stripe sie zurück (`pending_reason`
+   `insufficient_funds`), steht sie ebenfalls in `money_waits` und Stripe schickt
+   sie selbst, sobald das Guthaben reicht. Die Mail `settlement_result_rider`
+   geht je Buchung einmal raus, sobald ihre Erstattung angelegt ist oder wartet
+   (dann mit dem voraussichtlichen Datum, an dem die Zahlung bei Stripe verbucht
+   ist). Sind alle Erstattungen angestoßen: `refunds_done_at`.
 4. **Transfer-Hälfte** (zusätzlich: Auszahlungskonto bereit, keine
    Auszahlungssperre, Initiator nicht gesperrt): Transfer = Endanteil minus
    offene Forderung gegen den Initiator; `source_transaction` = Charge, außer
-   die Plattform trägt eine Teilerstattung. Ein Transfer über 0 wird ohne
-   Stripe-Aufruf als erledigt vermerkt. Dann `transfers_done_at` und die Mail
-   `payout_sent_receipt`.
+   die Plattform trägt eine Teilerstattung. Transfers mit `source_transaction`
+   gehen ohne Guthaben-Prüfung im ersten Lauf nach `settle_due_at` raus, auch
+   wenn die Zahlungen bei Stripe noch nicht verbucht sind. Ein Transfer über 0
+   wird ohne Stripe-Aufruf als erledigt vermerkt. Dann `transfers_done_at` und
+   die Mail `payout_sent_receipt` (mit dem Tag, an dem Stripe das Geld freigibt).
 5. Sind beide Hälften fertig: `settled`, Fahrt `completed`. Ein fehlendes
    Auszahlungskonto hält die Erstattungen der Mitfahrer nicht auf.
 
+**Geld aus dem Plattform-Guthaben** (seit 19.12.2026,
+`20261219100000_payout_decoupling.sql`): Erstattungen und Transfers mit
+`source_transaction` warten nie auf das Guthaben. Vorher geprüft werden nur
+Bewegungen, die die Plattform aus ihrem eigenen Guthaben zahlt:
+
+| Bewegung | Quelle | wartet auf |
+|---|---|---|
+| Abrechnungs-Erstattung, Stornoerstattung | die Charge der Buchung | nichts (Stripe verrechnet sie mit der Charge oder hält sie zurück) |
+| Transfer an den Initiator mit `source_transaction` | die Charge der Buchung | nichts |
+| Transfer ohne `source_transaction` (Plattform trägt eine Teilerstattung) | Plattform-Guthaben | freies Guthaben |
+| Vorschuss, Verzicht auf eine Nachzahlung | Plattform-Guthaben | freies Guthaben |
+| Anteil einer außerhalb von Stripe bezahlten Nachzahlung | Plattform-Guthaben | freies Guthaben |
+
+`frei = verfügbar - gebunden`. `gebunden` (`platform_funds_reserved_cents`)
+ist Geld von Mitfahrern und Initiatoren, das schon im verfügbaren Guthaben
+liegt und es noch verlassen muss: offene Abrechnungs-Erstattungen, noch nicht
+überwiesene Anteile, bezahlte Nachzahlungen ohne Transfer, laufende
+Korrekturen. Grundlage ist `payments.charge_available_on` (beim Einfrieren aus
+der Stripe-Charge gelesen, sonst in jedem `cron-payout`-Lauf nachgetragen); eine
+unbekannte Verfügbarkeit zählt als verfügbar. Eine Zeile, deren Verfügbarkeit
+nie gelesen werden kann, bleibt also gebunden. Stornoerstattungen sind nicht
+gebunden (Restrisiko: hält Stripe eine solche Erstattung zurück, konkurriert
+sie mit Plattform-Posten um dasselbe Guthaben; das verzögert, verliert aber
+kein Geld). Alle Plattform-Posten laufen nacheinander unter einem globalen
+Lease (`claim_platform_funds_lease`, 600 s) und nur, wenn `frei` den Betrag
+deckt. Was wartet, steht je Posten in `money_waits` (eine offene Zeile pro
+Posten, Grund `platform_balance`, `stripe_balance_refused` oder
+`stripe_refund_pending`) und in /admin unter Belege. Der Admin-Hinweis „Plattform-Guthaben
+reicht nicht" kommt höchstens einmal am Tag (Europe/Berlin). Geld der
+Mitfahrer und Initiatoren wird nie für Plattform-Posten verwendet.
+
+**Zeitplan des Geldes (live, Deutschland):** Bei `settle_due_at` gehen
+Erstattungen und Transfers im selben Lauf raus. Die Erstattung sieht der
+Mitfahrer nach 5 bis 10 Werktagen auf seiner Karte; hält Stripe sie zurück,
+bis die Zahlung verbucht ist, bis zu 7 Tage später. Das Geld des Initiators
+liegt auf seinem Stripe-Konto, bis die Zahlungen der Mitfahrer bei Stripe
+verbucht sind (bei neuen Konten 7 Kalendertage nach der Buchung, später 3
+Werktage). Danach zahlt Stripe täglich automatisch auf sein Bankkonto aus,
+die Gutschrift dauert 1 bis 3 Werktage. Die erste Auszahlung eines neuen
+Auszahlungskontos kann etwa 7 Tage nach seiner ersten Live-Zahlung kommen.
+
 Eine Abrechnungs-Erstattung pro Zahlung, Idempotency-Key
-`settle-refund-<payment id>`, vorher Suche bei Stripe nach
+`settle-refund-<payment id>` (nach einer Ablehnung wegen Guthaben ab dem
+zweiten Versuch `settle-refund-<payment id>-a<n>`), vorher Suche bei Stripe nach
 `metadata.kind = 'settlement'`. Unsere Erstattungen (settlement, correction)
 erkennt der Webhook am Metadaten-Typ und öffnet keinen Fall. Transfers nutzen
 denselben Key und dieselbe Suche wie bei Festpreis-Fahrten.
@@ -600,7 +646,7 @@ Differenz aus ihrem Guthaben (`metadata.kind = 'correction'`, Key
 als Forderung gegen den Initiator (`initiator_receivables`). Die Forderung wird
 mit seinen nächsten Transfers verrechnet; eine Rückbuchung früherer Transfers
 nur, wenn sein Connect-Guthaben reicht. Abschreibungen sind ausdrücklich
-(`written_off`).
+(`written_off`). Eine laufende Korrektur zählt zum gebundenen Guthaben.
 
 **Admin-Entscheidungen** (`review-receipt`, nur `profiles.is_admin`; im
 `manual`-Modus erst nach der Blind-Lesung, jede mit Grund, offene Meldungen
@@ -657,9 +703,14 @@ Eine Teilerstattung von Hand **zusätzlich** zu unserer Abrechnungs-Erstattung
 öffnet wie bisher einen automatischen Fall (nur der Betrag über unseren
 eigenen Erstattungen zählt).
 
-**Go-live:** Plattform-Auszahlungen bei Stripe auf **manuell** (Erstattungen
-brauchen verfügbares Guthaben; `scripts/stripe-bootstrap.mjs --verify` prüft
-das) und die Stripe-Kundenmails für Erstattungen aus (unsere Mail
+**Go-live:** Plattform-Auszahlungen bei Stripe auf **manuell**: Vorschüsse,
+Verzichte, Transfers ohne `source_transaction` und Geld schon verfügbarer
+Zahlungen brauchen verfügbares Guthaben. Abrechnungen warten nicht darauf. Vor
+der ersten Live-Zahlung `GET /v1/balance_settings` des **Live**-Kontos lesen:
+`payments.payouts.schedule.interval` muss `manual` sein
+(`scripts/stripe-bootstrap.mjs --verify` prüft das). Von Hand gilt eine Regel:
+Nur auszahlen, wenn in /admin nichts wartet, und dann höchstens den freien
+Betrag. Außerdem die Stripe-Kundenmails für Erstattungen aus (unsere Mail
 `settlement_result_rider` erklärt die Erstattung). Details:
 `docs/stripe-setup.md` und `docs/settlement.md`.
 

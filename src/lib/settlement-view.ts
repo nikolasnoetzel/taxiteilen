@@ -547,6 +547,12 @@ export interface SettlementExtra {
   /** approved/settled without a receipt (decision settle_no_receipt); missing before 20261218120000 */
   settled_without_receipt?: boolean;
   open_objections: { id: string; reason_code: ObjectionReasonCode; created_at: string; respond_until: string; responded: boolean }[];
+  /** rider only (payout decoupling): state of the own settlement refund; missing keys (old DB) read as null */
+  my_refund?: { created: boolean; waiting: boolean; expected_on: string | null } | null;
+  /** initiator only: day (YYYY-MM-DD) Stripe frees the transferred money, when it lies ahead */
+  payout_available_on?: string | null;
+  /** initiator only: base transfers already paid to the Connect account (cents) */
+  payout_transferred_cents?: number | null;
 }
 
 /** Ends a sentence after a name without doubling the period ("Ina I." stays "Ina I."). */
@@ -620,6 +626,14 @@ export function riderStatusText(input: {
   finalCents?: number | null;
   /** settled: the booking's top-up, if there is one */
   topup?: Pick<MyTopupSummary, "status" | "amount_cents"> | null;
+  /** payout decoupling: the refund waits until the rider's payment is settled at Stripe (or for platform balance) */
+  refundWaiting?: boolean;
+  /** YYYY-MM-DD: when the rider's payment is settled at Stripe (only while waiting) */
+  refundExpectedOn?: string | null;
+  /** the refund was created at Stripe (or paid by hand) */
+  refundCreated?: boolean;
+  /** the expected refund (my.expected_refund_cents) */
+  refundCents?: number | null;
 }): string | null {
   const name = input.initiatorName;
   const status = input.noReceiptHold ? "no_receipt_hold" : input.status;
@@ -641,8 +655,14 @@ export function riderStatusText(input: {
           ? ` Spätestens am ${formatDay(input.backstopAt).replace(/^[^,]+, /, "")} rechnen wir ab. Was dir zusteht, kommt danach automatisch zurück.`
           : "")
       );
-    case "executing":
+    case "executing": {
+      const cents = input.refundCents ?? 0;
+      if (cents > 0 && input.refundWaiting) return `Wird abgerechnet. ${refundWaitingText(cents, input.refundExpectedOn)}`;
+      if (cents > 0 && input.refundCreated) {
+        return `Wird abgerechnet. ${formatEuro(cents)} sind auf dem Weg zurück auf deine Karte (5 bis 10 Werktage).`;
+      }
       return "Wird gerade abgerechnet.";
+    }
     case "settled": {
       const cents = input.refundedCents ?? 0;
       const cost = input.finalCents != null && input.finalCents > 0
@@ -660,6 +680,7 @@ export function riderStatusText(input: {
         return `Abgerechnet.${cost} Deine Nachzahlung über ${amount} ist noch offen.`;
       }
       if (cents <= 0) return `Abgerechnet.${cost} Vom Puffer wurde alles gebraucht, es kommt nichts zurück.`;
+      if (input.refundWaiting) return `Abgerechnet.${cost} ${refundWaitingText(cents, input.refundExpectedOn)}`;
       // Only a refund Stripe confirmed (or one we paid by hand) is "zurück".
       if (input.refundStatus === "succeeded" || input.refundStatus === "manual_paid") {
         return `Abgerechnet.${cost} ${formatEuro(cents)} sind zurück auf deiner Karte (5 bis 10 Werktage).`;
@@ -672,6 +693,35 @@ export function riderStatusText(input: {
     default:
       return null;
   }
+}
+
+/**
+ * A refund that waits until the rider's payment is settled at Stripe (payout
+ * decoupling, copy of section 7). formatDay already ends with a dot.
+ */
+export function refundWaitingText(cents: number, expectedOn?: string | null): string {
+  const amount = formatEuro(cents);
+  return expectedOn
+    ? `Deine Erstattung über ${amount} ist unterwegs. Sie geht raus, sobald deine Zahlung bei Stripe verbucht ist, ` +
+      `voraussichtlich am ${formatDay(expectedOn)} Danach siehst du sie nach 5 bis 10 Werktagen auf deiner Karte.`
+    : `Deine Erstattung über ${amount} ist unterwegs und geht in den nächsten Tagen raus. ` +
+      "Danach siehst du sie nach 5 bis 10 Werktagen auf deiner Karte.";
+}
+
+/**
+ * The initiator's money after the transfer (payout decoupling, amendment 9):
+ * Stripe frees it on the day the riders' payments are settled (availableOn,
+ * YYYY-MM-DD, only when ahead) and then pays it out to the bank account.
+ */
+export function initiatorPayoutLine(input: { amountCents: number; availableOn?: string | null }): string | null {
+  if (!(input.amountCents > 0)) return null;
+  const amount = formatEuro(input.amountCents);
+  return input.availableOn
+    ? `${amount} sind an dein Auszahlungskonto bei Stripe überwiesen. Stripe gibt das Geld voraussichtlich am ` +
+      `${formatDay(input.availableOn)} frei und zahlt es dann automatisch auf dein Bankkonto aus. ` +
+      "Die Gutschrift dauert danach meist 1 bis 3 Werktage."
+    : `${amount} sind an dein Auszahlungskonto bei Stripe überwiesen. Stripe zahlt das Geld automatisch auf dein ` +
+      "Bankkonto aus. Die Gutschrift dauert meist 1 bis 3 Werktage.";
 }
 
 export function initiatorStatusText(input: {

@@ -25,9 +25,11 @@ import {
   alertRefundFailed,
   bookCorrectionReceivable,
   RESOLVED_FOR_MERCHANT_STATUSES,
+  refundPendingReason,
   refundStatusFromStripe,
   setRefundStatus,
 } from "./stripe-settlement.ts";
+import { syncSettlementRefundWait } from "./platform-funds.ts";
 
 /** Refund kinds the platform creates itself (metadata.kind). */
 export const OWN_REFUND_KINDS = ["settlement", "correction"];
@@ -174,7 +176,7 @@ async function applySettlementRefund(
   if (!paymentId) return "unknown_payment";
   const { data: payment, error } = await admin
     .from("payments")
-    .select("id, ride_group_id, settlement_refund_status, stripe_settlement_refund_id")
+    .select("id, ride_group_id, settlement_refund_status, stripe_settlement_refund_id, settlement_refund_pending_reason, settlement_refund_cents")
     .eq("id", paymentId)
     .maybeSingle();
   if (error) throw new Error(`payments read failed (${paymentId}): ${error.message}`);
@@ -182,6 +184,8 @@ async function applySettlementRefund(
     console.error("Settlement refund for an unknown payment", { refund: refund.id, payment: paymentId });
     return "unknown_payment";
   }
+  const storedReason = (payment as { settlement_refund_pending_reason?: string | null }).settlement_refund_pending_reason ?? null;
+  const refundCents = (payment as { settlement_refund_cents?: number | null }).settlement_refund_cents ?? refund.amount ?? 0;
   const rideId = (payment as { ride_group_id: string }).ride_group_id;
 
   if (!payment.stripe_settlement_refund_id) {
@@ -209,12 +213,98 @@ async function applySettlementRefund(
     if (outcome === "applied" && ["failed", "canceled"].includes(fresh.status ?? "")) {
       await alertRefundFailed(admin, rideId, paymentId, fresh);
     }
+    // Amendment 1 (b): the fresh refund is the truth; its reason is stored
+    // guarded only by the recorded refund id (the refetch does not move
+    // last_refund_event_at, so the event guard would never apply).
+    await storeRefundPendingReason(admin, paymentId, fresh.id, refundPendingReason(fresh), storedReason, null);
+    await syncSettlementRefundWait(admin, paymentId, rideId, refundCents, new Date());
     return outcome as RefundEventOutcome;
   }
   if (outcome === "applied" && (to === "failed" || to === "canceled")) {
     await alertRefundFailed(admin, rideId, paymentId, refund);
   }
+  // Amendment 1 (a): only an event that set the status may set the reason; a
+  // stale event (same status, no refetch) writes nothing. The wait follows the
+  // row either way (SQL sync_settlement_refund_wait).
+  if (outcome === "applied" || outcome === "unchanged") {
+    await storeRefundPendingReason(admin, paymentId, refund.id, refundPendingReason(refund), storedReason, eventCreated);
+  }
+  await syncSettlementRefundWait(admin, paymentId, rideId, refundCents, new Date());
   return outcome as RefundEventOutcome;
+}
+
+/**
+ * settlement_refund_pending_reason of the recorded Refund. Written only when
+ * it changes (every payments write bumps updated_at, which rotates the retry
+ * key of a failed transfer), only for the recorded refund id and, with an
+ * event time, never by an event older than the last one applied.
+ */
+async function storeRefundPendingReason(
+  admin: Admin,
+  paymentId: string,
+  refundId: string,
+  reason: string | null,
+  stored: string | null,
+  eventCreated: string | null,
+): Promise<void> {
+  if (reason === stored) return;
+  let q = admin.from("payments").update({ settlement_refund_pending_reason: reason })
+    .eq("id", paymentId).eq("stripe_settlement_refund_id", refundId);
+  if (eventCreated) q = q.or(`last_refund_event_at.is.null,last_refund_event_at.lte.${eventCreated}`);
+  const { error } = await q;
+  if (error) throw new Error(`settlement refund pending_reason write failed (${paymentId}): ${error.message}`);
+}
+
+/**
+ * Amendment 2: refunds that are still pending with an id more than an hour
+ * after they were recorded are asked at Stripe again (a dropped webhook must
+ * not freeze a stale reason in the reserved balance or in the rider's text).
+ * At most `limit` per tick and once per 6 h per payment. Never throws.
+ */
+export async function refreshPendingSettlementRefunds(
+  admin: Admin,
+  stripe: Stripe,
+  now: Date = new Date(),
+  limit = 10,
+): Promise<number> {
+  const hourAgo = new Date(now.getTime() - 3_600_000).toISOString();
+  const sixHoursAgo = new Date(now.getTime() - 6 * 3_600_000).toISOString();
+  const { data, error } = await admin.from("payments")
+    .select("id, ride_group_id, stripe_settlement_refund_id, settlement_refund_pending_reason, settlement_refund_cents, settlement_refund_checked_at")
+    .eq("settlement_refund_status", "pending")
+    .not("stripe_settlement_refund_id", "is", null)
+    .lt("settlement_refunded_at", hourAgo)
+    .or(`settlement_refund_checked_at.is.null,settlement_refund_checked_at.lt.${sixHoursAgo}`)
+    .order("settlement_refund_checked_at", { ascending: true, nullsFirst: true })
+    .limit(limit);
+  if (error) {
+    console.error("pending settlement refunds lookup failed", { error: error.message });
+    return 0;
+  }
+  let refreshed = 0;
+  for (const row of (data ?? []) as Array<{
+    id: string; ride_group_id: string; stripe_settlement_refund_id: string;
+    settlement_refund_pending_reason: string | null; settlement_refund_cents: number | null;
+  }>) {
+    try {
+      const { error: markError } = await admin.from("payments")
+        .update({ settlement_refund_checked_at: now.toISOString() })
+        .eq("id", row.id).eq("stripe_settlement_refund_id", row.stripe_settlement_refund_id);
+      if (markError) throw new Error(markError.message);
+      const fresh = await stripe.refunds.retrieve(row.stripe_settlement_refund_id);
+      const outcome = await setRefundStatus(admin, row.id, refundStatusFromStripe(fresh.status), null);
+      if (outcome === "applied" && ["failed", "canceled"].includes(fresh.status ?? "")) {
+        await alertRefundFailed(admin, row.ride_group_id, row.id, fresh);
+      }
+      await storeRefundPendingReason(admin, row.id, fresh.id, refundPendingReason(fresh),
+        row.settlement_refund_pending_reason, null);
+      await syncSettlementRefundWait(admin, row.id, row.ride_group_id, row.settlement_refund_cents ?? fresh.amount ?? 0, now);
+      refreshed++;
+    } catch (err) {
+      console.error("pending settlement refund not refreshed (next try in 6 h)", { payment: row.id, error: (err as Error).message });
+    }
+  }
+  return refreshed;
 }
 
 interface CorrectionRow {

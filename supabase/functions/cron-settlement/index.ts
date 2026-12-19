@@ -73,10 +73,12 @@ serve(handler(async (req) => {
   if (error) throw new Error(`ride_settlements read failed: ${error.message}`);
   let stripe: Stripe | null = null;
   const lazyStripe = async () => (stripe ??= await stripeClient());
+  const waits = await openMoneyWaitsByRide(admin, ((data ?? []) as SettlementRow[])
+    .filter((r) => r.status === "executing").map((r) => r.ride_group_id));
 
   for (const row of (data ?? []) as SettlementRow[]) {
     try {
-      await tick(admin, lazyStripe, row, now, config, counters);
+      await tick(admin, lazyStripe, row, now, config, counters, waits.get(row.ride_group_id));
     } catch (err) {
       counters.errors++;
       console.error("cron-settlement: ride failed", { ride: row.ride_group_id, error: (err as Error).message });
@@ -101,6 +103,32 @@ serve(handler(async (req) => {
   return json(counters);
 }));
 
+/**
+ * Open money_waits of executing rides (payout decoupling): the latest
+ * expected date moves the stuck rule, the count goes into its alert. A failed
+ * read only loses that context (logged).
+ */
+async function openMoneyWaitsByRide(
+  admin: SupabaseClient,
+  rideIds: string[],
+): Promise<Map<string, { count: number; until: string | null }>> {
+  const out = new Map<string, { count: number; until: string | null }>();
+  if (rideIds.length === 0) return out;
+  const { data, error } = await admin.from("money_waits").select("ride_group_id, expected_at")
+    .in("ride_group_id", rideIds).is("resolved_at", null);
+  if (error) {
+    console.error("cron-settlement: money_waits read failed", { error: error.message });
+    return out;
+  }
+  for (const w of (data ?? []) as Array<{ ride_group_id: string; expected_at: string | null }>) {
+    const cur = out.get(w.ride_group_id) ?? { count: 0, until: null };
+    cur.count++;
+    if (w.expected_at && (!cur.until || w.expected_at > cur.until)) cur.until = w.expected_at;
+    out.set(w.ride_group_id, cur);
+  }
+  return out;
+}
+
 async function tick(
   admin: SupabaseClient,
   getStripe: () => Promise<Stripe>,
@@ -108,6 +136,7 @@ async function tick(
   now: Date,
   config: SettlementConfig,
   counters: Counters,
+  moneyWaits?: { count: number; until: string | null },
 ): Promise<void> {
   const ctx = await loadGroup(admin, first.ride_group_id);
   const { group, durationMin } = receiptGroup(ctx);
@@ -138,6 +167,7 @@ async function tick(
     settleDueAt: first.settle_due_at,
     executionStartedAt: first.execution_started_at,
     topupsOpenUntil: first.topups_open_until ?? null,
+    moneyWaitUntil: moneyWaits?.until ?? null,
     flightEstimates,
     heldRiders: held.length,
   }, now, config);
@@ -147,7 +177,8 @@ async function tick(
     settlement = (await loadSettlement(admin, group.id)) ?? settlement;
   };
   for (const action of actions) {
-    await act(admin, getStripe, ctx, settlement, action, config, counters, held.filter((b) => b.kind === "active").map((b) => b.user_id));
+    await act(admin, getStripe, ctx, settlement, action, config, counters, held.filter((b) => b.kind === "active").map((b) => b.user_id),
+      moneyWaits?.count ?? 0);
     if (["update_departure", "activate", "hold"].includes(action.kind)) await reload();
   }
 }
@@ -161,6 +192,7 @@ async function act(
   config: SettlementConfig,
   counters: Counters,
   activeRiders: string[],
+  waitingItems = 0,
 ): Promise<void> {
   const rideId = ctx.group.id;
   const initiatorId = ctx.group.initiator_id;
@@ -245,7 +277,8 @@ async function act(
     case "stuck_executing": {
       if (await markOnce(admin, rideId, `settlement_stuck:${settlement.execution_started_at}`)) {
         await adminAlert(admin, "stuck_executing", [
-          `Fahrt ${ctx.routeName}, ${ctx.emailCtx.departureLabel}: die Abrechnung läuft seit über 24 Stunden.`,
+          `Fahrt ${ctx.routeName}, ${ctx.emailCtx.departureLabel}: die Abrechnung läuft seit über 24 Stunden.` +
+            (waitingItems > 0 ? ` ${waitingItems} Posten warten auf Plattform-Guthaben (siehe /admin, Belege).` : ""),
         ], rideId);
         counters.alerts++;
       }

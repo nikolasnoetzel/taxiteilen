@@ -3,7 +3,9 @@
 // receipt_due_at. Before the blind read a card holds no declared values, no
 // checks and no recommendation (settlementCard). Section "topups" (D.4): the
 // open Nachbelastungen (and succeeded ones with an open dispute), ordered by
-// due date, with what is still owed to the initiator.
+// due date, with what is still owed to the initiator. Section "money"
+// (payout decoupling): the last platform balance snapshot (verfügbar,
+// gebunden, frei) and the items that wait for platform money (money_waits).
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { loadGroup } from "../_shared/rides.ts";
@@ -58,7 +60,10 @@ serve(handler(async (req) => {
     }
   }
   const next = offset + limit < rows.length ? String(offset + limit) : null;
-  return json({ items, counts, next_cursor: next, truncated: rows.length >= MAX_ROWS, topups: await openTopups(admin) });
+  return json({
+    items, counts, next_cursor: next, truncated: rows.length >= MAX_ROWS,
+    topups: await openTopups(admin), money: await platformMoney(admin),
+  });
 }));
 
 const OPEN_TOPUP_STATUSES = ["scheduled", "processing", "action_required", "defaulted"];
@@ -128,6 +133,56 @@ async function openTopups(admin: ReturnType<typeof adminClient>): Promise<Row[]>
     const db = b.due_at ? Date.parse(b.due_at as string) : Number.MAX_SAFE_INTEGER;
     return da - db;
   });
+}
+
+/**
+ * The platform balance as cron-payout last saw it and the open waits (oldest
+ * first). Tables missing (migration not applied): null.
+ */
+async function platformMoney(admin: ReturnType<typeof adminClient>): Promise<Row | null> {
+  const missing = (e: { code?: string } | null) => e?.code === "42P01" || e?.code === "PGRST205";
+  const [{ data: state, error: sError }, { data: waits, error: wError }] = await Promise.all([
+    admin.from("platform_funds_state").select("last_available_cents, last_reserved_cents, last_checked_at").eq("id", 1).maybeSingle(),
+    admin.from("money_waits").select("id, item_kind, item_id, ride_group_id, reason, amount_cents, expected_at, since, checks")
+      .is("resolved_at", null).order("since", { ascending: true }).limit(200),
+  ]);
+  if (missing(sError) || missing(wError)) return null;
+  if (sError) throw new Error(`platform_funds_state read failed: ${sError.message}`);
+  if (wError) throw new Error(`money_waits read failed: ${wError.message}`);
+  const rows = (waits ?? []) as Row[];
+  const rideIds = [...new Set(rows.map((r) => r.ride_group_id as string))];
+  const rideById = new Map<string, Row>();
+  if (rideIds.length) {
+    const { data: rides, error: rError } = await admin.from("ride_groups")
+      .select("id, direction, departure_at, routes(hubs(name), cities(name))").in("id", rideIds);
+    if (rError) throw new Error(`ride_groups read failed: ${rError.message}`);
+    for (const r of (rides ?? []) as Row[]) rideById.set(r.id as string, r);
+  }
+  const st = (state ?? null) as { last_available_cents: number | null; last_reserved_cents: number | null; last_checked_at: string | null } | null;
+  const available = st?.last_available_cents ?? null;
+  const reserved = st?.last_reserved_cents ?? null;
+  return {
+    available_cents: available,
+    reserved_cents: reserved,
+    free_cents: available != null && reserved != null ? available - reserved : null,
+    checked_at: st?.last_checked_at ?? null,
+    waits: rows.map((w) => {
+      const ride = rideById.get(w.ride_group_id as string) ?? null;
+      return {
+        id: w.id,
+        item_kind: w.item_kind,
+        item_id: w.item_id,
+        ride_group_id: w.ride_group_id,
+        route_label: ride ? routeName(ride) : null,
+        departure_at: ride?.departure_at ?? null,
+        reason: w.reason,
+        amount_cents: w.amount_cents,
+        expected_at: w.expected_at,
+        since: w.since,
+        checks: w.checks,
+      };
+    }),
+  };
 }
 
 function routeName(ride: Row): string | null {

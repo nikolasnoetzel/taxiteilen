@@ -8,6 +8,7 @@ import {
   createRideSummary,
   exampleRows,
   expectedPayoutAt,
+  initiatorPayoutLine,
   initiatorStatusText,
   isSettledPayment,
   outcomeAt,
@@ -23,6 +24,7 @@ import {
   uploadPreviewText,
   bufferExplainer,
   noShowDialogText,
+  refundWaitingText,
 } from "@/lib/settlement-view";
 import { checkMinSize, originalExtension, scaledSize, IMAGE_TOO_SMALL } from "@/lib/receipt-capture";
 import { shortcutsAllowed } from "@/components/settlement/AdminReceipts";
@@ -263,6 +265,68 @@ describe("admin shortcuts (F.7, WCAG 2.1.4)", () => {
     expect(shortcutsAllowed(true, radio)).toBe(true);
     expect(shortcutsAllowed(true, div)).toBe(true);
     expect(shortcutsAllowed(false, div)).toBe(false);
+  });
+});
+
+describe("payout decoupling texts (section 7, amendment 9)", () => {
+  it("a waiting refund names the day the rider's payment is settled at Stripe", () => {
+    expect(plain(riderStatusText({
+      status: "executing", initiatorName: "Lena", amountFinal: true,
+      refundCents: 1294, refundWaiting: true, refundExpectedOn: "2026-12-25",
+    })!)).toBe(
+      "Wird abgerechnet. Deine Erstattung über 12,94 € ist unterwegs. Sie geht raus, sobald deine Zahlung bei Stripe " +
+        "verbucht ist, voraussichtlich am Fr, 25.12. Danach siehst du sie nach 5 bis 10 Werktagen auf deiner Karte.",
+    );
+    expect(plain(riderStatusText({
+      status: "settled", initiatorName: "Lena", amountFinal: true,
+      refundedCents: 1294, refundStatus: "pending", refundWaiting: true, refundExpectedOn: "2026-12-25",
+    })!)).toMatch(/^Abgerechnet\. Deine Erstattung über 12,94 € ist unterwegs\..*am Fr, 25\.12\./);
+  });
+
+  it("a waiting refund without a known day promises no date", () => {
+    expect(plain(riderStatusText({
+      status: "executing", initiatorName: "Lena", amountFinal: true, refundCents: 1294, refundWaiting: true,
+    })!)).toBe(
+      "Wird abgerechnet. Deine Erstattung über 12,94 € ist unterwegs und geht in den nächsten Tagen raus. " +
+        "Danach siehst du sie nach 5 bis 10 Werktagen auf deiner Karte.",
+    );
+    expect(plain(refundWaitingText(1294, null))).not.toMatch(/voraussichtlich/);
+  });
+
+  it("a refund already created at Stripe reads as on its way, not as waiting", () => {
+    expect(plain(riderStatusText({
+      status: "executing", initiatorName: "Lena", amountFinal: true, refundCents: 1294, refundCreated: true,
+    })!)).toBe("Wird abgerechnet. 12,94 € sind auf dem Weg zurück auf deine Karte (5 bis 10 Werktage).");
+    // executing without a refund for this rider stays neutral
+    expect(riderStatusText({ status: "executing", initiatorName: "Lena", amountFinal: true, refundCents: 0 })).toBe(
+      "Wird gerade abgerechnet.",
+    );
+  });
+
+  it("the initiator sees Stripe's release date, or no date at all", () => {
+    expect(plain(initiatorPayoutLine({ amountCents: 11250, availableOn: "2026-12-25" })!)).toBe(
+      "112,50 € sind an dein Auszahlungskonto bei Stripe überwiesen. Stripe gibt das Geld voraussichtlich am Fr, 25.12. " +
+        "frei und zahlt es dann automatisch auf dein Bankkonto aus. Die Gutschrift dauert danach meist 1 bis 3 Werktage.",
+    );
+    expect(plain(initiatorPayoutLine({ amountCents: 11250, availableOn: null })!)).toBe(
+      "112,50 € sind an dein Auszahlungskonto bei Stripe überwiesen. Stripe zahlt das Geld automatisch auf dein " +
+        "Bankkonto aus. Die Gutschrift dauert meist 1 bis 3 Werktage.",
+    );
+    expect(initiatorPayoutLine({ amountCents: 0, availableOn: "2026-12-25" })).toBeNull();
+  });
+
+  it("no wrong promises and no dashes in the new texts", () => {
+    const texts = [
+      refundWaitingText(1294, "2026-12-25"),
+      refundWaitingText(1294, null),
+      initiatorPayoutLine({ amountCents: 11250, availableOn: "2026-12-25" })!,
+      initiatorPayoutLine({ amountCents: 11250 })!,
+    ];
+    for (const t of texts) {
+      expect(t).not.toMatch(/[—–]/);
+      expect(t).not.toMatch(/1-3 Werktage|weniger Werktage/);
+      expect(t).not.toMatch(/\bSie\b(?! geht)|\bIhr(e|en)?\b/);
+    }
   });
 });
 

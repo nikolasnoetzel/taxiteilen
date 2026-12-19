@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyFixedResaleCap,
   emptySettlementResults,
+  refundPendingReason,
+  settlementRefundParams,
   fixedResaleCapEnabled,
   refundHalfDone,
   refundStatusFromStripe,
@@ -42,7 +44,17 @@ import {
 } from "../../supabase/functions/_shared/settlement";
 import { riderCharge } from "../../supabase/functions/_shared/pricing";
 import { hasTemplate, sendMoneyAlert } from "../../supabase/functions/_shared/stripe-settlement-notify";
-import { endMandate } from "../../supabase/functions/_shared/stripe-topup";
+import {
+  fillChargeAvailability,
+  isBalanceRefusal,
+  PLATFORM_FUNDS_LEASE_SECONDS,
+  PLATFORM_FUNDS_STRIPE_OPTIONS,
+  settlementRefundKey,
+  withPlatformFunds,
+} from "../../supabase/functions/_shared/platform-funds";
+import { topupStep } from "../../supabase/functions/_shared/settlement-topup-cron";
+import { DEFAULT_TOPUP_CONFIG, endMandate } from "../../supabase/functions/_shared/stripe-topup";
+import { openWaitsOf, PLATFORM_FUNDS_RPCS, platformFundsRpc, TOPUP_TRANSFER_RPCS, topupRpc, type MirrorDb } from "./platform-funds-mirror";
 
 // The settlement templates are written by the lifecycle stage in emails.ts.
 // The money path looks them up by key; these stand-ins are used only where
@@ -111,7 +123,7 @@ class Query implements PromiseLike<Result> {
   private returning = false;
   private head = false;
   private counting = false;
-  private orders: Array<{ col: string; asc: boolean }> = [];
+  private orders: Array<{ col: string; asc: boolean; nullsFirst: boolean }> = [];
   private lim: number | null = null;
   private mode: "many" | "single" | "maybe" = "many";
 
@@ -155,7 +167,35 @@ class Query implements PromiseLike<Result> {
   lte(c: string, v: any) { this.filters.push((r) => r[c] != null && r[c] <= v); return this; }
   gt(c: string, v: any) { this.filters.push((r) => r[c] != null && r[c] > v); return this; }
   gte(c: string, v: any) { this.filters.push((r) => r[c] != null && r[c] >= v); return this; }
-  order(col: string, opts?: { ascending?: boolean }) { this.orders.push({ col, asc: opts?.ascending !== false }); return this; }
+  order(col: string, opts?: { ascending?: boolean; nullsFirst?: boolean }) {
+    const asc = opts?.ascending !== false;
+    this.orders.push({ col, asc, nullsFirst: opts?.nullsFirst ?? !asc });
+    return this;
+  }
+  /** PostgREST or(): "col.op.value,col.op.value" with is/eq/neq/lt/lte/gt/gte. */
+  or(expr: string) {
+    const tests = expr.split(",").map((part) => {
+      const m = /^([a-z_]+)\.([a-z]+)\.(.*)$/.exec(part);
+      if (!m) throw new Error(`fake: or(${part}) unsupported`);
+      const [, c, op, raw] = m;
+      const v = raw === "null" ? null : raw;
+      return (r: Row) => {
+        const x = r[c];
+        switch (op) {
+          case "is": return v === null ? x == null : String(x) === v;
+          case "eq": return x != null && String(x) === v;
+          case "neq": return x != null && String(x) !== v;
+          case "lt": return x != null && x < (v as string);
+          case "lte": return x != null && x <= (v as string);
+          case "gt": return x != null && x > (v as string);
+          case "gte": return x != null && x >= (v as string);
+          default: throw new Error(`fake: or op ${op} unsupported`);
+        }
+      };
+    });
+    this.filters.push((r) => tests.some((t) => t(r)));
+    return this;
+  }
   limit(n: number) { this.lim = n; return this; }
   single() { this.mode = "single"; return this; }
   maybeSingle() { this.mode = "maybe"; return this; }
@@ -184,7 +224,11 @@ class Query implements PromiseLike<Result> {
     if (this.op === "select") {
       let out = rows.filter(match);
       for (const o of [...this.orders].reverse()) {
-        out = [...out].sort((a, b) => (a[o.col] === b[o.col] ? 0 : (a[o.col] < b[o.col] ? -1 : 1) * (o.asc ? 1 : -1)));
+        out = [...out].sort((a, b) => {
+          const x = a[o.col], y = b[o.col];
+          if (x == null || y == null) return x == null && y == null ? 0 : (x == null ? -1 : 1) * (o.nullsFirst ? 1 : -1);
+          return x === y ? 0 : (x < y ? -1 : 1) * (o.asc ? 1 : -1);
+        });
       }
       if (this.lim != null) out = out.slice(0, this.lim);
       if (this.head) return { data: null, error: null, count: out.length };
@@ -214,6 +258,7 @@ class Query implements PromiseLike<Result> {
       return this.returning ? this.shape(written) : { data: null, error: null };
     }
     if (this.op === "update") {
+      this.db.updates.push({ table: this.table, patch: { ...this.payload } });
       const hits = rows.filter(match);
       for (const r of hits) {
         const next = { ...r, ...this.payload };
@@ -243,7 +288,16 @@ class MemDb {
   now = new Date("2026-12-20T10:00:00Z");
   mails: Array<{ to: string; label: string; subject: string; text: string }> = [];
   settlementEvents: Row[] = [];
+  rpcCalls: Array<{ fn: string; args: Row }> = [];
+  /** every update statement (table, patch), for write-count assertions */
+  updates: Array<{ table: string; patch: Row }> = [];
+  /** test hook: runs before each rpc (to interleave a concurrent writer) */
+  beforeRpc: ((fn: string) => void) | null = null;
   private failures: Array<{ key: string; error: DbError }> = [];
+  advanceBudgetCents = 0;
+  readonly mirror: MirrorDb = {
+    table: (n) => this.table(n), now: () => this.now, newId: (p) => `${p}_${++this.seq}`, advanceBudget: () => this.advanceBudgetCents,
+  };
 
   table(name: string): Row[] {
     return (this.tables[name] ??= []);
@@ -280,9 +334,13 @@ class MemDb {
   }
 
   async rpc(fn: string, args: Row): Promise<Result> {
+    this.rpcCalls.push({ fn, args });
+    this.beforeRpc?.(fn);
     const fail = this.takeFailure(`rpc:${fn}`, "call");
     if (fail) return { data: null, error: fail };
     try {
+      if (PLATFORM_FUNDS_RPCS.has(fn)) return { data: platformFundsRpc(this.mirror, fn, args), error: null };
+      if (TOPUP_TRANSFER_RPCS.has(fn)) return { data: topupRpc(this.mirror, fn, args), error: null };
       switch (fn) {
         case "settlement_transition":
           return { data: this.transition(args), error: null };
@@ -383,6 +441,9 @@ class MemDb {
 // ===========================================================================
 
 class StripeError extends Error {
+  /** like stripe-node: a definite 4xx answer */
+  type = "StripeInvalidRequestError";
+  statusCode = 400;
   constructor(public code: string, message = code) {
     super(message);
   }
@@ -391,11 +452,15 @@ class StripeError extends Error {
 interface SimCharge {
   id: string; amount: number; amount_refunded: number; refunded: boolean; disputed: boolean;
   payment_intent: string; payment_method_details: any;
+  /** payout decoupling: when the charge's funds become available (unix) and whether they are */
+  availableOn: number; settled: boolean; pendingSourced: number;
 }
 interface SimRefund {
   id: string; object: "refund"; amount: number; charge: string; payment_intent: string; status: string;
-  metadata: Record<string, string>; created: number; failure_reason: string | null;
+  metadata: Record<string, string>; created: number; failure_reason: string | null; pending_reason?: string | null;
 }
+/** 25.12.2026 00:00 UTC: a booking charge's funds are pending until then (after db.now). */
+const DEFAULT_AVAILABLE_ON = Math.floor(Date.parse("2026-12-25T00:00:00Z") / 1000);
 interface SimTransfer {
   id: string; amount: number; destination: string; transfer_group: string; metadata: Record<string, string>;
   source_transaction: string | null; reversed: boolean;
@@ -408,22 +473,42 @@ class StripeSim {
   transferList: SimTransfer[] = [];
   disputeList: Array<{ id: string; charge: string; status: string; created: number }> = [];
   availableEur = 10_000_000;
-  calls: Array<{ api: string; params: any; key?: string }> = [];
+  calls: Array<{ api: string; params: any; key?: string; opts?: any }> = [];
+  /** balance reads with their request options (kept out of `calls`) */
+  balanceReads: Array<{ params: any; opts: any }> = [];
   refundStatusOnCreate = "succeeded";
+  /** live mode: a refund on a settled charge without enough available balance is held pending (insufficient_funds) */
+  holdRefundsWhenShort = false;
+  /** a transfer with source_transaction on a SETTLED charge draws on the available balance */
+  sourceNeedsAvailableWhenSettled = false;
   private idem = new Map<string, { params: string; result: any }>();
-  private failures: Array<{ api: string; when: "before" | "after"; error: Error }> = [];
+  private failures: Array<{ api: string; when: "before" | "after"; error: Error; match?: (params: any) => boolean }> = [];
   private n = 0;
   private clock = 1_800_000_000;
 
-  addCharge(id: string, amount: number, pi: string) {
-    this.chargeMap.set(id, { id, amount, amount_refunded: 0, refunded: false, disputed: false, payment_intent: pi, payment_method_details: { card: { fingerprint: `fp_${id}` } } });
+  addCharge(id: string, amount: number, pi: string, opts: { settled?: boolean; availableOn?: number } = {}) {
+    this.chargeMap.set(id, {
+      id, amount, amount_refunded: 0, refunded: false, disputed: false, payment_intent: pi, payment_method_details: { card: { fingerprint: `fp_${id}` } },
+      availableOn: opts.availableOn ?? DEFAULT_AVAILABLE_ON, settled: !!opts.settled, pendingSourced: 0,
+    });
     this.intentMap.set(pi, { id: pi, latest_charge: id });
+  }
+  /** The charge's funds become available: its net (minus refunds and sourced transfers) moves into availableEur. */
+  chargeSettle(id: string) {
+    const ch = this.chargeMap.get(id)!;
+    if (ch.settled) return;
+    ch.settled = true;
+    this.availableEur += ch.amount - ch.amount_refunded - ch.pendingSourced;
   }
   fail(api: string, when: "before" | "after", error: Error = new Error("network error")) {
     this.failures.push({ api, when, error });
   }
-  private take(api: string, when: "before" | "after"): Error | null {
-    const i = this.failures.findIndex((f) => f.api === api && f.when === when);
+  /** Like fail, but only for a call whose params match (e.g. one booking's refund). */
+  failWhen(api: string, when: "before" | "after", error: Error, match: (params: any) => boolean) {
+    this.failures.push({ api, when, error, match });
+  }
+  private take(api: string, when: "before" | "after", params?: any): Error | null {
+    const i = this.failures.findIndex((f) => f.api === api && f.when === when && (!f.match || f.match(params)));
     return i < 0 ? null : this.failures.splice(i, 1)[0].error;
   }
   private idempotent<T>(api: string, key: string | undefined, params: any, make: () => T): T {
@@ -457,7 +542,10 @@ class StripeSim {
       ch.amount_refunded -= r.amount;
       ch.refunded = false;
     }
+    // a refund Stripe held for balance is paid from the available balance when it goes through
+    if (status === "succeeded" && r.status === "pending" && r.pending_reason === "insufficient_funds") this.availableEur -= r.amount;
     r.status = status;
+    r.pending_reason = null;
     r.failure_reason = status === "failed" ? "expired_or_canceled_card" : null;
     return { ...r };
   }
@@ -486,11 +574,15 @@ class StripeSim {
     },
   };
   charges = {
-    retrieve: async (id: string) => {
+    retrieve: async (id: string, params?: { expand?: string[] }) => {
       this.calls.push({ api: "charges.retrieve", params: id });
       const ch = this.chargeMap.get(id);
       if (!ch) throw new StripeError("resource_missing");
-      return { ...ch };
+      const { availableOn, settled, pendingSourced: _p, ...plain } = ch;
+      if (params?.expand?.includes("balance_transaction")) {
+        return { ...plain, balance_transaction: { id: `txn_${id}`, available_on: availableOn, status: settled ? "available" : "pending" } };
+      }
+      return { ...plain, balance_transaction: `txn_${id}` };
     },
   };
   disputes = {
@@ -500,15 +592,15 @@ class StripeSim {
     }),
   };
   balance = {
-    retrieve: async () => {
-      this.calls.push({ api: "balance.retrieve", params: null });
+    retrieve: async (params?: any, opts?: any) => {
+      this.balanceReads.push({ params, opts });
       return { available: [{ currency: "eur", amount: this.availableEur }, { currency: "usd", amount: 999 }] };
     },
   };
   refunds = {
     create: async (params: any, opts?: { idempotencyKey?: string }) => {
       this.calls.push({ api: "refunds.create", params, key: opts?.idempotencyKey });
-      const before = this.take("refunds.create", "before");
+      const before = this.take("refunds.create", "before", params);
       if (before) throw before;
       const refund = this.idempotent("refunds", opts?.idempotencyKey, params, () => {
         const chargeId = params.charge ?? this.intentMap.get(params.payment_intent)?.latest_charge;
@@ -519,9 +611,21 @@ class StripeSim {
         if (remaining <= 0) throw new StripeError("charge_already_refunded");
         const amount = params.amount ?? remaining;
         if (amount > remaining) throw new StripeError("amount_too_large");
+        let status = params.amount == null ? "succeeded" : this.refundStatusOnCreate;
+        let pendingReason: string | null = status === "pending" ? "charge_pending" : null;
+        if (ch.settled) {
+          // live mode: a refund of a settled charge comes from the available balance
+          if (this.holdRefundsWhenShort && this.availableEur < amount) {
+            status = "pending";
+            pendingReason = "insufficient_funds";
+          } else {
+            this.availableEur -= amount;
+            if (status === "pending") pendingReason = "processing";
+          }
+        }
         const r: SimRefund = {
           id: `re_${++this.n}`, object: "refund", amount, charge: ch.id, payment_intent: ch.payment_intent,
-          status: params.amount == null ? "succeeded" : this.refundStatusOnCreate,
+          status, pending_reason: pendingReason,
           metadata: params.metadata ?? {}, created: ++this.clock, failure_reason: null,
         };
         ch.amount_refunded += amount;
@@ -529,7 +633,7 @@ class StripeSim {
         this.refundList.push(r);
         return r;
       });
-      const after = this.take("refunds.create", "after");
+      const after = this.take("refunds.create", "after", params);
       if (after) throw after; // the refund exists, the response is lost
       return { ...refund };
     },
@@ -537,18 +641,29 @@ class StripeSim {
       data: this.refundList.filter((r) => r.charge === params.charge).sort((a, b) => b.created - a.created).map((r) => ({ ...r })),
       has_more: false,
     }),
-    retrieve: async (id: string) => ({ ...this.refundList.find((r) => r.id === id)! }),
+    retrieve: async (id: string) => {
+      this.calls.push({ api: "refunds.retrieve", params: id });
+      const r = this.refundList.find((x) => x.id === id);
+      if (!r) throw new StripeError("resource_missing");
+      return { ...r };
+    },
   };
   transfers = {
     create: async (params: any, opts?: { idempotencyKey?: string }) => {
-      this.calls.push({ api: "transfers.create", params, key: opts?.idempotencyKey });
-      const before = this.take("transfers.create", "before");
+      this.calls.push({ api: "transfers.create", params, key: opts?.idempotencyKey, opts });
+      const before = this.take("transfers.create", "before", params);
       if (before) throw before;
       const transfer = this.idempotent("transfers", opts?.idempotencyKey, params, () => {
         if (params.source_transaction) {
           const ch = this.chargeMap.get(params.source_transaction);
           if (!ch) throw new StripeError("resource_missing");
           if (params.amount > ch.amount - ch.amount_refunded) throw new StripeError("insufficient_funds", "source_transaction has less left than the transfer");
+          if (ch.settled && this.sourceNeedsAvailableWhenSettled) {
+            if (this.availableEur < params.amount) throw new StripeError("balance_insufficient");
+            this.availableEur -= params.amount;
+          } else if (!ch.settled) {
+            ch.pendingSourced += params.amount;
+          }
         } else {
           if (this.availableEur < params.amount) throw new StripeError("balance_insufficient");
           this.availableEur -= params.amount;
@@ -560,7 +675,7 @@ class StripeSim {
         this.transferList.push(t);
         return t;
       });
-      const after = this.take("transfers.create", "after");
+      const after = this.take("transfers.create", "after", params);
       if (after) throw after;
       return { ...transfer };
     },
@@ -595,7 +710,12 @@ function seedReceiptRide(opts: {
   total?: number | null;
   decision?: string;
   settleDueAt?: string;
+  /** a second ride next to RIDE (payout decoupling): its own id and an id suffix */
+  rideId?: string;
+  tag?: string;
 } = {}) {
+  const RID = opts.rideId ?? RIDE;
+  const tag = opts.tag ?? "";
   const R = opts.richtpreis ?? 15000;
   const N = opts.seats ?? 4;
   // Rules version 1 rides (cap, 10 % buffer): the rows carry no rules version,
@@ -603,40 +723,43 @@ function seedReceiptRide(opts: {
   const terms = settlementTerms(R, N, 15, 10, { rulesVersion: 1 });
   const approved = opts.approved === undefined ? R : opts.approved;
   const counted = approved == null ? null : Math.min(approved, terms.rCapCents);
-  db.table("profiles").push({
+  if (!db.table("profiles").some((p) => p.user_id === INITIATOR)) db.table("profiles").push({
     user_id: INITIATOR, full_name: "Ina Initiator", email: "ina@example.org", stripe_customer_id: null,
     stripe_connect_account_id: "acct_init", stripe_connect_onboarding_complete: true, blocked_at: null, is_admin: false,
   });
   db.table("ride_groups").push({
-    id: RIDE, route_id: "route-kiel", direction: "to_hub", departure_at: "2026-12-14T06:00:00Z", meeting_point: null,
+    id: RID, route_id: "route-kiel", direction: "to_hub", departure_at: "2026-12-14T06:00:00Z", meeting_point: null,
     seats_total: N, seat_price_cents: terms.seatShareCents, seat_cap_cents: terms.seatCapCents, fee_pct: 15, buffer_pct: 10,
     richtpreis_cents: R, initiator_id: INITIATOR, status: "locked", settlement_model: "receipt", payout_due_at: "2026-12-16T06:00:00Z",
     routes: { id: "route-kiel", fixed_price_cents: 15000, duration_min: 75, hubs: { code: "HAM", name: "Hamburg Airport", city_name: "Hamburg" }, cities: { name: "Kiel", slug: "kiel" } },
   });
-  db.table("memberships").push({ id: "m-init", ride_group_id: RIDE, user_id: INITIATOR, role: "initiator", status: "active", num_persons: opts.initiatorPersons ?? 1, cancelled_at: null });
+  db.table("memberships").push({ id: `m-init${tag}`, ride_group_id: RID, user_id: INITIATOR, role: "initiator", status: "active", num_persons: opts.initiatorPersons ?? 1, cancelled_at: null });
   const riders = opts.riders ?? [{}, {}, {}];
   const payIds: string[] = [];
   riders.forEach((spec, i) => {
-    const uid = `user-r${i + 1}`;
+    const n = `${i + 1}${tag}`;
+    const uid = `user-r${n}`;
     const persons = spec.persons ?? 1;
     const charge = upfrontCharge(terms, persons);
-    db.table("profiles").push({ user_id: uid, full_name: `Rider ${i + 1}`, email: `r${i + 1}@example.org`, stripe_connect_account_id: null, stripe_connect_onboarding_complete: false, blocked_at: null, is_admin: false });
-    db.table("memberships").push({ id: `m-r${i + 1}`, ride_group_id: RIDE, user_id: uid, role: "rider", status: spec.status ?? "active", num_persons: persons, cancelled_at: spec.cancelledAt ?? null });
-    const payId = `pay-r${i + 1}`;
+    db.table("profiles").push({ user_id: uid, full_name: `Rider ${i + 1}`, email: `r${n}@example.org`, stripe_connect_account_id: null, stripe_connect_onboarding_complete: false, blocked_at: null, is_admin: false });
+    db.table("memberships").push({ id: `m-r${n}`, ride_group_id: RID, user_id: uid, role: "rider", status: spec.status ?? "active", num_persons: persons, cancelled_at: spec.cancelledAt ?? null });
+    const payId = `pay-r${n}`;
     db.table("payments").push({
-      id: payId, membership_id: `m-r${i + 1}`, ride_group_id: RIDE, user_id: uid,
-      stripe_checkout_session_id: `cs_${i + 1}`, stripe_payment_intent_id: `pi_${i + 1}`, stripe_charge_id: `ch_${i + 1}`,
+      id: payId, membership_id: `m-r${n}`, ride_group_id: RID, user_id: uid,
+      stripe_checkout_session_id: `cs_${n}`, stripe_payment_intent_id: `pi_${n}`, stripe_charge_id: `ch_${n}`,
       share_cents: charge.share_cents, fee_cents: charge.fee_cents, buffer_cents: charge.buffer_cents, amount_cents: charge.amount_cents,
       status: spec.paymentStatus ?? "paid", updated_at: db.tick(),
       final_share_cents: null, final_fee_cents: null, settlement_refund_cents: null, prior_refunded_cents: null,
       platform_absorbed_cents: null, resold_persons: null, settlement_refund_status: null, stripe_settlement_refund_id: null,
       settlement_refunded_at: null, last_refund_event_at: null, out_of_band_paid_cents: null,
+      charge_available_on: null, charge_available_checked_at: null, settlement_refund_attempt: 1,
+      settlement_refund_pending_reason: null, settlement_refund_checked_at: null, created_at: db.tick(),
     });
-    stripe.addCharge(`ch_${i + 1}`, charge.amount_cents, `pi_${i + 1}`);
+    stripe.addCharge(`ch_${n}`, charge.amount_cents, `pi_${n}`);
     payIds.push(payId);
   });
   db.table("ride_settlements").push({
-    ride_group_id: RIDE, status: "approved", version: 3, richtpreis_cents: R, seats_total: N, seat_cap_cents: terms.seatCapCents,
+    ride_group_id: RID, status: "approved", version: 3, richtpreis_cents: R, seats_total: N, seat_cap_cents: terms.seatCapCents,
     r_cap_cents: terms.rCapCents, approved_total_cents: opts.total === undefined ? approved : opts.total,
     approved_amount_cents: approved, counted_amount_cents: counted,
     final_seat_share_cents: counted == null ? null : divRound(counted, N), decision: opts.decision ?? "approve",
@@ -892,12 +1015,21 @@ describe("Connect, initiator and the transfer half", () => {
     const { payIds } = seedReceiptRide();
     stripe.fail("transfers.create", "before", new StripeError("balance_insufficient"));
     const r1 = await run();
-    expect(r1.settlement_transfer_errors).toBe(1);
+    // payout decoupling: a balance refusal is a wait of this payment, not an error
+    expect(r1.settlement_transfers_waiting_balance).toBe(1);
+    expect(r1.settlement_transfer_errors).toBe(0);
     expect(pay(payIds[0]).status).toBe("transfer_failed");
+    expect(openWaitsOf(db.mirror)).toEqual([
+      expect.objectContaining({ item_kind: "settlement_transfer", item_id: payIds[0], reason: "stripe_balance_refused", amount_cents: 3750 }),
+    ]);
     expect(settlement().status).toBe("executing");
+    const failedAt = Date.parse(pay(payIds[0]).updated_at);
     await run();
     expect(settlement().status).toBe("settled");
     expect(stripe.transferList.filter((t) => t.metadata.payment_id === payIds[0])).toHaveLength(1);
+    expect(stripe.of("transfers.create").filter((c) => c.params.metadata.payment_id === payIds[0]).map((c) => c.key))
+      .toEqual([`transfer-${payIds[0]}`, `transfer-${payIds[0]}-r${failedAt}`]);
+    expect(openWaitsOf(db.mirror)).toHaveLength(0);
     assertMoneyInvariants(3750, 3);
   });
 
@@ -1057,6 +1189,14 @@ describe("manual partial refund before the freeze (A.7)", () => {
     expect(t.amount).toBe(3750);
     expect(t.source_transaction).toBeNull();
     expect(stripe.transferList.find((x) => x.metadata.payment_id === payIds[1])!.source_transaction).toBe("ch_2");
+    // payout decoupling: the platform-funded transfer passed the lease and one balance read
+    expect(stripe.balanceReads).toEqual([{ params: {}, opts: { timeout: 30_000, maxNetworkRetries: 0 } }]);
+    expect(stripe.of("transfers.create").find((c) => c.params.metadata.payment_id === payIds[0])!.opts)
+      .toMatchObject({ idempotencyKey: `transfer-${payIds[0]}`, timeout: 30_000, maxNetworkRetries: 0 });
+    expect(stripe.of("transfers.create").find((c) => c.params.metadata.payment_id === payIds[1])!.opts)
+      .toEqual({ idempotencyKey: `transfer-${payIds[1]}` });
+    expect(db.one("platform_funds_state", (r) => r.id === 1)).toMatchObject({ lease_token: null, lease_until: null, lease_seconds: 600 });
+    expect(db.table("money_waits")).toHaveLength(0);
     assertMoneyInvariants(3750, 3);
   });
 
@@ -1158,57 +1298,6 @@ describe("resold seats and capacity (A.6)", () => {
   });
 });
 
-describe("platform balance guard (C.6, per transfer since the E2E fixes)", () => {
-  it("refunds and transfers with source_transaction never wait for the available balance (E2E S1)", async () => {
-    withAdminAlerts();
-    const { payIds } = seedReceiptRide();
-    stripe.availableEur = 0; // live: new card charges sit in the pending balance for days
-    const r = await run();
-    expect(r.waiting_for_balance).toBe(0);
-    expect(settlementRefunds().map((x) => x.metadata.payment_id)).toEqual(payIds);
-    expect(stripe.transferList).toHaveLength(3);
-    expect(stripe.transferList.every((t) => t.source_transaction != null)).toBe(true);
-    expect(settlement().status).toBe("settled");
-    expect(mailsOf("admin_settlement_balance_low")).toHaveLength(0);
-    expect(stripe.of("balance.retrieve")).toHaveLength(0);
-  });
-
-  it("only a transfer from the platform balance waits; one alert per day; it goes out once the balance covers it", async () => {
-    withAdminAlerts();
-    const { payIds } = seedReceiptRide();
-    stripe.dashboardRefund("ch_1", 1000); // X above the gap: transfer 3750 without source_transaction
-    stripe.availableEur = 1000;
-    const r1 = await run();
-    const r2 = await run();
-    expect(r1.waiting_for_balance + r2.waiting_for_balance).toBe(2);
-    // the other riders get their refunds and the initiator their transfers right away
-    expect(settlementRefunds().map((x) => x.metadata.payment_id)).toEqual([payIds[1], payIds[2]]);
-    expect(stripe.transferList.map((t) => t.metadata.payment_id)).toEqual([payIds[1], payIds[2]]);
-    expect(settlement().status).toBe("executing");
-    expect(mailsOf("admin_settlement_balance_low")).toHaveLength(1);
-    stripe.availableEur = 5000;
-    const r3 = await run();
-    expect(r3.waiting_for_balance).toBe(0);
-    expect(stripe.transferList.find((t) => t.metadata.payment_id === payIds[0])).toMatchObject({ amount: 3750, source_transaction: null });
-    expect(settlement().status).toBe("settled");
-    assertMoneyInvariants(3750, 3);
-  });
-
-  it("without ADMIN_ALERT_EMAIL the balance alert is logged once, not on every run", async () => {
-    const errors = vi.mocked(console.error);
-    seedReceiptRide();
-    stripe.dashboardRefund("ch_1", 1000);
-    stripe.availableEur = 1000;
-    await run();
-    await run();
-    await run();
-    const logged = errors.mock.calls.filter((c) => String(c[0]).startsWith("settlement alert balance_low"));
-    expect(logged).toHaveLength(1);
-    expect(db.table("ride_group_events").filter((e) => String(e.event).startsWith("alert:balance_low:"))
-      .map((e) => String(e.event).endsWith(":logged"))).toEqual([true]);
-  });
-});
-
 describe("money alerts without ADMIN_ALERT_EMAIL (E2E: the same alert logged on every cron run)", () => {
   it("are logged once per marker and mailed once the address is set", async () => {
     seedReceiptRide();
@@ -1241,6 +1330,549 @@ describe("mandate end (E2E: ended_at before the top-up succeeded)", () => {
     expect(Date.parse(m.detached_at)).toBeGreaterThanOrEqual(Date.parse(m.ended_at));
     // the signature has no run-start clock any more
     expect(endMandate.length).toBe(3);
+  });
+});
+
+// ===========================================================================
+// Payout decoupling (19.12.2026): no ride-wide balance gate. Live E2E of
+// 18.12.2026: available -396 Cent, the ride's charges pending until 25.12.,
+// cron-payout said waiting_for_balance for refunds AND the initiator's
+// transfers, although both are funded by the booking charges.
+// ===========================================================================
+
+describe("payout decoupling (regressions of the live test 18.12.2026)", () => {
+  const settlementOf = (id: string) => db.one("ride_settlements", (x) => x.ride_group_id === id);
+  const balanceLow = () => mailsOf("admin_settlement_balance_low");
+  const riderArgs = () => TEMPLATE_CALLS.filter((c) => c.key === "settlement_result_rider").map((c) => c.args[2] as Record<string, unknown>);
+  const PAST = Math.floor(Date.parse("2026-12-10T00:00:00Z") / 1000);
+  /** The charges' funds are available already (live: booked more than a week before settle_due_at). */
+  function settledCharges(...ids: string[]) {
+    for (const id of ids) Object.assign(stripe.chargeMap.get(id)!, { settled: true, availableOn: PAST });
+  }
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(db.now);
+    TEMPLATE_CALLS.length = 0;
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("1. settles while available <= 0 and the charges are pending: refunds and sourced transfers at once", async () => {
+    withAdminAlerts();
+    const { payIds } = seedReceiptRide();
+    stripe.availableEur = -396;
+    const r = await run();
+    expect(r.settled).toBe(1);
+    expect(settlement().status).toBe("settled");
+    expect("waiting_for_balance" in r).toBe(false);
+    expect(r.settlement_refunds_waiting_balance + r.settlement_transfers_waiting_balance).toBe(0);
+    expect(stripe.of("refunds.create").map((c) => c.key).sort()).toEqual(payIds.map((id) => `settle-refund-${id}`).sort());
+    // the initiator is paid in the first tick after settle_due_at, from the booking charges
+    expect(stripe.transferList).toHaveLength(3);
+    for (const t of stripe.transferList) expect(t.source_transaction).toBe(`ch_${t.metadata.payment_id.slice(5)}`);
+    expect(stripe.balanceReads).toHaveLength(0); // nothing was checked against the balance
+    expect(stripe.availableEur).toBe(-396); // netted against the pending charges
+    expect(db.table("money_waits")).toHaveLength(0);
+    expect(balanceLow()).toHaveLength(0);
+    expect(mailsOf("settlement_result_rider")).toHaveLength(3);
+    expect(mailsOf("payout_sent_receipt")).toHaveLength(1);
+    // 6. the freeze stores when each charge becomes available
+    for (const id of payIds) expect(pay(id).charge_available_on).toBe("2026-12-25T00:00:00.000Z");
+    assertMoneyInvariants(3750, 3);
+  });
+
+  it("2. transfers go out while another ride waits for platform money", async () => {
+    withAdminAlerts();
+    const a = seedReceiptRide();
+    stripe.dashboardRefund("ch_1", 1000); // A.7: absorbed, this transfer needs platform money
+    const b = seedReceiptRide({ rideId: "ride-2", tag: "b" });
+    stripe.availableEur = 0;
+    const r1 = await run();
+    expect(settlementOf("ride-2").status).toBe("settled");
+    expect(stripe.transferList.filter((t) => t.transfer_group === "ride-2")).toHaveLength(b.payIds.length);
+    expect(settlement().status).toBe("executing");
+    expect(settlement().refunds_done_at).not.toBeNull();
+    expect(stripe.transferList.filter((t) => t.transfer_group === RIDE).map((t) => t.metadata.payment_id).sort())
+      .toEqual([a.payIds[1], a.payIds[2]]);
+    expect(pay(a.payIds[0]).status).toBe("paid");
+    expect([r1.settlement_transfers_waiting_balance, r1.settlement_transfer_errors]).toEqual([1, 0]);
+    expect(openWaitsOf(db.mirror)).toEqual([expect.objectContaining({
+      item_kind: "settlement_transfer", item_id: a.payIds[0], ride_group_id: RIDE, reason: "platform_balance", amount_cents: 3750,
+      last_available_cents: 0,
+    })]);
+    expect(balanceLow()).toHaveLength(1);
+    expect(balanceLow()[0].text).toContain("Nur auszahlen, wenn in /admin nichts wartet, und dann höchstens den freien Betrag.");
+    stripe.availableEur = 10_000_000;
+    await run();
+    expect(settlement().status).toBe("settled");
+    expect(stripe.transferList.find((t) => t.metadata.payment_id === a.payIds[0])!.source_transaction).toBeNull();
+    expect(openWaitsOf(db.mirror)).toHaveLength(0);
+    expect(balanceLow()).toHaveLength(1);
+    assertMoneyInvariants(3750, 3);
+  });
+
+  it("3. reserved money of other rides is never spent on a platform-funded transfer", async () => {
+    withAdminAlerts();
+    const a = seedReceiptRide();
+    stripe.dashboardRefund("ch_1", 1000);
+    const c = seedReceiptRide({ rideId: "ride-3", tag: "c", settleDueAt: "2026-12-30T06:00:00Z" });
+    for (const id of c.payIds) pay(id).charge_available_on = "2026-12-01T00:00:00Z"; // in the available balance
+    const reserved = 3 * 4744;
+    // before the freeze ride A's availability is unknown: it counts as available too
+    expect((await db.rpc("platform_funds_reserved_cents", {})).data).toBe(2 * reserved);
+    stripe.availableEur = reserved + 3749; // one cent short of free = 3750
+    await run();
+    expect(pay(a.payIds[0]).status).toBe("paid");
+    expect(openWaitsOf(db.mirror)).toEqual([expect.objectContaining({
+      item_id: a.payIds[0], reason: "platform_balance", last_available_cents: reserved + 3749, last_reserved_cents: reserved,
+    })]);
+    expect(balanceLow()[0].text).toContain(`gebunden für laufende Fahrten ${reserved} Cent`);
+    // ride C's bookings leave the balance (cancelled and refunded): A proceeds
+    for (const id of c.payIds) pay(id).status = "refunded";
+    await run();
+    expect(pay(a.payIds[0]).status).toBe("transferred");
+    expect(settlement().status).toBe("settled");
+    expect(openWaitsOf(db.mirror)).toHaveLength(0);
+  });
+
+  it("4. a refund Stripe refuses for balance waits for that booking only; the next tick retries under -a2", async () => {
+    withAdminAlerts();
+    const { payIds } = seedReceiptRide();
+    const [, B] = payIds;
+    stripe.failWhen("refunds.create", "before", new StripeError("balance_insufficient"), (p) => p.metadata.payment_id === B);
+    const r1 = await run();
+    expect([r1.settlement_refunds_waiting_balance, r1.settlement_refund_errors, r1.settlement_refunds]).toEqual([1, 0, 2]);
+    expect(pay(B)).toMatchObject({ settlement_refund_status: "pending", stripe_settlement_refund_id: null, settlement_refund_attempt: 2 });
+    expect(openWaitsOf(db.mirror)).toEqual([expect.objectContaining({
+      item_kind: "settlement_refund", item_id: B, reason: "stripe_balance_refused", amount_cents: 431, expected_at: "2026-12-25T00:00:00.000Z",
+    })]);
+    // all transfers went out, the ride waits only for B's refund
+    expect(stripe.transferList).toHaveLength(3);
+    expect(settlement().status).toBe("executing");
+    expect(settlement().refunds_done_at).toBeNull();
+    expect(settlement().transfers_done_at).not.toBeNull();
+    // figures mail per booking: B gets the waiting variant with the charge's date
+    expect(mailsOf("settlement_result_rider").map((m) => m.to).sort()).toEqual(["r1@example.org", "r2@example.org", "r3@example.org"]);
+    expect(riderArgs().filter((x) => x.refundState === "waiting")).toEqual([
+      expect.objectContaining({ refundCents: 431, refundExpectedOn: "2026-12-25T00:00:00.000Z" }),
+    ]);
+    if (hasTemplate("settlement_result_rider") && TEMPLATE_CALLS.some((x) => x.real)) {
+      expect(mailsOf("settlement_result_rider").find((m) => m.to === "r2@example.org")!.text).toContain("25.12.2026");
+    }
+    expect(balanceLow()).toHaveLength(1);
+    const r2 = await run();
+    expect(stripe.of("refunds.create").filter((c) => c.params.metadata.payment_id === B).map((c) => c.key))
+      .toEqual([`settle-refund-${B}`, `settle-refund-${B}-a2`]);
+    expect(stripe.of("refunds.create").find((c) => c.key === `settle-refund-${B}-a2`)!.params.metadata.attempt).toBe("2");
+    expect(settlementRefunds().filter((x) => x.metadata.payment_id === B)).toHaveLength(1);
+    expect(r2.settlement_refunds).toBe(1);
+    expect(openWaitsOf(db.mirror)).toHaveLength(0);
+    expect(settlement().status).toBe("settled");
+    expect(mailsOf("settlement_result_rider")).toHaveLength(3); // B was mailed already
+    assertMoneyInvariants(3750, 3);
+  });
+
+  it("4b. a lost refund response is recorded by the lookup: no second refund, attempt not bumped", async () => {
+    const { payIds } = seedReceiptRide();
+    const [, B] = payIds;
+    stripe.failWhen("refunds.create", "after", new Error("socket hang up"), (p) => p.metadata.payment_id === B);
+    const r1 = await run();
+    expect(r1.settlement_refund_errors).toBe(1);
+    expect(pay(B)).toMatchObject({ stripe_settlement_refund_id: null, settlement_refund_attempt: 1 });
+    expect(openWaitsOf(db.mirror)).toHaveLength(0);
+    await run();
+    expect(settlementRefunds().filter((x) => x.metadata.payment_id === B)).toHaveLength(1);
+    expect(pay(B).stripe_settlement_refund_id).toBe(settlementRefunds().find((x) => x.metadata.payment_id === B)!.id);
+    expect(pay(B).settlement_refund_attempt).toBe(1);
+    expect(settlement().status).toBe("settled");
+  });
+
+  it("5. a refund Stripe holds for balance (live) is tracked and reserved; the ride settles; refund.updated closes the wait", async () => {
+    withAdminAlerts();
+    const { payIds } = seedReceiptRide();
+    settledCharges("ch_1", "ch_2", "ch_3");
+    stripe.holdRefundsWhenShort = true;
+    stripe.availableEur = 0;
+    await run();
+    for (const id of payIds) {
+      expect(pay(id)).toMatchObject({ settlement_refund_status: "pending", settlement_refund_pending_reason: "insufficient_funds", status: "transferred" });
+    }
+    expect(openWaitsOf(db.mirror).map((w) => [w.item_id, w.reason]).sort()).toEqual(payIds.map((id) => [id, "stripe_refund_pending"]).sort());
+    expect((await db.rpc("platform_funds_reserved_cents", {})).data).toBe(3 * 431);
+    expect(settlement().status).toBe("settled"); // a refund with an id counts as done
+    expect(balanceLow()).toHaveLength(1);
+    // the riders' figures mail says the refund comes once the balance allows (no date: the charge is available)
+    expect(riderArgs().every((x) => x.refundState === "waiting" && x.refundExpectedOn === null)).toBe(true);
+    stripe.availableEur = 10_000;
+    for (const [i, id] of payIds.entries()) {
+      const refund = stripe.settleRefund(pay(id).stripe_settlement_refund_id, "succeeded");
+      expect(await handleRefundEvent(admin(), sk(), refund as any, 1_900_000_000 + i)).toBe("applied");
+      expect(pay(id)).toMatchObject({ settlement_refund_status: "succeeded", settlement_refund_pending_reason: null });
+    }
+    expect(openWaitsOf(db.mirror)).toHaveLength(0);
+    expect((await db.rpc("platform_funds_reserved_cents", {})).data).toBe(0);
+  });
+
+  it("6. fillChargeAvailability fills held unfrozen bookings once; failures back off 6 h and log once a day", async () => {
+    const { payIds } = seedReceiptRide({ settleDueAt: "2026-12-30T06:00:00Z" });
+    pay(payIds[2]).stripe_charge_id = "ch_gone"; // deleted at Stripe
+    const warn = vi.mocked(console.warn);
+    expect(await fillChargeAvailability(admin(), sk(), 20, db.now)).toBe(2);
+    expect(pay(payIds[0]).charge_available_on).toBe("2026-12-25T00:00:00.000Z");
+    expect(pay(payIds[2])).toMatchObject({ charge_available_on: null, charge_available_checked_at: db.now.toISOString() });
+    const unknown = () => warn.mock.calls.filter((c) => c[0] === "charge availability unknown (counts as available)").length;
+    expect(unknown()).toBe(1);
+    // second tick: nothing to fill, the failed row is not retried within 6 h
+    expect(await fillChargeAvailability(admin(), sk(), 20, db.now)).toBe(0);
+    expect(stripe.of("charges.retrieve")).toHaveLength(3);
+    // 7 h later: retried once, logged no second time that day
+    const later = new Date(db.now.getTime() + 7 * 3_600_000);
+    await fillChargeAvailability(admin(), sk(), 20, later);
+    expect(stripe.of("charges.retrieve")).toHaveLength(4);
+    expect(unknown()).toBe(1);
+    // the next day it is logged again
+    await fillChargeAvailability(admin(), sk(), 20, new Date(db.now.getTime() + 26 * 3_600_000));
+    expect(unknown()).toBe(2);
+  });
+
+  it("6b. no head-of-line blocking: rows never checked come before a failed one", async () => {
+    const { payIds } = seedReceiptRide({ settleDueAt: "2026-12-30T06:00:00Z" });
+    pay(payIds[0]).stripe_charge_id = "ch_gone";
+    pay(payIds[0]).charge_available_checked_at = "2026-12-20T02:00:00Z"; // failed 8 h ago: due again
+    await fillChargeAvailability(admin(), sk(), 2, db.now);
+    expect(stripe.of("charges.retrieve").map((c) => c.params)).toEqual(["ch_2", "ch_3"]);
+    expect([pay(payIds[1]).charge_available_on, pay(payIds[2]).charge_available_on]).toEqual(["2026-12-25T00:00:00.000Z", "2026-12-25T00:00:00.000Z"]);
+  });
+
+  it("8. two overlapping runs, platform items of two rides, balance for one: exactly one platform transfer", async () => {
+    withAdminAlerts();
+    seedReceiptRide();
+    stripe.dashboardRefund("ch_1", 1000);
+    seedReceiptRide({ rideId: "ride-2", tag: "b" });
+    stripe.dashboardRefund("ch_1b", 1000);
+    stripe.availableEur = 3750 + 100;
+    const [r1, r2] = await Promise.all([run(), run()]);
+    const platform = stripe.transferList.filter((t) => !t.source_transaction);
+    expect(platform).toHaveLength(1);
+    expect(stripe.availableEur).toBe(100);
+    expect(r1.settlement_transfer_errors + r2.settlement_transfer_errors).toBe(0);
+    expect(db.table("payments").filter((p) => p.status === "transfer_failed")).toHaveLength(0);
+    // the other ride's absorbed payment waits (lease busy or platform balance), nothing was refused by Stripe
+    const waiting = db.table("payments").filter((p) => ["pay-r1", "pay-r1b"].includes(p.id) && p.status === "paid");
+    expect(waiting).toHaveLength(1);
+    expect(r1.settlement_transfers_waiting_balance + r2.settlement_transfers_waiting_balance).toBeGreaterThanOrEqual(1);
+    expect(db.one("platform_funds_state", (x) => x.id === 1).lease_token).toBeNull();
+  });
+
+  it("9. a sourced transfer of a settled charge refused for balance: only that payment waits, retried under a new key", async () => {
+    withAdminAlerts();
+    const { payIds } = seedReceiptRide();
+    settledCharges("ch_2");
+    stripe.sourceNeedsAvailableWhenSettled = true;
+    stripe.availableEur = 0;
+    const r1 = await run();
+    expect([r1.settlement_transfers_waiting_balance, r1.settlement_transfer_errors]).toEqual([1, 0]);
+    expect(pay(payIds[1]).status).toBe("transfer_failed");
+    expect([pay(payIds[0]).status, pay(payIds[2]).status]).toEqual(["transferred", "transferred"]);
+    expect(openWaitsOf(db.mirror)).toEqual([expect.objectContaining({ item_kind: "settlement_transfer", item_id: payIds[1], reason: "stripe_balance_refused" })]);
+    expect(balanceLow()).toHaveLength(1);
+    const failedAt = Date.parse(pay(payIds[1]).updated_at);
+    stripe.availableEur = 10_000;
+    await run();
+    expect(pay(payIds[1]).status).toBe("transferred");
+    expect(stripe.of("transfers.create").filter((c) => c.params.metadata.payment_id === payIds[1]).map((c) => c.key))
+      .toEqual([`transfer-${payIds[1]}`, `transfer-${payIds[1]}-r${failedAt}`]);
+    expect(stripe.transferList.filter((t) => t.metadata.payment_id === payIds[1])).toHaveLength(1);
+    expect(openWaitsOf(db.mirror)).toHaveLength(0);
+    expect(settlement().status).toBe("settled");
+  });
+
+  it("10. webhook ordering: refund.updated (succeeded) before an older refund.created (insufficient_funds): no reason, no wait", async () => {
+    withAdminAlerts();
+    const { payIds } = seedReceiptRide();
+    stripe.refundStatusOnCreate = "pending";
+    await run();
+    const id = pay(payIds[0]).stripe_settlement_refund_id;
+    expect(pay(payIds[0]).settlement_refund_pending_reason).toBe("charge_pending");
+    const done = stripe.settleRefund(id, "succeeded");
+    expect(await handleRefundEvent(admin(), sk(), done as any, 1_900_000_100)).toBe("applied");
+    const older = { ...done, status: "pending", pending_reason: "insufficient_funds" };
+    await handleRefundEvent(admin(), sk(), older as any, 1_900_000_050);
+    expect(pay(payIds[0])).toMatchObject({ settlement_refund_status: "succeeded", settlement_refund_pending_reason: null });
+    expect(db.table("money_waits")).toHaveLength(0);
+    expect(balanceLow()).toHaveLength(0);
+  });
+
+  it("10b. a stale event with the same status writes no reason and opens no wait (amendment 1a)", async () => {
+    withAdminAlerts();
+    const { payIds } = seedReceiptRide();
+    stripe.refundStatusOnCreate = "pending";
+    await run();
+    const refund = stripe.refundList.find((x) => x.id === pay(payIds[0]).stripe_settlement_refund_id)!;
+    expect(await handleRefundEvent(admin(), sk(), { ...refund, pending_reason: "charge_pending" } as any, 1_900_000_100)).toBe("unchanged");
+    const stale = { ...refund, status: "pending", pending_reason: "insufficient_funds" };
+    expect(await handleRefundEvent(admin(), sk(), stale as any, 1_900_000_050)).toBe("ignored_stale");
+    expect(pay(payIds[0]).settlement_refund_pending_reason).toBe("charge_pending");
+    expect(db.table("money_waits")).toHaveLength(0);
+    expect(balanceLow()).toHaveLength(0);
+    expect(stripe.of("refunds.retrieve")).toHaveLength(0);
+  });
+
+  it("10c. a stale event with another status: the refetched refund's reason is stored and drives the wait (amendment 1b)", async () => {
+    withAdminAlerts();
+    const { payIds } = seedReceiptRide();
+    stripe.refundStatusOnCreate = "pending";
+    await run();
+    const refund = stripe.refundList.find((x) => x.id === pay(payIds[0]).stripe_settlement_refund_id)!;
+    expect(await handleRefundEvent(admin(), sk(), { ...refund } as any, 1_900_000_100)).toBe("unchanged");
+    refund.pending_reason = "insufficient_funds"; // Stripe now holds it for balance
+    await handleRefundEvent(admin(), sk(), { ...refund, status: "failed" } as any, 1_900_000_050);
+    expect(stripe.of("refunds.retrieve")).toHaveLength(1);
+    expect(pay(payIds[0])).toMatchObject({ settlement_refund_status: "pending", settlement_refund_pending_reason: "insufficient_funds" });
+    expect(openWaitsOf(db.mirror)).toEqual([expect.objectContaining({ item_id: payIds[0], reason: "stripe_refund_pending", amount_cents: 431 })]);
+    expect(balanceLow()).toHaveLength(1);
+  });
+
+  it("11. without ADMIN_ALERT_EMAIL: 8 ticks over 2 h log the balance alert once (one marker per Berlin day)", async () => {
+    seedReceiptRide();
+    stripe.dashboardRefund("ch_1", 1000);
+    stripe.availableEur = 0;
+    for (let i = 0; i < 8; i++) {
+      vi.setSystemTime(db.now.getTime() + i * 15 * 60_000);
+      await run();
+    }
+    const markers = db.table("ride_group_events").filter((e) => String(e.event).startsWith("alert:balance_low:"));
+    expect(markers.map((e) => e.event)).toEqual(["alert:balance_low:2026-12-20"]);
+    expect(vi.mocked(console.error).mock.calls.filter((c) => c[0] === "settlement alert balance_low")).toHaveLength(1);
+    expect(openWaitsOf(db.mirror)[0].checks).toBe(8);
+    // the next Berlin day alerts again
+    vi.setSystemTime(Date.parse("2026-12-21T09:00:00Z"));
+    await run();
+    expect(vi.mocked(console.error).mock.calls.filter((c) => c[0] === "settlement alert balance_low")).toHaveLength(2);
+  });
+
+  it("the balance alert renders through admin_settlement_urgent (or the fallback) with the payout rule", async () => {
+    withAdminAlerts();
+    seedReceiptRide();
+    stripe.dashboardRefund("ch_1", 1000);
+    stripe.availableEur = 0;
+    await run();
+    expect(balanceLow()).toHaveLength(1);
+    const m = balanceLow()[0];
+    expect(m.to).toBe("admin@example.org");
+    expect(m.subject.length).toBeGreaterThan(0);
+    expect(m.text).toContain("Auszahlung an die Initiator:in über 3750 Cent wartet");
+    expect(m.text).not.toMatch(/[\u2013\u2014]/);
+  });
+});
+
+describe("payout decoupling: amendments", () => {
+  it("amendment 4: attempt 1 sends exactly the refund parameters of the old code; attempt metadata only from 2 on", () => {
+    expect(settlementRefundParams("ch_1", 431, "pay-r1", RIDE, 1)).toEqual({
+      charge: "ch_1", amount: 431, reason: "requested_by_customer",
+      metadata: { kind: "settlement", payment_id: "pay-r1", ride_group_id: RIDE },
+    });
+    expect(settlementRefundParams("ch_1", 431, "pay-r1", RIDE, 3).metadata).toEqual({
+      kind: "settlement", payment_id: "pay-r1", ride_group_id: RIDE, attempt: "3",
+    });
+    expect(settlementRefundKey("pay-r1", 1)).toBe("settle-refund-pay-r1");
+    expect(settlementRefundKey("pay-r1", 2)).toBe("settle-refund-pay-r1-a2");
+  });
+
+  it("amendment 4: a retry under the old key within 24 h is accepted by Stripe's idempotency check", async () => {
+    const { payIds } = seedReceiptRide();
+    const A = payIds[0];
+    stripe.failWhen("refunds.create", "before", new Error("network error"), (p) => p.metadata.payment_id === A);
+    await run(); // frozen, A's refund pending without id
+    // a request of the old code (before this change) under settle-refund-<id>, response lost, not listed yet
+    const old = { charge: "ch_1", amount: 431, reason: "requested_by_customer", metadata: { kind: "settlement", payment_id: A, ride_group_id: RIDE } };
+    const made = await stripe.refunds.create(old, { idempotencyKey: `settle-refund-${A}` });
+    stripe.refundList.splice(stripe.refundList.findIndex((x) => x.id === made.id), 1);
+    await run();
+    // same key, byte-identical parameters: Stripe replays the refund instead of an idempotency error
+    expect(pay(A).stripe_settlement_refund_id).toBe(made.id);
+    expect(stripe.of("refunds.create").filter((c) => c.key === `settle-refund-${A}`).map((c) => c.params)).toEqual([old, old, old]);
+    expect(settlement().status).toBe("settled");
+  });
+
+  it("refund pending reasons as stored", () => {
+    expect(refundPendingReason({ status: "succeeded", pending_reason: null } as any)).toBeNull();
+    expect(refundPendingReason({ status: "pending", pending_reason: "insufficient_funds" } as any)).toBe("insufficient_funds");
+    expect(refundPendingReason({ status: "pending", pending_reason: "charge_pending" } as any)).toBe("charge_pending");
+    expect(refundPendingReason({ status: "pending", pending_reason: "processing" } as any)).toBe("processing");
+    expect(refundPendingReason({ status: "pending" } as any)).toBe("processing");
+  });
+
+  it("isBalanceRefusal: only definite 4xx answers with a balance code; insufficient_funds on a transfer stays an error", () => {
+    const e = (code: string, statusCode?: number, type?: string) => Object.assign(new Error(code), { code, statusCode, type });
+    expect(isBalanceRefusal(e("balance_insufficient", 400), "refund")).toBe(true);
+    expect(isBalanceRefusal(e("insufficient_funds", 400), "refund")).toBe(true);
+    expect(isBalanceRefusal(e("balance_insufficient", 400), "transfer")).toBe(true);
+    expect(isBalanceRefusal(e("insufficient_funds", 400), "transfer")).toBe(false);
+    expect(isBalanceRefusal(e("balance_insufficient", 500), "refund")).toBe(false);
+    expect(isBalanceRefusal(e("balance_insufficient", 429), "refund")).toBe(false);
+    expect(isBalanceRefusal(e("balance_insufficient", undefined, "StripeInvalidRequestError"), "transfer")).toBe(true);
+    expect(isBalanceRefusal(e("balance_insufficient", undefined, "StripeConnectionError"), "transfer")).toBe(false);
+    expect(isBalanceRefusal(e("amount_too_large", 400), "refund")).toBe(false);
+  });
+
+  it("amendment 6: the lease covers both Stripe calls (600 s, 30 s timeout, no network retries)", async () => {
+    expect(PLATFORM_FUNDS_LEASE_SECONDS).toBe(600);
+    expect(PLATFORM_FUNDS_STRIPE_OPTIONS).toEqual({ timeout: 30_000, maxNetworkRetries: 0 });
+    expect(PLATFORM_FUNDS_LEASE_SECONDS * 1000).toBeGreaterThan(2 * PLATFORM_FUNDS_STRIPE_OPTIONS.timeout * (1 + PLATFORM_FUNDS_STRIPE_OPTIONS.maxNetworkRetries));
+    // a held lease makes the item wait without reading the balance or writing a wait row
+    db.table("platform_funds_state").push({ id: 1, lease_until: new Date(db.now.getTime() + 60_000).toISOString(), lease_token: "other" });
+    const fn = vi.fn(async () => "moved");
+    const out = await withPlatformFunds(admin(), sk(), { kind: "topup_waive", itemId: "t-1", rideId: RIDE, amountCents: 100 }, fn, db.now);
+    expect(out).toEqual({ status: "waiting", reason: "lease_busy" });
+    expect(fn).not.toHaveBeenCalled();
+    expect(stripe.balanceReads).toHaveLength(0);
+    expect(db.table("money_waits")).toHaveLength(0);
+    // the fn throws: the lease is released all the same
+    db.one("platform_funds_state", (x) => x.id === 1).lease_until = null;
+    await expect(withPlatformFunds(admin(), sk(), { kind: "topup_waive", itemId: "t-1", rideId: RIDE, amountCents: 100 },
+      async () => { throw new Error("boom"); }, db.now)).rejects.toThrow("boom");
+    expect(db.one("platform_funds_state", (x) => x.id === 1)).toMatchObject({ lease_token: null, lease_until: null });
+    expect(stripe.balanceReads[0].opts).toEqual({ timeout: 30_000, maxNetworkRetries: 0 });
+  });
+
+  it("amendment 7: a platform-funded transfer whose row changed while waiting for the lease is skipped, not paid twice", async () => {
+    const { payIds } = seedReceiptRide();
+    stripe.dashboardRefund("ch_1", 1000);
+    // another worker records a transfer under another key while this one waits for the lease
+    db.beforeRpc = (fn) => {
+      if (fn !== "claim_platform_funds_lease") return;
+      db.beforeRpc = null;
+      pay(payIds[0]).updated_at = db.tick();
+    };
+    const r1 = await run();
+    expect(stripe.transferList.filter((t) => t.metadata.payment_id === payIds[0])).toHaveLength(0);
+    expect(pay(payIds[0]).status).toBe("paid");
+    expect(r1.settlement_transfer_errors).toBe(0);
+    await run();
+    expect(stripe.transferList.filter((t) => t.metadata.payment_id === payIds[0])).toHaveLength(1);
+    expect(settlement().status).toBe("settled");
+  });
+
+  it("amendment 7: a transfer created by another worker meanwhile is found inside the lease and recorded", async () => {
+    const { payIds } = seedReceiptRide();
+    stripe.dashboardRefund("ch_1", 1000);
+    db.beforeRpc = (fn) => {
+      if (fn !== "platform_funds_reserved_cents") return;
+      db.beforeRpc = null;
+      stripe.transferList.push({
+        id: "tr_other", amount: 3750, destination: "acct_init", transfer_group: RIDE,
+        metadata: { payment_id: payIds[0], ride_group_id: RIDE, kind: "settlement" }, source_transaction: null, reversed: false,
+      });
+    };
+    await run();
+    expect(stripe.transferList.filter((t) => t.metadata.payment_id === payIds[0]).map((t) => t.id)).toEqual(["tr_other"]);
+    expect(pay(payIds[0]).status).toBe("transferred");
+    expect(stripe.of("transfers.create").filter((c) => c.params.metadata.payment_id === payIds[0])).toHaveLength(0);
+  });
+
+  it("amendment 7: the pending reason is written only when it changes (no updated_at bump, no key rotation)", async () => {
+    const { payIds } = seedReceiptRide();
+    stripe.refundStatusOnCreate = "pending";
+    await run();
+    const refund = stripe.refundList.find((x) => x.id === pay(payIds[0]).stripe_settlement_refund_id)!;
+    const writes = () => db.updates.filter((u) => u.table === "payments" && "settlement_refund_pending_reason" in u.patch).length;
+    expect(writes()).toBe(3); // the cron's step 7, one per booking
+    await handleRefundEvent(admin(), sk(), { ...refund, pending_reason: "charge_pending" } as any, 1_900_000_100);
+    await handleRefundEvent(admin(), sk(), { ...refund, pending_reason: "charge_pending" } as any, 1_900_000_200);
+    expect(pay(payIds[0]).settlement_refund_pending_reason).toBe("charge_pending");
+    expect(writes()).toBe(3); // same reason: no write
+    await handleRefundEvent(admin(), sk(), { ...refund, pending_reason: "insufficient_funds" } as any, 1_900_000_300);
+    expect(writes()).toBe(4);
+    expect(pay(payIds[0]).settlement_refund_pending_reason).toBe("insufficient_funds");
+  });
+});
+
+describe("payout decoupling: top-up advances (amendment 5, regression 7)", () => {
+  const TOPUP = "topup-1";
+  function seedDefaultedTopup(over: Record<string, unknown> = {}) {
+    db.table("settlement_topups").push({
+      id: TOPUP, payment_id: "pay-r1", ride_group_id: RIDE, user_id: "user-r1", amount_cents: 1035, share_cents: 900, fee_cents: 135,
+      status: "defaulted", paid_via: null, failure_code: null, decline_code: null, offsession_attempts: 3, charge_runs: 3,
+      checkout_sessions: 0, stripe_payment_intent_id: null, stripe_charge_id: null, stripe_checkout_session_id: null,
+      action_required_at: "2026-12-10T00:00:00Z", due_at: "2026-12-17T00:00:00Z", reminders_sent: 2, succeeded_at: null,
+      defaulted_at: "2026-12-17T00:00:00Z", dispute_status: "none", refunded_cents: 0, advance_shortfall_cents: null,
+      version: 4, created_at: "2026-12-09T00:00:00Z", ...over,
+    });
+  }
+  const tick = () => topupStep(admin(), sk(), TOPUP, { config: DEFAULT_TOPUP_CONFIG, now: db.now, destination: "acct_init" });
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(db.now);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("an advance waits for platform money without burning attempts or leaving a pending row", async () => {
+    withAdminAlerts();
+    seedDefaultedTopup();
+    db.advanceBudgetCents = 5000;
+    stripe.availableEur = 0;
+    for (let i = 0; i < 3; i++) await tick();
+    expect(db.table("settlement_topup_transfers")).toHaveLength(0);
+    expect(stripe.of("transfers.create")).toHaveLength(0);
+    expect(mailsOf("admin_settlement_topup_advance_short")).toHaveLength(0);
+    expect(mailsOf("admin_settlement_balance_low")).toHaveLength(1);
+    expect(openWaitsOf(db.mirror)).toEqual([expect.objectContaining({ item_kind: "topup_advance", item_id: TOPUP, reason: "platform_balance", amount_cents: 900, checks: 3 })]);
+    expect(db.one("settlement_topups", (t) => t.id === TOPUP).advance_shortfall_cents).toBeNull();
+    stripe.availableEur = 10_000;
+    const out = await tick();
+    expect(out?.transferredCents).toBe(900);
+    expect(stripe.of("transfers.create").map((c) => c.key)).toEqual([`topup-advance-${TOPUP}`]);
+    expect(stripe.of("transfers.create")[0].opts).toMatchObject({ timeout: 30_000, maxNetworkRetries: 0 });
+    expect(db.table("settlement_topup_transfers")).toEqual([expect.objectContaining({ kind: "advance", status: "paid", attempt: 1, amount_cents: 900 })]);
+    expect(openWaitsOf(db.mirror)).toHaveLength(0);
+  });
+
+  it("the rider pays late while the advance waits: the share goes with source_transaction, no advance at all", async () => {
+    seedDefaultedTopup();
+    db.advanceBudgetCents = 5000;
+    stripe.availableEur = 0;
+    await tick();
+    expect(openWaitsOf(db.mirror)).toHaveLength(1);
+    stripe.addCharge("ch_topup", 1035, "pi_topup");
+    Object.assign(db.one("settlement_topups", (t) => t.id === TOPUP), { status: "succeeded", paid_via: "checkout", stripe_charge_id: "ch_topup" });
+    await tick();
+    expect(stripe.transferList).toEqual([expect.objectContaining({ amount: 900, source_transaction: "ch_topup", metadata: expect.objectContaining({ kind: "settlement_topup_share" }) })]);
+    expect(stripe.transferList.some((t) => t.metadata.kind === "settlement_topup_advance")).toBe(false);
+    // the advance wait has no item any more: closed by the reconcile of the next cron-payout tick
+    expect((await db.rpc("reconcile_money_waits", {})).data).toBe(1);
+    expect(openWaitsOf(db.mirror)).toHaveLength(0);
+  });
+
+  it("amendment 5: an exhausted advance budget still alerts once; a balance wait does not", async () => {
+    withAdminAlerts();
+    seedDefaultedTopup();
+    db.advanceBudgetCents = 0;
+    stripe.availableEur = 0;
+    await tick();
+    await tick();
+    expect(mailsOf("admin_settlement_topup_advance_short")).toHaveLength(1);
+    expect(mailsOf("admin_settlement_topup_advance_short")[0].text).toContain("Vorschuss 0 von 900 Cent");
+    expect(db.one("settlement_topups", (t) => t.id === TOPUP).advance_shortfall_cents).toBe(900);
+    expect(mailsOf("admin_settlement_balance_low")).toHaveLength(0);
+    expect(db.table("money_waits")).toHaveLength(0);
+  });
+
+  it("a waiver transfer waits for free money and keeps the reserved balance of other bookings", async () => {
+    const { payIds } = seedReceiptRide({ settleDueAt: "2026-12-30T06:00:00Z" });
+    for (const id of payIds) pay(id).charge_available_on = "2026-12-01T00:00:00Z";
+    seedDefaultedTopup({ status: "waived" });
+    stripe.availableEur = 3 * 4744 + 899;
+    await tick();
+    expect(stripe.of("transfers.create")).toHaveLength(0);
+    expect(openWaitsOf(db.mirror)).toEqual([expect.objectContaining({ item_kind: "topup_waive", amount_cents: 900, last_reserved_cents: 3 * 4744 })]);
+    stripe.availableEur += 1;
+    await tick();
+    expect(stripe.transferList).toEqual([expect.objectContaining({ amount: 900, source_transaction: null })]);
+    expect(openWaitsOf(db.mirror)).toHaveLength(0);
   });
 });
 
@@ -1306,12 +1938,6 @@ describe("with the real templates of emails.ts (lifecycle stage)", () => {
     TEMPLATE_CALLS.length = 0;
     seedReceiptRide({ riders: [{}, {}, { status: "cancelled_late", paymentStatus: "retained", cancelledAt: "2026-12-13T20:00:00Z" }, {}] });
     db.table("initiator_receivables").push({ id: "rcv-1", user_id: INITIATOR, source_ride_group_id: "old", amount_cents: 500, recovered_cents: 0, status: "open", created_at: "2026-11-01T00:00:00Z" });
-    // Rider 1 was refunded 10 EUR by hand: that base transfer comes from the platform
-    // balance and waits for it (balance_low through admin_settlement_urgent or the fallback).
-    stripe.dashboardRefund("ch_1", 1000);
-    stripe.availableEur = 100;
-    await run();
-    stripe.availableEur = 10_000_000;
     await run();
     expect(settlement().status).toBe("settled");
     const keys = new Set(TEMPLATE_CALLS.map((c) => c.key));
@@ -1320,7 +1946,6 @@ describe("with the real templates of emails.ts (lifecycle stage)", () => {
     // every queued mail has a subject and a text (a template that throws is never queued)
     expect(mailsOf("settlement_result_rider")).toHaveLength(4);
     expect(mailsOf("payout_sent_receipt")).toHaveLength(1);
-    expect(db.mails.filter((m) => m.label === "admin_settlement_balance_low")).toHaveLength(1);
     for (const m of db.mails) {
       expect(m.subject.length).toBeGreaterThan(0);
       expect(m.text.length).toBeGreaterThan(0);

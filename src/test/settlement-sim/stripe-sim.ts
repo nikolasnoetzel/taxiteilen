@@ -6,6 +6,11 @@
 //   - disputes (charge.dispute.created / closed won|lost), a disputed charge
 //     refuses refunds with code charge_disputed,
 //   - platform balance (balance.retrieve, transfers without source_transaction),
+//   - charge availability (payout decoupling): a charge is pending until
+//     availableOn (7 days; card "0077" is available at once), refunds and
+//     sourced transfers of a pending charge are netted against it, a settled
+//     charge's refunds draw on availableEur (holdRefundsWhenShort: held
+//     pending with insufficient_funds, like live mode),
 //   - idempotency keys with parameter check, required on every write here,
 //   - failure injection per API, before the call (nothing happens) or after it
 //     (it happened, the response is lost).
@@ -22,10 +27,12 @@ export class StripeError extends Error {
 export interface SimCharge {
   id: string; object: "charge"; amount: number; amount_refunded: number; refunded: boolean; disputed: boolean;
   payment_intent: string; payment_method_details: { card: { fingerprint: string } }; created: number;
+  /** unix time the funds become available; settled once they are (chargeSettle) */
+  availableOn: number; settled: boolean; pendingSourced: number;
 }
 export interface SimRefund {
   id: string; object: "refund"; amount: number; charge: string; payment_intent: string; status: string;
-  metadata: Record<string, string>; created: number; failure_reason: string | null;
+  metadata: Record<string, string>; created: number; failure_reason: string | null; pending_reason?: string | null;
 }
 export interface SimTransfer {
   id: string; object: "transfer"; amount: number; destination: string; transfer_group: string | null; metadata: Record<string, string>;
@@ -40,6 +47,8 @@ export interface SimAccount { id: string; object: "account"; details_submitted: 
 export interface SimEvent { id: string; type: string; created: number; data: { object: any }; account?: string }
 
 const CLOSED_DISPUTE = ["won", "lost", "warning_closed", "prevented"];
+/** Stripe test card whose charge is available at once (the live E2E helper card). */
+export const AVAILABLE_AT_ONCE_CARD = "4000000000000077";
 
 export class StripeSim {
   charges_ = new Map<string, SimCharge>();
@@ -51,9 +60,13 @@ export class StripeSim {
   accounts_ = new Map<string, SimAccount>();
   customers_ = new Set<string>();
   availableEur = 10_000_000;
-  calls: Array<{ api: string; params: any; key?: string }> = [];
+  calls: Array<{ api: string; params: any; key?: string; opts?: any }> = [];
   /** Status a partial refund gets at creation (Stripe: usually succeeded, sometimes pending). */
   refundStatusOnCreate = "succeeded";
+  /** live mode: a refund of a settled charge without enough available balance is held pending (insufficient_funds) */
+  holdRefundsWhenShort = false;
+  /** a transfer with source_transaction on a SETTLED charge draws on the available balance */
+  sourceNeedsAvailableWhenSettled = false;
   /** Webhook events not delivered yet (world.deliverWebhooks). */
   outbox: SimEvent[] = [];
   delivered: SimEvent[] = [];
@@ -124,13 +137,29 @@ export class StripeSim {
     return ch;
   }
   addCharge(id: string, amount: number, pi: string, card = "card_default") {
+    // test card 4000 0000 0000 0077: the funds are available at once (bypasses the pending balance)
+    const atOnce = card === AVAILABLE_AT_ONCE_CARD;
     const ch: SimCharge = {
       id, object: "charge", amount, amount_refunded: 0, refunded: false, disputed: false, payment_intent: pi,
       payment_method_details: { card: { fingerprint: `fp_${card}` } }, created: this.now(),
+      availableOn: atOnce ? this.now() : this.now() + 7 * 86_400, settled: atOnce, pendingSourced: 0,
     };
+    if (atOnce) this.availableEur += amount;
     this.charges_.set(id, ch);
     this.intents.set(pi, { id: pi, object: "payment_intent", latest_charge: id, amount });
     return ch;
+  }
+  /** The charge's funds become available: its net (minus refunds and sourced transfers) moves into availableEur. */
+  chargeSettle(id: string) {
+    const ch = this.charges_.get(id)!;
+    if (ch.settled) return;
+    ch.settled = true;
+    ch.availableOn = Math.min(ch.availableOn, this.now());
+    this.availableEur += ch.amount - ch.amount_refunded - ch.pendingSourced;
+  }
+  /** Every charge whose availableOn has passed (the sim clock) settles. */
+  settleDueCharges() {
+    for (const ch of this.charges_.values()) if (!ch.settled && ch.availableOn <= this.now()) this.chargeSettle(ch.id);
   }
   openDispute(chargeId: string, status = "needs_response") {
     const ch = this.charges_.get(chargeId)!;
@@ -154,7 +183,10 @@ export class StripeSim {
       ch.amount_refunded -= r.amount;
       ch.refunded = false;
     }
+    // a refund Stripe held for balance is paid from the available balance when it goes through
+    if (status === "succeeded" && r.status === "pending" && r.pending_reason === "insufficient_funds") this.availableEur -= r.amount;
     r.status = status;
+    r.pending_reason = null;
     r.failure_reason = status === "failed" ? "expired_or_canceled_card" : null;
     this.emit(status === "failed" ? "refund.failed" : "refund.updated", r);
     return { ...r };
@@ -251,11 +283,15 @@ export class StripeSim {
     },
   };
   charges = {
-    retrieve: async (id: string) => {
+    retrieve: async (id: string, params?: { expand?: string[] }) => {
       this.calls.push({ api: "charges.retrieve", params: id });
       const ch = this.charges_.get(id);
       if (!ch) throw new StripeError("resource_missing");
-      return structuredClone(ch);
+      const { availableOn, settled, pendingSourced: _p, ...plain } = structuredClone(ch);
+      if (params?.expand?.includes("balance_transaction")) {
+        return { ...plain, balance_transaction: { id: `txn_${id}`, object: "balance_transaction", available_on: availableOn, status: settled ? "available" : "pending" } };
+      }
+      return { ...plain, balance_transaction: `txn_${id}` };
     },
   };
   disputes = {
@@ -270,8 +306,8 @@ export class StripeSim {
     },
   };
   balance = {
-    retrieve: async () => {
-      this.calls.push({ api: "balance.retrieve", params: null });
+    retrieve: async (params?: any, opts?: any) => {
+      this.calls.push({ api: "balance.retrieve", params: params ?? null, opts });
       return { object: "balance", available: [{ currency: "eur", amount: this.availableEur }, { currency: "usd", amount: 999 }], pending: [] };
     },
   };
@@ -290,9 +326,20 @@ export class StripeSim {
         if (remaining <= 0) throw new StripeError("charge_already_refunded", "Charge has already been refunded");
         const amount = params.amount ?? remaining;
         if (amount > remaining) throw new StripeError("amount_too_large", "Refund amount is greater than unrefunded amount");
+        let status = params.amount == null ? "succeeded" : this.refundStatusOnCreate;
+        let pendingReason: string | null = status === "pending" ? "charge_pending" : null;
+        if (ch.settled) {
+          if (this.holdRefundsWhenShort && this.availableEur < amount) {
+            status = "pending";
+            pendingReason = "insufficient_funds";
+          } else {
+            this.availableEur -= amount;
+            if (status === "pending") pendingReason = "processing";
+          }
+        }
         const r: SimRefund = {
           id: this.id("re"), object: "refund", amount, charge: ch.id, payment_intent: ch.payment_intent,
-          status: params.amount == null ? "succeeded" : this.refundStatusOnCreate,
+          status, pending_reason: pendingReason,
           metadata: { ...(params.metadata ?? {}) }, created: this.now(), failure_reason: null,
         };
         ch.amount_refunded += amount;
@@ -318,6 +365,7 @@ export class StripeSim {
       };
     },
     retrieve: async (id: string) => {
+      this.calls.push({ api: "refunds.retrieve", params: id });
       const r = this.refundList.find((x) => x.id === id);
       if (!r) throw new StripeError("resource_missing");
       return { ...r };
@@ -325,7 +373,7 @@ export class StripeSim {
   };
   transfers = {
     create: async (params: any, opts?: { idempotencyKey?: string }) => {
-      this.calls.push({ api: "transfers.create", params, key: opts?.idempotencyKey });
+      this.calls.push({ api: "transfers.create", params, key: opts?.idempotencyKey, opts });
       const before = this.take("transfers.create", "before");
       if (before) throw before;
       const transfer = this.idempotent("transfers", opts?.idempotencyKey, params, () => {
@@ -335,6 +383,12 @@ export class StripeSim {
           const ch = this.charges_.get(params.source_transaction);
           if (!ch) throw new StripeError("resource_missing");
           if (params.amount > ch.amount - ch.amount_refunded) throw new StripeError("insufficient_funds", "source_transaction has less left than the transfer");
+          if (ch.settled && this.sourceNeedsAvailableWhenSettled) {
+            if (this.availableEur < params.amount) throw new StripeError("balance_insufficient", "Insufficient available balance");
+            this.availableEur -= params.amount;
+          } else if (!ch.settled) {
+            ch.pendingSourced += params.amount;
+          }
         } else {
           if (this.availableEur < params.amount) throw new StripeError("balance_insufficient", "Insufficient available balance");
           this.availableEur -= params.amount;

@@ -322,7 +322,7 @@ export const templates = {
       blocks: [
         para(t`Für deine Fahrt haben wir ${strong(amount)} an dein Konto überwiesen.`),
         trip(ctx, [{ label: "Überwiesen", value: amount, wide: true, big: true }]),
-        para(t`Die Gutschrift erfolgt je nach Bank innerhalb weniger Werktage.`),
+        para(t`Stripe gibt das Geld frei, sobald die Zahlungen deiner Mitfahrer dort verbucht sind (bis zu 7 Tage nach der Buchung), und zahlt es dann automatisch auf dein Bankkonto aus.`),
       ],
       reason: WHY.payout,
     });
@@ -892,6 +892,21 @@ export interface RiderAmounts {
   rMaxCents?: number | null;
   /** v2: earliest charge date of the top-up ("frühestens am ...") */
   chargeDateLabel?: string | null;
+  /**
+   * Payout decoupling: "sent" = the refund is at Stripe (default, the text of
+   * before); "waiting" = it goes out once the payment is settled at Stripe.
+   */
+  refundState?: "sent" | "waiting";
+  /** ISO date or time when the rider's payment is settled at Stripe (only while waiting, only when ahead) */
+  refundExpectedOn?: string | null;
+}
+
+/** "2026-12-25" or an ISO time -> "25.12.2026" (Europe/Berlin). Empty for missing or invalid input. */
+export function dateLabelDe(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T12:00:00Z` : iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Europe/Berlin" }).format(d);
 }
 
 /** 150 -> "1,5", 125 -> "1,25", 200 -> "2": the top-up limit as a factor of the Richtpreis. */
@@ -1248,7 +1263,12 @@ export const settlementTemplates = {
       blocks.push(para(t`Das Taxi war teurer als die Obergrenze. Alle teilen den Mehrbetrag zu gleichen Teilen. Wir haben ${strong(formatEuro(topup))} von deiner hinterlegten Zahlungsart nachgebucht.`));
     }
     if (a.refundCents > 0) {
-      blocks.push(para(t`Wir haben ${strong(refund)} auf deine Karte erstattet. Je nach Bank siehst du es nach 5 bis 10 Werktagen.`));
+      const expected = a.refundState === "waiting" ? dateLabelDe(a.refundExpectedOn) : "";
+      blocks.push(para(a.refundState !== "waiting"
+        ? t`Wir haben ${strong(refund)} auf deine Karte erstattet. Je nach Bank siehst du es nach 5 bis 10 Werktagen.`
+        : expected
+          ? t`Wir erstatten dir ${strong(refund)}. Die Erstattung geht raus, sobald deine Zahlung bei Stripe verbucht ist, voraussichtlich am ${expected}. Danach siehst du sie je nach Bank nach 5 bis 10 Werktagen auf deiner Karte.`
+          : t`Wir erstatten dir ${strong(refund)}. Die Erstattung geht in den nächsten Tagen raus. Danach siehst du sie je nach Bank nach 5 bis 10 Werktagen auf deiner Karte.`));
     }
     if (capped) blocks.push(note(t`Der Beleg lag über dem Richtpreis plus ${String(a.bufferPct ?? 10)} %. Mehr als den Puffer zahlst du nie.`));
     if (a.resold) blocks.push(note(t`Dein Platz wurde neu gebucht, deshalb bekommst du deinen Anteil zurück. Die Servicegebühr bleibt.`));
@@ -1258,7 +1278,9 @@ export const settlementTemplates = {
       subject: topup > 0 ? `Deine Fahrt ist abgerechnet: ${formatEuro(topup)} nachgebucht`
         : a.refundCents > 0 ? `Deine Fahrt ist abgerechnet: ${refund} kommen zurück` : "Deine Fahrt ist abgerechnet",
       preheader: topup > 0 ? `Wir haben ${formatEuro(topup)} für die Mehrkosten nachgebucht.`
-        : a.refundCents > 0 ? `${refund} sind auf dem Weg zurück auf deine Karte.` : "Hier ist deine Abrechnung.",
+        : a.refundCents > 0
+          ? (a.refundState === "waiting" ? `Wir erstatten dir ${refund}, sobald deine Zahlung verbucht ist.` : `${refund} sind auf dem Weg zurück auf deine Karte.`)
+          : "Hier ist deine Abrechnung.",
       kicker: { label: "Abgerechnet", tone: "success" },
       headline: "Deine Fahrt ist abgerechnet",
       blocks,
@@ -1278,6 +1300,8 @@ export const settlementTemplates = {
       nettedCents?: number;
       /** part of the seat shares that comes with the riders' top-ups (transferred separately) */
       topupShareCents?: number;
+      /** payout decoupling: when Stripe frees the money (ISO, only when ahead) */
+      availableOn?: string | null;
     },
   ): Rendered {
     const amount = formatEuro(amountCents);
@@ -1294,7 +1318,11 @@ export const settlementTemplates = {
     if (a.nettedCents && a.nettedCents > 0) {
       blocks.push(note(t`Davon haben wir ${strong(formatEuro(a.nettedCents))} mit einer offenen Korrektur aus einer früheren Fahrt verrechnet.`));
     }
-    blocks.push(para(t`Die Gutschrift erfolgt je nach Bank innerhalb weniger Werktage.`));
+    const freeOn = dateLabelDe(a.availableOn);
+    blocks.push(para(freeOn
+      ? t`Stripe gibt das Geld voraussichtlich am ${freeOn} für dich frei und zahlt es dann automatisch auf dein Bankkonto aus. Die Gutschrift dauert danach meist 1 bis 3 Werktage.`
+      : t`Stripe zahlt das Geld automatisch auf dein Bankkonto aus. Die Gutschrift dauert meist 1 bis 3 Werktage.`));
+    blocks.push(fine(t`Bei deiner ersten Auszahlung kann Stripe ein paar Tage länger brauchen.`));
     return renderMail({
       subject: "Deine Auszahlung ist unterwegs",
       preheader: `Wir haben ${amount} an dein Konto überwiesen.`,
@@ -1484,7 +1512,7 @@ export const settlementTemplates = {
       blocks: [
         para(t`Wir haben dir ${strong(amount)} für die Mehrkosten laut Beleg überwiesen.`),
         trip(ctx, [{ label: "Überwiesen", value: amount, wide: true, big: true }]),
-        para(t`Die Gutschrift erfolgt je nach Bank innerhalb weniger Werktage.`),
+        para(t`Stripe zahlt das Geld automatisch auf dein Bankkonto aus. Die Gutschrift dauert meist 1 bis 3 Werktage.`),
         button("Zur Fahrt", settlementUrl(groupId)),
       ],
       reason: WHY.payout,

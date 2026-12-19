@@ -6,8 +6,8 @@
 // settlement-lifecycle.sim.test.ts: the real edge functions against the
 // in-memory Postgres and the Stripe simulator.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { World } from "./settlement-sim/world";
-import { StripeError } from "./settlement-sim/stripe-sim";
+import { ENV, World } from "./settlement-sim/world";
+import { AVAILABLE_AT_ONCE_CARD, StripeError } from "./settlement-sim/stripe-sim";
 import {
   blindRead, blindReadAndApprove, checkMoney, decide, HOUR, MIN, receiptRide, type RideSetup, settle, uploadAndSubmit,
 } from "./settlement-sim/scenario";
@@ -243,15 +243,82 @@ describe("J.3 chargebacks", () => {
 });
 
 describe("J.3 balance, overlap and races", () => {
-  it("balance short: refunds and source_transaction transfers still go out, no alert (E2E S1)", async () => {
+  // Payout decoupling (live test 18.12.2026): the ride-wide balance gate is
+  // gone. Refunds are netted against the pending charges and transfers carry
+  // source_transaction, so neither needs available balance.
+  it("balance short: refunds and sourced transfers run, the ride settles, no alert", async () => {
     const r = await dueRide();
-    w.stripe.availableEur = 100;
+    w.stripe.availableEur = -396;
+    await payoutRun();
+    expect(w.settlement(r.ride).status).toBe("settled");
+    expect(w.stripe.refundList.filter((x) => x.metadata.kind === "settlement")).toHaveLength(3);
+    expect(w.stripe.transferList).toHaveLength(3);
+    for (const t of w.stripe.transferList) expect(t.source_transaction).toBeTruthy();
+    expect(w.stripe.availableEur).toBe(-396);
+    expect(w.db.all("money_waits")).toHaveLength(0);
+    expect(w.adminMails().filter((m) => /Plattform-Guthaben/.test(m.subject + m.text))).toHaveLength(0);
+    allSettledOnce(r);
+    checkMoney(w, r);
+  });
+
+  /** A due ride whose first rider was refunded 10 EUR by hand before the freeze: that transfer needs platform money. */
+  async function dueRideWithAbsorbed(): Promise<RideSetup> {
+    const r = await receiptRide(w);
+    const p0 = w.paymentOf(r.ride, r.riders[0]);
+    w.stripe.dashboardRefund(p0.stripe_charge_id, 1000);
+    await w.deliverWebhooks();
+    const cases = w.db.all("disputes", (d) => d.ride_group_id === r.ride);
+    await w.ok("resolve-dispute", r.admin, { dispute_id: cases[0].id, resolution: "resolved_payout", note: "Kulanz." });
+    await uploadAndSubmit(w, r, { total: 15000 });
+    await blindReadAndApprove(w, r, { amount: 15000 });
+    w.setTime(Date.parse(w.settlement(r.ride).settle_due_at) + MIN);
+    return r;
+  }
+  const balanceMarkers = () => w.db.all("ride_group_events", (e) => String(e.event).startsWith("alert:balance_low:"));
+
+  it("balance short with an absorbed payment: only that transfer waits, one alert per Berlin day", async () => {
+    const r = await dueRideWithAbsorbed();
+    w.stripe.availableEur = 0;
+    await w.advanceWithCrons(30 * HOUR, 15);
+    const p0 = w.paymentOf(r.ride, r.riders[0]);
+    expect(w.settlement(r.ride).status).toBe("executing");
+    expect(w.settlement(r.ride).refunds_done_at).toBeTruthy();
+    expect(p0.status).toBe("paid");
+    expect(w.stripe.transferList.map((t) => t.metadata.payment_id).sort())
+      .toEqual(r.riders.slice(1).map((x) => w.paymentOf(r.ride, x).id).sort());
+    const waits = w.db.all("money_waits", (x) => x.resolved_at == null);
+    expect(waits).toEqual([expect.objectContaining({ item_kind: "settlement_transfer", item_id: p0.id, reason: "platform_balance", amount_cents: 3750 })]);
+    expect(waits[0].checks).toBeGreaterThan(100); // every 15 minutes, one row
+    // one alert per Berlin day (30 h span at most two days), one marker each
+    const markers = balanceMarkers();
+    expect(markers.length).toBeGreaterThanOrEqual(1);
+    expect(markers.length).toBeLessThanOrEqual(2);
+    expect(new Set(markers.map((m) => m.event)).size).toBe(markers.length);
+    expect(w.adminMails().filter((m) => /Plattform-Guthaben reicht nicht/.test(m.subject + m.text))).toHaveLength(markers.length);
+    w.stripe.availableEur = 10_000_000;
     await settle(w, r, 6);
     expect(w.settlement(r.ride).status).toBe("settled");
-    for (const ch of charges(r)) expect(settlementRefunds(ch)).toHaveLength(1);
-    expect(w.stripe.transferList.every((t) => t.source_transaction != null)).toBe(true);
-    expect(w.adminMails().filter((m) => /Guthaben/.test(m.subject + m.text))).toHaveLength(0);
+    expect(w.db.all("money_waits", (x) => x.resolved_at == null)).toHaveLength(0);
+    const t = w.stripe.transferList.find((x) => x.metadata.payment_id === p0.id)!;
+    expect([t.amount, t.source_transaction ?? null]).toEqual([3750, null]);
     checkMoney(w, r);
+  });
+
+  it("without ADMIN_ALERT_EMAIL the balance alert is logged once per day, not every tick", async () => {
+    const r = await dueRideWithAbsorbed();
+    const errors = vi.spyOn(console, "error");
+    const saved = ENV.ADMIN_ALERT_EMAIL;
+    ENV.ADMIN_ALERT_EMAIL = "";
+    try {
+      w.stripe.availableEur = 0;
+      await w.advanceWithCrons(2 * HOUR, 15);
+      const logged = errors.mock.calls.filter((c) => c[0] === "settlement alert balance_low");
+      expect(logged).toHaveLength(1);
+      expect(balanceMarkers()).toHaveLength(1);
+      expect(w.paymentOf(r.ride, r.riders[0]).status).toBe("paid");
+    } finally {
+      ENV.ADMIN_ALERT_EMAIL = saved;
+    }
   });
 
   it("two overlapping cron-payout runs: every payment refunded and transferred once", async () => {
@@ -372,5 +439,79 @@ describe("J.3 database and config", () => {
     expect(twice.receipt_ids).toEqual(again.receipt_ids);
     expect(w.db.all("receipts", (x) => x.ride_group_id === r.ride)).toHaveLength(1);
     expect(w.settlement(r.ride).receipts_count).toBe(1);
+  });
+});
+
+// ===========================================================================
+// Payout decoupling (19.12.2026): live timing and self-healing
+// ===========================================================================
+
+describe("payout decoupling: live timing and self-healing", () => {
+  it("one rider pays with 4242 (pending), one with 0077 (available at once): both settle in the first tick", async () => {
+    w.stripe.availableEur = 0; // launch: nothing on the platform balance
+    w.stripe.holdRefundsWhenShort = true; // live mode
+    w.stripe.sourceNeedsAvailableWhenSettled = true;
+    const r = await receiptRide(w, { riders: [1, 1], cards: [undefined, AVAILABLE_AT_ONCE_CARD] });
+    await uploadAndSubmit(w, r, { total: 15000 });
+    await blindReadAndApprove(w, r, { amount: 15000 });
+    w.setTime(Date.parse(w.settlement(r.ride).settle_due_at) + MIN);
+    const [pending, atOnce] = r.riders.map((x) => w.paymentOf(r.ride, x));
+    expect(w.stripe.charges_.get(pending.stripe_charge_id)!.settled).toBe(false);
+    expect(w.stripe.charges_.get(atOnce.stripe_charge_id)!.settled).toBe(true);
+    await payoutRun();
+    expect(w.settlement(r.ride).status).toBe("settled");
+    const after = r.riders.map((x) => w.paymentOf(r.ride, x));
+    for (const p of after) {
+      expect(p.status).toBe("transferred");
+      expect(p.charge_available_on).toBeTruthy();
+      const t = w.stripe.transferList.find((x) => x.metadata.payment_id === p.id)!;
+      expect(t.source_transaction).toBe(p.stripe_charge_id);
+    }
+    expect(Date.parse(after[0].charge_available_on)).toBeGreaterThan(Date.now());
+    expect(Date.parse(after[1].charge_available_on)).toBeLessThanOrEqual(Date.now());
+    expect(w.stripe.availableEur).toBeGreaterThanOrEqual(0);
+    expect(w.db.all("money_waits")).toHaveLength(0);
+    checkMoney(w, r);
+  });
+
+  it("cron-payout closes an orphan wait row and refreshes a pending refund whose webhook was dropped", async () => {
+    const r = await dueRide();
+    w.stripe.refundStatusOnCreate = "pending";
+    await w.cron("cron-payout");
+    w.stripe.outbox.length = 0; // refund.created never arrives
+    expect(w.settlement(r.ride).status).toBe("settled");
+    const p0 = w.paymentOf(r.ride, r.riders[0]);
+    expect([p0.settlement_refund_status, p0.settlement_refund_pending_reason]).toEqual(["pending", "charge_pending"]);
+    // an orphan: the item was paid long ago (crash between Stripe and the DB)
+    w.db.table("money_waits").push({
+      id: w.db.uuid(), item_kind: "settlement_transfer", item_id: p0.id, ride_group_id: r.ride, reason: "platform_balance",
+      amount_cents: 3750, expected_at: null, since: new Date().toISOString(), last_checked_at: new Date().toISOString(), checks: 1, resolved_at: null,
+    });
+    // the charge settled and Stripe now holds the refund for balance; no webhook says so
+    const refund = w.stripe.refundList.find((x) => x.id === p0.stripe_settlement_refund_id)!;
+    refund.pending_reason = "insufficient_funds";
+    w.advance(30 * MIN);
+    await w.cron("cron-payout");
+    expect(w.db.all("money_waits", (x) => x.item_kind === "settlement_transfer")[0].resolved_at).toBeTruthy();
+    expect(w.stripe.calls.filter((c) => c.api === "refunds.retrieve")).toHaveLength(0); // younger than 1 h
+    w.advance(HOUR);
+    await w.cron("cron-payout");
+    expect(w.paymentOf(r.ride, r.riders[0]).settlement_refund_pending_reason).toBe("insufficient_funds");
+    expect(w.db.all("money_waits", (x) => x.resolved_at == null && x.item_kind === "settlement_refund").map((x) => x.item_id)).toContain(p0.id);
+    const retrieved = () => w.stripe.calls.filter((c) => c.api === "refunds.retrieve" && c.params === refund.id).length;
+    expect(retrieved()).toBe(1);
+    // at most once per 6 h per payment
+    w.advance(HOUR);
+    await w.cron("cron-payout");
+    expect(retrieved()).toBe(1);
+    // Stripe pays it out later; that webhook is lost too
+    w.stripe.settleRefund(refund.id, "succeeded");
+    w.stripe.outbox.length = 0;
+    w.advance(6 * HOUR);
+    await w.cron("cron-payout");
+    expect(retrieved()).toBe(2);
+    const done = w.paymentOf(r.ride, r.riders[0]);
+    expect([done.settlement_refund_status, done.settlement_refund_pending_reason]).toEqual(["succeeded", null]);
+    expect(w.db.all("money_waits", (x) => x.resolved_at == null)).toHaveLength(0);
   });
 });

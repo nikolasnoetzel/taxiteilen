@@ -41,6 +41,8 @@ export interface TickRow {
   executionStartedAt: string | null;
   /** v2: end of the top-up window; execution may legitimately wait for it */
   topupsOpenUntil?: string | null;
+  /** latest expected_at of the ride's open money_waits (items waiting for the platform balance) */
+  moneyWaitUntil?: string | null;
   /** flight_estimated_at of active members (from_hub only) */
   flightEstimates?: Array<string | null>;
   /** riders with a held payment */
@@ -165,6 +167,7 @@ export function planTick(row: TickRow, now: Date, config: SettlementConfig): Tic
       t >= Math.max(
           new Date(row.executionStartedAt).getTime(),
           row.topupsOpenUntil ? new Date(row.topupsOpenUntil).getTime() : 0,
+          row.moneyWaitUntil ? new Date(row.moneyWaitUntil).getTime() : 0,
         ) + STUCK_EXECUTING_HOURS * HOUR) {
     actions.push({ kind: "stuck_executing" });
   }

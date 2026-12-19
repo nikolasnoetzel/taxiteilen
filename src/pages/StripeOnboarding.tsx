@@ -146,7 +146,7 @@ const StripeOnboarding = () => {
               <CheckCircle2 className="mx-auto h-12 w-12 text-success" />
               <h1 className="mt-4 text-2xl font-bold">Auszahlung eingerichtet</h1>
               <p className="mt-2 text-muted-foreground">
-                Die Anteile deiner Mitfahrer werden frühestens 48 Stunden nach der Fahrt auf dein Konto überwiesen, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat.
+                Die Anteile deiner Mitfahrer überweisen wir frühestens 48 Stunden nach der Fahrt an dein Auszahlungskonto bei Stripe, wenn bis dahin niemand meldet, dass die Fahrt nicht stattgefunden hat. Stripe zahlt das Geld dann automatisch auf dein Bankkonto aus, sobald die Zahlungen dort verbucht sind.
               </p>
               <div className="mt-6 flex flex-col gap-3">
                 <Button size="lg" onClick={() => {

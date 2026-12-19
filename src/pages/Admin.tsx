@@ -17,6 +17,7 @@ import { api, type AdminDispute } from "@/lib/api";
 import { formatEuro, formatDepartureLong } from "@/lib/format";
 import { AdminReceipts, useAdminReceiptCount } from "@/components/settlement/AdminReceipts";
 import { AdminTopups, useAdminTopups } from "@/components/settlement/AdminTopups";
+import { AdminMoneyWaits } from "@/components/settlement/AdminMoneyWaits";
 import { useSettlementConfig } from "@/hooks/use-settlement";
 
 type DisputeKind = "user" | "stripe_chargeback" | "stripe_partial_refund";
@@ -285,7 +286,10 @@ const Admin = () => {
         {showTabs && tab === "topups" ? (
           <AdminTopups />
         ) : showTabs && tab === "receipts" ? (
-          <AdminReceipts />
+          <div className="space-y-5">
+            <AdminMoneyWaits />
+            <AdminReceipts />
+          </div>
         ) : isLoading || profileLoading ? (
           <p className="py-12 text-center text-muted-foreground">Fälle werden geladen…</p>
         ) : error ? (

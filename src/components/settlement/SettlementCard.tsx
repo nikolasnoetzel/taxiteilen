@@ -24,6 +24,7 @@ import {
   initiatorTopupText,
   isDemocratic,
   isValidReceiptTotal,
+  initiatorPayoutLine,
   noReceiptCapCents,
   parseEuroInput,
   payoutSplitAt,
@@ -328,6 +329,17 @@ function InitiatorView(props: SettlementCardProps) {
     noReceiptCapCents: nrCap,
     connectReady: props.connectReady,
   });
+  // Payout decoupling (amendment 9): when Stripe frees the transferred money.
+  const transferredCents = extra?.payout_transferred_cents ?? null;
+  const payoutLine =
+    status === "settled" && init?.expected_payout_cents != null
+      ? initiatorPayoutLine({
+          amountCents: transferredCents ?? init.expected_payout_cents - (init?.netted_cents ?? 0),
+          availableOn: extra?.payout_available_on,
+        })
+      : status === "executing" && extra?.payout_available_on && (transferredCents ?? 0) > 0
+        ? initiatorPayoutLine({ amountCents: transferredCents as number, availableOn: extra.payout_available_on })
+        : null;
   const uploadStates = ["awaiting_receipt", "resubmit_requested", "no_receipt_hold"];
   const canUpload = Boolean(init?.can_upload);
   // After "kein Beleg" (escalated, no receipt) the initiator can still upload one: same form as in the hold.
@@ -370,6 +382,11 @@ function InitiatorView(props: SettlementCardProps) {
         <p className="text-sm font-semibold" role="status">
           Ausgezahlt: {formatEuro(init.expected_payout_cents - netted)}
           {netted > 0 ? ` (${formatEuro(netted)} mit einer offenen Forderung verrechnet)` : ""}
+        </p>
+      )}
+      {payoutLine && (
+        <p className="text-sm leading-relaxed text-muted-foreground" role="status">
+          {payoutLine}
         </p>
       )}
       {showUpload && left !== null && <p className="text-sm font-semibold">Noch {left} {left === 1 ? "Stunde" : "Stunden"}</p>}
@@ -470,6 +487,10 @@ function RiderView(props: SettlementCardProps) {
       ? my.expected_share_cents + my.expected_fee_cents
       : null,
     topup: my.topup,
+    refundWaiting: extra?.my_refund?.waiting === true,
+    refundExpectedOn: extra?.my_refund?.expected_on ?? null,
+    refundCreated: extra?.my_refund?.created === true,
+    refundCents: my.expected_refund_cents,
   });
   const withoutReceipt = settledWithoutReceipt(extra, view.receipts);
   const showReceipt = !hold && ["extracting", "in_review", "approved", "escalated"].includes(status ?? "");

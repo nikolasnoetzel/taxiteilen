@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { World, fakeSupabaseClient } from "./settlement-sim/world";
 import { StripeError } from "./settlement-sim/stripe-sim";
 import { blindRead, blindReadAndApprove, decide, MIN, receiptBody, receiptRide, type RideSetup, settle, uploadAndSubmit } from "./settlement-sim/scenario";
-import { committedSettlementCents } from "../../supabase/functions/_shared/stripe-settlement";
+import { reservedPlatformCents } from "../../supabase/functions/_shared/platform-funds";
 
 vi.mock("https://deno.land/std@0.190.0/http/server.ts", async () => {
   const { simGlobals } = await import("./settlement-sim/world");
@@ -158,7 +158,7 @@ describe("M3: a payment refunded by hand leaves no phantom pending settlement re
     expect(after.status).toBe("refunded");
     expect(w.settlement(r.ride).status).toBe("settled");
     expect(after.settlement_refund_status).not.toBe("pending");
-    expect(await committedSettlementCents(fakeSupabaseClient() as never)).toBe(0);
+    expect(await reservedPlatformCents(fakeSupabaseClient() as never)).toBe(0);
   });
 
   it("transferred payment: the ride does not stay in executing and the riders get their result mail", async () => {
@@ -178,7 +178,7 @@ describe("M3: a payment refunded by hand leaves no phantom pending settlement re
     const after = w.paymentOf(r.ride, r.riders[0]);
     expect(after.settlement_refund_status).toBe("not_needed_refunded");
     expect(w.settlement(r.ride).status).toBe("settled");
-    expect(await committedSettlementCents(fakeSupabaseClient() as never)).toBe(0);
+    expect(await reservedPlatformCents(fakeSupabaseClient() as never)).toBe(0);
     await w.processMail();
     const resultMails = w.db.all("email_send_log", (x) => x.template_name === "settlement_result_rider" && x.status === "sent");
     expect(resultMails.length).toBeGreaterThanOrEqual(r.riders.length - 1);

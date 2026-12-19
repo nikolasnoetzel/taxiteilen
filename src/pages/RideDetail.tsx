@@ -973,7 +973,8 @@ const RideDetail = () => {
                         (payoutCents ?? 0) > 0 ? (
                           <>
                             <strong className="text-foreground">{formatEuro(payoutCents ?? 0)}</strong>{" "}
-                            sind an dein Konto überwiesen. Die Gutschrift dauert meist 1–3 Werktage.
+                            sind an dein Auszahlungskonto bei Stripe überwiesen. Stripe zahlt das Geld automatisch auf dein
+                            Bankkonto aus. Die Gutschrift dauert meist 1 bis 3 Werktage.
                           </>
                         ) : (
                           "Für diese Fahrt gab es nichts auszuzahlen."

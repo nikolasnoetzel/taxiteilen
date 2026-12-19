@@ -35,6 +35,12 @@
 // settlement_model = 'receipt' never enter the payout loop above; they are
 // settled from ride_settlements (approved and due -> executing -> settled) in
 // two halves, the riders' buffer refunds and the initiator's transfers.
+// Refunds and transfers with source_transaction never wait for the platform
+// balance; platform-funded transfers wait per item (money_waits, see
+// _shared/platform-funds.ts). Each run first stores when held bookings'
+// charges become available (charge_available_on), and after the sweep it
+// closes orphan waits, refreshes refunds Stripe still holds and records the
+// platform balance for /admin (verfügbar, gebunden, frei).
 // Fixed-price rides: the A.6 resale cap (a late-cancelled seat that was sold
 // again is refunded in full instead of paid out) runs only while
 // settlement_config.fixed_resale_cap_enabled = true; off, the loop is as before.
@@ -51,6 +57,8 @@ import {
 } from "../_shared/stripe-settlement.ts";
 import { loadGroup, loadProfiles } from "../_shared/rides.ts";
 import { enqueueEmail, templates } from "../_shared/emails.ts";
+import { fillChargeAvailability, snapshotPlatformBalance } from "../_shared/platform-funds.ts";
+import { refreshPendingSettlementRefunds } from "../_shared/stripe-settlement-webhook.ts";
 
 /** Payments per sweep query and run (each costs Stripe calls). */
 const SWEEP_BATCH = 25;
@@ -289,6 +297,11 @@ serve(handler(async (req) => {
     }
   }
 
+  // When held bookings' charges become available at Stripe (reserved balance,
+  // rider and initiator dates). One charge read per payment in its life.
+  await fillChargeAvailability(admin, stripe, 20)
+    .catch((err) => console.error("Charge availability not filled: next run", { error: (err as Error).message }));
+
   // Receipt rides: executing settlements first, then approved ones that are due.
   try {
     await runReceiptSettlements(admin, stripe, {
@@ -306,6 +319,14 @@ serve(handler(async (req) => {
     console.error("Refund sweep failed — retried next run", { error: (err as Error).message });
     results.sweep_errors++;
   }
+
+  // Payout decoupling, amendment 2: close waits whose item needs no money any
+  // more, ask Stripe again about refunds it still holds (dropped webhooks),
+  // then record the platform balance (one balance read per run).
+  const { error: reconcileError } = await admin.rpc("reconcile_money_waits");
+  if (reconcileError) console.error("reconcile_money_waits failed: next run", { error: reconcileError.message });
+  await refreshPendingSettlementRefunds(admin, stripe, new Date(), 10);
+  await snapshotPlatformBalance(admin, stripe);
 
   return json(results);
 }));
