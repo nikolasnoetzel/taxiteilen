@@ -19,6 +19,12 @@
 //  - registration blocked by an address/global limit (429) → no mail, but a
 //                             pending signup link for a password the caller
 //                             does not know is disarmed (disarmForeignSignupLink)
+// Consent (AGB § 3 Abs. 1, 2): three separate confirmations are required:
+// the AGB (terms_accepted), the privacy notice (privacy_acknowledged) and
+// "at least 18" (age_confirmed). The AGB version (settlement_config
+// terms_version_receipt, receipt-2) is stored as terms_acceptances row with
+// source 'signup' once the account exists; such a row only comes from a
+// registration that passed all three checks.
 // Every mail carries the link and the one-time code of the same token
 // (emailOtp; link only when generateLink returned no code). The app does not
 // know which case applied: it verifies the code as 'signup' first, then as
@@ -40,6 +46,7 @@ import { type Rendered, templates } from "../_shared/emails.ts";
 import { checkPassword } from "../_shared/reauth.ts";
 import { normalizePhone, signupUserMetadata } from "../_shared/account.ts";
 import { siteUrl } from "../_shared/config.ts";
+import { loadSettlementConfig, recordTermsAcceptance } from "../_shared/settlement-io.ts";
 
 const PURPOSE = "signup";
 
@@ -49,6 +56,8 @@ interface Registration {
   fullName: string;
   phone: string;
   termsAcceptedAt: string;
+  /** AGB version the caller accepted (the current one), stored as terms_acceptances row */
+  termsVersion: string | null;
   next?: string;
 }
 
@@ -77,6 +86,8 @@ serve(handler(async (req) => {
       phone = normalized;
     }
     if (body.terms_accepted !== true) throw new ApiError("terms_required");
+    if (body.privacy_acknowledged !== true) throw new ApiError("privacy_required");
+    if (body.age_confirmed !== true) throw new ApiError("age_required");
   }
 
   const admin = adminClient();
@@ -85,7 +96,12 @@ serve(handler(async (req) => {
   if (resend) {
     await resendConfirmation(admin, email, password, next);
   } else {
-    await register(admin, { email, password, fullName, phone, termsAcceptedAt: new Date().toISOString(), next });
+    // The version shown at /agb is the current one. A page opened before a
+    // version change sends the old name: no row then, TermsGate asks again.
+    const current = (await loadSettlementConfig(admin)).terms_version_receipt;
+    const sent = typeof body.terms_version === "string" ? body.terms_version : null;
+    const termsVersion = sent === null || sent === current ? current : null;
+    await register(admin, { email, password, fullName, phone, termsAcceptedAt: new Date().toISOString(), termsVersion, next });
   }
   return json({ ok: true });
 }));
@@ -165,6 +181,7 @@ async function createAccount(admin: SupabaseClient, reg: Registration) {
   }
   // The phone number goes straight to the profile, never into user_metadata
   if (reg.phone) await refreshProfile(admin, data.user.id, reg);
+  await recordSignupTerms(admin, data.user.id, reg);
 
   await send(
     admin,
@@ -194,6 +211,7 @@ async function registerOverUnconfirmed(admin: SupabaseClient, reg: Registration,
       throw new ApiError("signup_failed", 500);
     }
     await refreshProfile(admin, userId, reg);
+    await recordSignupTerms(admin, userId, reg);
     await send(
       admin,
       reg.email,
@@ -221,6 +239,7 @@ async function registerOverUnconfirmed(admin: SupabaseClient, reg: Registration,
     // Confirmed in the meantime → the owner needs the reset link anyway
     return await accountExists(admin, reg.email);
   }
+  await recordSignupTerms(admin, userId, reg);
   const { data, error } = await admin.auth.admin.generateLink({ type: "recovery", email: reg.email });
   if (error || !data?.properties?.hashed_token) {
     console.error("generateLink(recovery, unconfirmed) failed", error?.code, error?.message);
@@ -327,6 +346,22 @@ async function refreshProfile(admin: SupabaseClient, userId: string, reg: Regist
     throw new ApiError("signup_failed", 500);
   }
   return data === true;
+}
+
+/**
+ * Server-side proof of the AGB version accepted at signup (H.3, AGB § 3 Abs. 1).
+ * Before the mail goes out: a failure answers signup_failed and frees the
+ * address slot; the retry (same password) records it again (a repeat keeps
+ * the first row).
+ */
+async function recordSignupTerms(admin: SupabaseClient, userId: string, reg: Registration) {
+  if (!reg.termsVersion) return;
+  try {
+    await recordTermsAcceptance(admin, userId, reg.termsVersion, "signup");
+  } catch (err) {
+    console.error("signup: terms_acceptances insert failed", (err as Error).message);
+    throw new ApiError("signup_failed", 500);
+  }
 }
 
 async function send(admin: SupabaseClient, to: string, rendered: Rendered, label: string) {

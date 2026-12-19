@@ -15,6 +15,7 @@ import GroupChat from "@/components/GroupChat";
 import { RoutePath } from "@/components/RoutePath";
 import { PriceBreakdown } from "@/components/PriceBreakdown";
 import { PolicyNote } from "@/components/PolicyNote";
+import { termsLabel, termsPath } from "@/lib/terms-pages";
 import { FlightLine, MyFlightCard } from "@/components/FlightStatus";
 import { SeatConfirmation, type SeatPhase } from "@/components/SeatConfirmation";
 import { Button } from "@/components/ui/button";
@@ -43,6 +44,7 @@ import { type RideAnswer, SettlementCard } from "@/components/settlement/Settlem
 import { useRideSettlement, useRideSettlementExtra, useSettlementConfig } from "@/hooks/use-settlement";
 import {
   RECEIPT_DUTY_LABEL,
+  RIDES_ALONG_LABEL,
   FIXED_PAYOUT_RELEASE_TEXT,
   expectedPayoutAt,
   isSettledPayment,
@@ -249,6 +251,7 @@ const RideDetail = () => {
   // D2: the "bis zu" advance sentence for the initiator only when the server says so
   const { data: settlementConfig } = useSettlementConfig(receiptRide);
   const [takeoverDuty, setTakeoverDuty] = useState(false);
+  const [takeoverRidesAlong, setTakeoverRidesAlong] = useState(false);
   const location = useLocation();
   // Mail links (?beleg=1, ?fahrt=ja|nein|nicht-dabei) and Dashboard to-dos (#abrechnung) open the card.
   const wantsReceipt = params.get("beleg") === "1" || params.has("fahrt") || location.hash === "#abrechnung";
@@ -536,6 +539,17 @@ const RideDetail = () => {
                     {group.takeover_deadline ? ` bis ${formatTime(group.takeover_deadline)} Uhr` : ""}, wird die
                     Fahrt aufgelöst und alle erhalten ihr Geld zurück.
                   </p>
+                  {myMembership?.status === "active" && myMembership.role === "rider" && (
+                    <label htmlFor="takeover-rides-along" className="mt-3 flex min-h-11 cursor-pointer items-start gap-3 text-sm font-semibold">
+                      <Checkbox
+                        id="takeover-rides-along"
+                        className="mt-0.5 h-5 w-5"
+                        checked={takeoverRidesAlong}
+                        onCheckedChange={(v) => setTakeoverRidesAlong(v === true)}
+                      />
+                      <span>{RIDES_ALONG_LABEL}</span>
+                    </label>
+                  )}
                   {myMembership?.status === "active" && myMembership.role === "rider" && receiptRide && (
                     <label htmlFor="takeover-duty" className="mt-3 flex min-h-11 cursor-pointer items-start gap-3 text-sm font-semibold">
                       <Checkbox
@@ -550,13 +564,13 @@ const RideDetail = () => {
                   {myMembership?.status === "active" && myMembership.role === "rider" && (
                     <Button
                       className="mt-3"
-                      disabled={busy || (receiptRide && !takeoverDuty)}
+                      disabled={busy || !takeoverRidesAlong || (receiptRide && !takeoverDuty)}
                       onClick={() =>
                         run(
                           () =>
                             receiptRide
-                              ? api.takeoverInitiator(group.id, { receipt_duty_accepted: true })
-                              : api.takeoverInitiator(group.id),
+                              ? api.takeoverInitiator(group.id, { rides_along: true, receipt_duty_accepted: true })
+                              : api.takeoverInitiator(group.id, { rides_along: true }),
                           "Du bist jetzt Initiator dieser Fahrt!",
                         )
                       }
@@ -835,6 +849,20 @@ const RideDetail = () => {
                   <div className="mt-4">
                     <PolicyNote departureAt={group.departure_at} receipt={receiptRide} terms={receiptTerms} persons={persons} />
                   </div>
+                  {/* AGB § 15 Abs. 2: the version of the ride, named before the booking */}
+                  {receiptRide && (
+                    <p className="mt-3 text-xs text-muted-foreground" data-testid="ride-terms">
+                      Für diese Fahrt gelten unsere{" "}
+                      <Link
+                        to={termsPath(group.terms_version)}
+                        target="_blank"
+                        className="font-semibold text-foreground underline underline-offset-2"
+                      >
+                        {termsLabel(group.terms_version)}
+                      </Link>
+                      .
+                    </p>
+                  )}
                 </div>
               )}
 

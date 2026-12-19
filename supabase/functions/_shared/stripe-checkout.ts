@@ -5,15 +5,19 @@
 // Two models (ride_groups.settlement_model, frozen at create-ride):
 // - fixed:   exactly today's single line item (share + fee). Nothing else is
 //            added, so fixed-price checkouts look and behave as before.
-// - receipt: spec C.1. Two line items (share + fee at the Richtpreis, and the
-//            buffer), custom_text.submit with the amount charged today as
-//            the main figure (PAngV, owner decision N.1), AGB consent with a
-//            link to § 5, German locale. Only reachable for rides created
-//            while settlement_config.receipt_model_enabled was on.
+// - receipt: spec C.1. Line items for the share at the Richtpreis, the
+//            service fee and the buffer, each on its own line (AGB § 7 Abs. 7:
+//            the share is owed to the initiator, the fee is TaxiTeilen's),
+//            custom_text.submit with the amount charged today as the main
+//            figure (PAngV, owner decision N.1), AGB consent with a link to
+//            the ride's AGB version (§ 15 Abs. 2) and § 5, German locale.
+//            Only reachable for rides created while
+//            settlement_config.receipt_model_enabled was on.
 //            Rules version 2 (democratic settlement, D2.C1): the payment
 //            method is saved for this ride (setup_future_usage off_session)
 //            with the consent to a top-up up to a stated maximum.
-import { formatEuro } from "./pricing.ts";
+import { fareShareLineName, formatEuro, serviceFeeLineName } from "./pricing.ts";
+import { termsLabel, termsUrl } from "./terms-pages.ts";
 
 export type SettlementModel = "fixed" | "receipt";
 
@@ -45,6 +49,8 @@ export interface CheckoutContentInput {
   maxTopupCents?: number;
   /** v2: settlement_config.offsession_consent_version */
   consentVersion?: string;
+  /** receipt rides: ride_groups.terms_version, the AGB version of the ride (§ 15 Abs. 2) */
+  termsVersion?: string | null;
 }
 
 export interface CheckoutLineItem {
@@ -77,9 +83,10 @@ export interface CheckoutContent {
   paymentIntentDataExtra?: { setup_future_usage: "off_session" };
 }
 
-function personsLabel(persons: number): string {
-  return persons === 1 ? "1 Person" : `${persons} Personen`;
-}
+export { fareShareLineName, serviceFeeLineName };
+
+export const SERVICE_FEE_LINE_DESCRIPTION =
+  "Entgelt von TaxiTeilen für die Organisation der Fahrt, die Prüfung des Belegs und die Abrechnung.";
 
 /** Today's (fixed-price) cancellation note, unchanged. */
 function fixedCancelNote(free: boolean): string {
@@ -114,8 +121,13 @@ export function receiptSubmitMessage(amountCents: number, bufferCents: number, i
   return parts.join(" ");
 }
 
-export function receiptTermsMessage(siteUrl: string): string {
-  return `Ich akzeptiere die [AGB](${siteUrl.replace(/\/+$/, "")}/agb), insbesondere § 5 (Abrechnung nach Beleg).`;
+/**
+ * AGB consent in Checkout. With the ride's AGB version (§ 15 Abs. 2: named
+ * and linked in the payment window) the link goes to /agb/<version>; rides
+ * without a version page link /agb.
+ */
+export function receiptTermsMessage(siteUrl: string, termsVersion?: string | null): string {
+  return `Ich akzeptiere die [${termsLabel(termsVersion)}](${termsUrl(siteUrl, termsVersion)}), insbesondere § 5 (Abrechnung nach Beleg).`;
 }
 
 /**
@@ -146,8 +158,8 @@ export function receiptSubmitMessageV2(
 }
 
 /** D2.C1 consent (v2): AGB § 5 plus saving the payment method and the top-up up to the maximum, announced by mail. */
-export function receiptTermsMessageV2(siteUrl: string, maxTopupCents: number): string {
-  return `${receiptTermsMessage(siteUrl)} Ich bin einverstanden, dass TaxiTeilen meine Zahlungsart für diese Fahrt speichert ` +
+export function receiptTermsMessageV2(siteUrl: string, maxTopupCents: number, termsVersion?: string | null): string {
+  return `${receiptTermsMessage(siteUrl, termsVersion)} Ich bin einverstanden, dass TaxiTeilen meine Zahlungsart für diese Fahrt speichert ` +
     `und Mehrkosten laut geprüftem Taxibeleg bis höchstens ${formatEuro(maxTopupCents)} nachbucht. ` +
     "Vorher bekomme ich eine E-Mail mit Betrag und Datum.";
 }
@@ -194,21 +206,35 @@ export function checkoutContent(input: CheckoutContentInput): CheckoutContent {
   if (indicative + input.bufferCents !== input.amountCents) {
     throw new Error("checkout: amount_cents must equal share + fee + buffer");
   }
+  // AGB § 7 Abs. 7: the share (owed to the initiator) and the service fee
+  // (TaxiTeilen's) on lines of their own. Same amounts as before, so the
+  // session total stays share + fee + buffer = payments.amount_cents.
   const line_items: CheckoutLineItem[] = [
     {
       price_data: {
         currency: "eur",
         product_data: {
-          name: `TaxiTeilen: ${input.routeName}`,
+          name: fareShareLineName(persons),
           description:
-            `Fahrtanteil am Richtpreis für ${personsLabel(persons)} und ${input.feePct} % Servicegebühr. ` +
+            `${input.routeName}. Dein Anteil an den Taxikosten am Richtpreis, den du dem Initiator der Fahrt schuldest. ` +
             receiptCancelNote(input.freeCancellation, input.rulesVersion === 2 && (input.maxTopupCents ?? 0) > 0),
         },
-        unit_amount: indicative,
+        unit_amount: input.shareCents,
       },
       quantity: 1,
     },
   ];
+  // A fee or buffer of 0 gets no line of its own (Stripe shows no 0,00 lines).
+  if (input.feeCents > 0) {
+    line_items.push({
+      price_data: {
+        currency: "eur",
+        product_data: { name: serviceFeeLineName(input.feePct), description: SERVICE_FEE_LINE_DESCRIPTION },
+        unit_amount: input.feeCents,
+      },
+      quantity: 1,
+    });
+  }
   // A buffer of 0 (only possible for tiny Richtpreise through rounding) gets
   // no line of its own.
   if (input.bufferCents > 0) {
@@ -221,6 +247,8 @@ export function checkoutContent(input: CheckoutContentInput): CheckoutContent {
       quantity: 1,
     });
   }
+  // The AGB version the rider accepts in this window (proof, § 15 Abs. 2).
+  const termsMetadata: Record<string, string> = input.termsVersion ? { terms_version: input.termsVersion } : {};
   if (input.rulesVersion === 2) {
     const maxTopup = input.maxTopupCents;
     const cap = input.capFareCents;
@@ -232,7 +260,7 @@ export function checkoutContent(input: CheckoutContentInput): CheckoutContent {
       line_items,
       custom_text: {
         submit: { message: receiptSubmitMessageV2(input.amountCents, input.bufferCents, indicative, cap, maxTopup, maxFare) },
-        terms_of_service_acceptance: { message: receiptTermsMessageV2(input.siteUrl, maxTopup) },
+        terms_of_service_acceptance: { message: receiptTermsMessageV2(input.siteUrl, maxTopup, input.termsVersion) },
       },
       consent_collection: { terms_of_service: "required" },
       locale: "de",
@@ -241,6 +269,7 @@ export function checkoutContent(input: CheckoutContentInput): CheckoutContent {
         rules_version: "2",
         consent_version: input.consentVersion ?? "topup-1",
         max_topup_cents: String(maxTopup),
+        ...termsMetadata,
       },
       paymentIntentDataExtra: { setup_future_usage: "off_session" },
     };
@@ -249,10 +278,10 @@ export function checkoutContent(input: CheckoutContentInput): CheckoutContent {
     line_items,
     custom_text: {
       submit: { message: receiptSubmitMessage(input.amountCents, input.bufferCents, indicative) },
-      terms_of_service_acceptance: { message: receiptTermsMessage(input.siteUrl) },
+      terms_of_service_acceptance: { message: receiptTermsMessage(input.siteUrl, input.termsVersion) },
     },
     consent_collection: { terms_of_service: "required" },
     locale: "de",
-    extraMetadata: { settlement_model: "receipt" },
+    extraMetadata: { settlement_model: "receipt", ...termsMetadata },
   };
 }

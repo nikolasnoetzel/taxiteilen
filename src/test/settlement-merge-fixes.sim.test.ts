@@ -100,6 +100,7 @@ describe("mail finding: the booking confirmation of a receipt ride", () => {
     const ina = w.user("Ina", { connect: "ready" });
     const created = await w.ok("create-ride", ina, {
       route_id: World.KIEL, direction: "to_hub", departure_at: "2026-12-16T06:00:00.000Z", seats_total: 4, num_persons: 1,
+      rides_along: true,
     });
     expect(created.settlement_model ?? "fixed").toBe("fixed");
     const rider = w.user("Rider1");

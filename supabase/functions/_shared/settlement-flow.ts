@@ -181,6 +181,7 @@ export async function applyApproval(admin: SupabaseClient, p: ApprovalInput): Pr
           bufferPct: terms.bufferPct,
           rMaxCents: terms.rMaxCents ?? null,
           chargeDateLabel: v2 && plan.topupTotalCents > 0 ? await chargeDateLabel(admin, p.group) : null,
+          feePct: terms.feePct,
         });
       }
     }

@@ -518,6 +518,10 @@ export class MemDb {
     if (table === "ride_groups" && row.settlement_model === "receipt" && !this.configBool("receipt_model_enabled", false)) {
       throw new PgError("receipt_model_disabled", "P0001");
     }
+    // ride_groups_settlement_guard (20261220120000_terms_per_ride): the AGB version of the ride
+    if (table === "ride_groups" && row.settlement_model === "receipt") {
+      row.terms_version = this.configText("terms_version_receipt", "receipt-2");
+    }
     this.check(table, row);
     this.checkUnique(table, row);
     this.table(table).push(row);
@@ -554,6 +558,7 @@ export class MemDb {
   private guardRideTerms(old: Row, next: Row) {
     const frozen = ["settlement_model", "richtpreis_cents", "fee_pct", "buffer_pct", "seat_cap_cents", "vehicle_class"];
     if (frozen.some((k) => (old[k] ?? null) !== (next[k] ?? null)) ||
+      (old.terms_version != null && old.terms_version !== (next.terms_version ?? null)) ||
       (old.settlement_model === "receipt" && old.seat_price_cents !== next.seat_price_cents)) {
       throw new PgError("settlement_terms_frozen", "P0001");
     }
@@ -683,6 +688,10 @@ export class MemDb {
   configBool(key: string, dflt: boolean): boolean {
     const v = this.configValue(key);
     return typeof v === "boolean" ? v : dflt;
+  }
+  configText(key: string, dflt: string): string {
+    const v = this.configValue(key);
+    return typeof v === "string" && v ? v : dflt;
   }
 
   // ---------------------------------------------------------------- views

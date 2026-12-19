@@ -46,6 +46,8 @@ interface SettlementFields {
   settlement_rules_version?: number | null;
   topup_max_pct?: number | null;
   topup_min_cents?: number | null;
+  /** AGB version of the ride (20261220120000_terms_per_ride, § 15 Abs. 2) */
+  terms_version?: string | null;
 }
 
 /**
@@ -328,6 +330,7 @@ serve(handler(async (req) => {
       feePct: Number(settlement.fee_pct ?? 15),
       freeCancellation: isFreeCancellation(group.departure_at),
       siteUrl: siteUrl(),
+      termsVersion: receipt ? settlement.terms_version ?? null : null,
       ...(v2 ? { rulesVersion: 2 as const, ...v2, consentVersion: OFFSESSION_CONSENT_VERSION } : {}),
     });
   } catch (err) {

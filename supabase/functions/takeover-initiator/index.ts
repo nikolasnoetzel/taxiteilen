@@ -14,7 +14,8 @@
 //
 // Receipt rides (spec E.2): the taker becomes responsible for the receipt, so
 // they must accept the current terms and tick "Taxameter-Quittung verlangen"
-// (receipt_duty_accepted) like a ride creator. Fixed rides are unchanged.
+// (receipt_duty_accepted) like a ride creator. Every taker confirms that they
+// ride along (rides_along, AGB § 2 Abs. 5).
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
@@ -54,6 +55,12 @@ serve(handler(async (req) => {
     const resumed = await resumeTakeover(admin, group.id, group.initiator_id, group.status, user.id);
     if (resumed) return json(resumed);
     throw new ApiError("no_takeover_open", 409);
+  }
+  // AGB § 2 Abs. 5: only someone who rides along may take a ride over
+  // (checkbox "Ich fahre selbst mit."). A resume above finishes a takeover
+  // that passed this check already.
+  if (body.rides_along !== true) {
+    throw new ApiError("rides_along_required", 400, "Bitte bestätige, dass du selbst mitfährst.");
   }
   if (group.takeover_deadline && new Date(group.takeover_deadline) < new Date()) {
     throw new ApiError("takeover_expired", 409);

@@ -114,7 +114,7 @@ describe("publish gate", () => {
 // ---------------------------------------------------------------- catalog
 
 describe("catalog", () => {
-  it("has every page: home, index, 13 airports, 28 routes, 5 guides, 3 legal (51)", () => {
+  it("has every page: home, index, 13 airports, 28 routes, 5 guides, 3 legal, 1 versioned AGB (52)", () => {
     expect(SNAP_AIRPORTS).toHaveLength(13);
     expect(SNAP_ROUTES).toHaveLength(28);
     const paths = catalog.map((e) => e.path);
@@ -128,6 +128,7 @@ describe("catalog", () => {
       "/ratgeber/nachts-gelandet-kein-anschluss",
       "/bildnachweise",
       "/agb",
+      "/agb/receipt-2",
       "/datenschutz",
       "/impressum",
     ]) {
@@ -137,7 +138,7 @@ describe("catalog", () => {
     for (const r of SNAP_ROUTES) expect(paths).toContain(r.path);
     expect(catalog.filter((e) => e.kind === "airport")).toHaveLength(13);
     expect(catalog.filter((e) => e.kind === "route")).toHaveLength(28);
-    expect(catalog).toHaveLength(51);
+    expect(catalog).toHaveLength(52);
   });
 
   it("uses lowercase paths without trailing slash and unique titles", () => {
@@ -195,6 +196,14 @@ describe("catalog", () => {
       expect(e.gateFailures, p).toEqual([]);
       expect(e.breadcrumbs, p).toEqual([]);
     }
+    // AGB in a fixed version (§ 15 Abs. 2): prerendered for the Checkout link,
+    // noindex (same text as /agb), so neither in sitemap.xml nor in llms.txt.
+    const versioned = getCatalogEntry("/agb/receipt-2")!;
+    expect(versioned.kind).toBe("legal");
+    expect(versioned.indexable).toBe(false);
+    expect(versioned.gateFailures).toEqual(["versioned copy of /agb"]);
+    expect(versioned.breadcrumbs).toEqual([]);
+    expect(versioned.title).toBe("AGB, Fassung „receipt-2“ | TaxiTeilen");
   });
 
   it("lists the content file name of every airport and route", () => {

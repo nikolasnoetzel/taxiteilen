@@ -2,7 +2,8 @@
 // (process-email-queue drains 'transactional_emails' via Resend; the sender
 // address is server config — EMAIL_FROM — never part of the payload).
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.57.2";
-import { formatEuro } from "./pricing.ts";
+import { fareShareLineName, formatEuro, serviceFeeLineName } from "./pricing.ts";
+import { termsLabel, termsUrl } from "./terms-pages.ts";
 import { siteUrl, supportEmail } from "./config.ts";
 import { PAYOUT_DELAY_HOURS, STRIKES_UNTIL_BLOCKED } from "./policy.ts";
 import { EMAIL_CHANGE_CODE_TTL_MINUTES, isOptionalMail, maskEmail, shouldSendMail } from "./account.ts";
@@ -888,6 +889,24 @@ export interface RiderAmounts {
   refundState?: "sent" | "waiting";
   /** ISO date or time when the rider's payment is settled at Stripe (only while waiting, only when ahead) */
   refundExpectedOn?: string | null;
+  /** persons the final share covers (label "Fahrtanteil für 2 Personen", AGB § 7 Abs. 7); unknown: "Fahrtanteil" */
+  sharePersons?: number | null;
+  /** ride_groups.fee_pct (label "Servicegebühr TaxiTeilen, 15 %"); absent = 15 */
+  feePct?: number;
+}
+
+/** Booking parts for the confirmation mail (AGB § 4 Abs. 6, § 7 Abs. 7, § 15 Abs. 2). */
+export interface ReceiptBookingDetails {
+  /** persons of the booking (null: label "Fahrtanteil") */
+  persons: number | null;
+  /** payments.share_cents, fee_cents, buffer_cents */
+  shareCents: number;
+  feeCents: number;
+  bufferCents: number;
+  /** ride_groups.fee_pct */
+  feePct: number;
+  /** ride_groups.terms_version: the AGB version of the ride */
+  termsVersion?: string | null;
 }
 
 /** "2026-12-25" or an ISO time -> "25.12.2026" (Europe/Berlin). Empty for missing or invalid input. */
@@ -1094,7 +1113,9 @@ export const settlementTemplates = {
     const facts: Fact[] = [];
     if (!noReceipt && a.totalCents != null) facts.push({ label: "Laut Beleg", value: formatEuro(a.totalCents) });
     facts.push({ label: "Verteilt", value: shared });
-    facts.push({ label: "Dein Anteil", value: `${formatEuro(a.shareCents)} + ${formatEuro(a.feeCents)} Gebühr`, wide: true });
+    // AGB § 7 Abs. 7: share and service fee on lines of their own
+    facts.push({ label: fareShareLineName(a.sharePersons), value: formatEuro(a.shareCents) });
+    facts.push({ label: serviceFeeLineName(a.feePct), value: formatEuro(a.feeCents) });
     if (topup > 0) facts.push({ label: "Nachbelastung", value: formatEuro(topup), wide: true, big: true });
     else facts.push({ label: "Zurück an dich (voraussichtlich)", value: refund, wide: true, big: true });
     const topupText = topup > 0
@@ -1275,8 +1296,8 @@ export const settlementTemplates = {
         ? t`Abgerechnet ohne Beleg: verteilt ${strong(formatEuro(a.countedCents))}. Dein Anteil: ${formatEuro(a.shareCents)} plus ${formatEuro(a.feeCents)} Servicegebühr.`
         : t`Taxipreis laut Beleg: ${strong(formatEuro(a.totalCents ?? a.sharedCents))}, verteilt: ${strong(formatEuro(a.countedCents))}. Dein Anteil: ${formatEuro(a.shareCents)} plus ${formatEuro(a.feeCents)} Servicegebühr.`),
       trip(ctx, [
-        { label: "Dein Anteil", value: formatEuro(a.shareCents) },
-        { label: "Servicegebühr", value: formatEuro(a.feeCents) },
+        { label: fareShareLineName(a.sharePersons), value: formatEuro(a.shareCents) },
+        { label: serviceFeeLineName(a.feePct), value: formatEuro(a.feeCents) },
         topup > 0
           ? { label: "Nachgebucht", value: formatEuro(topup), wide: true, big: true }
           : { label: a.refundState === "waiting" ? "Erstattung" : "Erstattet", value: refund, wide: true, big: true },
@@ -1571,6 +1592,9 @@ export const settlementTemplates = {
    * Höchstbetrag der Nachzahlung (AGB § 5 Abs. 8). Only null (version 1, no
    * top-up) keeps the promise that the upfront payment is the most the rider
    * pays; unknown limits (undefined) are named without numbers.
+   * With `details` (stripe-webhook): share, service fee and buffer on lines
+   * of their own (AGB § 7 Abs. 7) and the link to the AGB version of the
+   * ride (§ 4 Abs. 6, § 15 Abs. 2).
    */
   join_confirmed_receipt(
     ctx: RideEmailContext,
@@ -1578,10 +1602,21 @@ export const settlementTemplates = {
     expectedCents: number,
     freeCancel = true,
     limits?: TopupInfo,
+    details?: ReceiptBookingDetails,
   ): Rendered {
     const amount = formatEuro(amountCents);
     const expected = formatEuro(expectedCents);
     const topup = topupLimitSentence(limits);
+    const parts: Fact[] = details
+      ? [
+        { label: fareShareLineName(details.persons), value: formatEuro(details.shareCents) },
+        { label: serviceFeeLineName(details.feePct), value: formatEuro(details.feeCents) },
+        ...(details.bufferCents > 0 ? [{ label: "Puffer", value: formatEuro(details.bufferCents) }] : []),
+      ]
+      : [];
+    const terms: Block[] = details
+      ? [fine(t`Für diese Fahrt gelten unsere ${inlineLink(termsLabel(details.termsVersion), termsUrl(siteUrl(), details.termsVersion))}. Dort kannst du sie speichern und ausdrucken.`)]
+      : [];
     return renderMail({
       subject: `Du bist dabei: ${ctx.routeName}`,
       preheader: `Deine Zahlung über ${amount} ist eingegangen, dein Platz ist reserviert.`,
@@ -1589,12 +1624,13 @@ export const settlementTemplates = {
       headline: "Du bist dabei!",
       blocks: [
         para(t`Deine Zahlung über ${strong(amount)} ist eingegangen. Dein Platz für diese Fahrt ist reserviert.`),
-        trip(ctx, [{ label: "Heute bezahlt", value: amount, big: true }, { label: "Voraussichtlich", value: expected }]),
+        trip(ctx, [{ label: "Heute bezahlt", value: amount, big: true }, { label: "Voraussichtlich", value: expected }, ...parts]),
         para(limits === null
           ? t`Abgerechnet wird nach dem Taxibeleg. Voraussichtlich zahlst du ${strong(expected)}, den Rest bekommst du nach der Fahrt zurück. Mehr als ${amount} zahlst du nie.`
           : t`Abgerechnet wird nach dem Taxibeleg. Voraussichtlich zahlst du ${strong(expected)}, was vom Puffer nicht gebraucht wird, bekommst du nach der Fahrt zurück.${topup ? ` ${topup}` : ""}`),
         note(t`${seatRuleText(freeCancel ? "cancelLater" : "cancelNow", limits)}`),
         button("Zur Fahrt", ctx.rideUrl),
+        ...terms,
       ],
       reason: WHY.rider,
     });

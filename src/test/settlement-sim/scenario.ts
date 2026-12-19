@@ -43,7 +43,7 @@ export async function receiptRide(w: World, o: ReceiptRideOpts = {}): Promise<Ri
   const departure = o.departure ?? "2026-12-16T06:00:00.000Z";
   const created = await w.ok("create-ride", initiator, {
     route_id: o.route ?? World.KIEL, direction: o.direction ?? "to_hub", departure_at: departure, seats_total: o.seats ?? 4,
-    num_persons: o.initiatorPersons ?? 1, receipt_duty_accepted: true,
+    num_persons: o.initiatorPersons ?? 1, receipt_duty_accepted: true, rides_along: true,
   });
   expect(created.settlement_model).toBe("receipt");
   const ride = created.ride_group_id as string;

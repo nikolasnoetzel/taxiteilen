@@ -6,7 +6,7 @@ import { adminClient } from "../_shared/http.ts";
 import { connectReady, cryptoProvider, stripeClient } from "../_shared/stripe.ts";
 import { cfg } from "../_shared/config.ts";
 import { refundPayment, PaymentRow } from "../_shared/money.ts";
-import { formatEuro } from "../_shared/pricing.ts";
+import { formatEuro, sharePersonsOf } from "../_shared/pricing.ts";
 import { isFreeCancellation } from "../_shared/policy.ts";
 import { loadGroup, loadProfiles, firstName } from "../_shared/rides.ts";
 import { enqueueEmail, settlementTemplates, templates } from "../_shared/emails.ts";
@@ -326,11 +326,23 @@ serve(async (req) => {
             // The fixed-ride text ("Betrag einbehalten") would be wrong there.
             // Rules version 2 names the Puffergrenze and the Höchstbetrag der
             // Nachzahlung of this booking (AGB § 5 Abs. 8), as the Checkout did.
-            const persons = (members ?? []).find((m) => m.user_id === confirmed.user_id)?.num_persons;
-            const confirmation = isReceiptRide(group as { settlement_model?: string | null })
+            // AGB § 7 Abs. 7 and § 4 Abs. 6: share, fee and buffer apart, and
+            // the AGB version of the ride (§ 15 Abs. 2) linked.
+            const receiptRide = group as { settlement_model?: string | null; fee_pct?: number | null; terms_version?: string | null };
+            const bookingPersons = (members ?? []).find((m) => m.user_id === confirmed.user_id && m.role !== "initiator")?.num_persons ??
+              sharePersonsOf(confirmed.share_cents, group.seat_price_cents);
+            const confirmation = isReceiptRide(receiptRide)
               ? settlementTemplates.join_confirmed_receipt(
                 emailCtx, confirmed.amount_cents, confirmed.share_cents + confirmed.fee_cents, freeCancel,
-                rideTopupLimits(group, persons))
+                rideTopupLimits(group, bookingPersons), {
+                  persons: bookingPersons,
+                  shareCents: confirmed.share_cents,
+                  feeCents: confirmed.fee_cents,
+                  // payments_amount_parts: amount = share + fee + buffer
+                  bufferCents: Math.max(0, confirmed.amount_cents - confirmed.share_cents - confirmed.fee_cents),
+                  feePct: Number(receiptRide.fee_pct ?? 15),
+                  termsVersion: receiptRide.terms_version ?? null,
+                })
               : templates.join_confirmed(emailCtx, confirmed.amount_cents, freeCancel);
             await enqueueEmail(admin, rider.email, confirmation, "join_confirmed");
           }

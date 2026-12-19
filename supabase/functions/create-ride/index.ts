@@ -6,6 +6,7 @@
 // create_ride_with_settlement (settlement_model 'receipt', frozen terms,
 // settlement row) after a server-side terms check and the receipt duty
 // checkbox. With the flag off the fixed-price path below runs as before.
+// Both paths require rides_along: true (AGB § 2 Abs. 5, "Ich fahre selbst mit.").
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { adminClient, ApiError, handler, json, requireUser } from "../_shared/http.ts";
 import { seatPriceCents } from "../_shared/pricing.ts";
@@ -25,6 +26,11 @@ serve(handler(async (req) => {
   const { route_id, direction, departure_at, meeting_point, seats_total, num_persons } = body;
   if (!route_id || !direction || !departure_at) throw new ApiError("missing_fields");
   if (!["to_hub", "from_hub"].includes(direction)) throw new ApiError("invalid_direction");
+  // AGB § 2 Abs. 5: only someone who rides along may create a ride (checkbox
+  // "Ich fahre selbst mit.", both settlement models).
+  if (body.rides_along !== true) {
+    throw new ApiError("rides_along_required", 400, "Bitte bestätige, dass du selbst mitfährst.");
+  }
 
   const seats = Math.min(Math.max(Number(seats_total) || 4, 2), 8);
   const persons = Math.min(Math.max(Number(num_persons) || 1, 1), seats - 1);

@@ -193,6 +193,8 @@ export type RideGroupRow = {
   topup_min_cents?: number | null
   fare_range_low_cents?: number | null
   fare_range_high_cents?: number | null
+  // AGB-Fassung beim Anlegen (20261220120000_terms_per_ride, eingefroren; nur Beleg-Fahrten)
+  terms_version?: string | null
 }
 
 export type MembershipStatus =

@@ -82,7 +82,18 @@ describe("TermsGate and the receipt switch (H.3, dark launch)", () => {
     state.profile = { terms_accepted_at: null };
     renderGate();
     expect(await screen.findByText("Fast geschafft")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Akzeptieren" }));
+    // AGB § 3 Abs. 1, 2: AGB, privacy notice and age, each on its own
+    const boxes = screen.getAllByRole("checkbox");
+    expect(boxes).toHaveLength(3);
+    expect(screen.getByText("Ich bin mindestens 18 Jahre alt.")).toBeInTheDocument();
+    expect(screen.getByText(/zur Kenntnis genommen/)).toBeInTheDocument();
+    const accept = screen.getByRole("button", { name: "Akzeptieren" });
+    fireEvent.click(boxes[0]);
+    fireEvent.click(boxes[1]);
+    expect(accept).toBeDisabled();
+    fireEvent.click(boxes[2]);
+    expect(accept).toBeEnabled();
+    fireEvent.click(accept);
     await waitFor(() => expect(state.profileUpdate).toHaveBeenCalledTimes(1));
     expect(state.acceptTerms).not.toHaveBeenCalled();
   });
@@ -92,6 +103,8 @@ describe("TermsGate and the receipt switch (H.3, dark launch)", () => {
     state.configError = null;
     renderGate();
     expect(await screen.findByText("Unsere AGB haben sich geändert")).toBeInTheDocument();
+    // A new version is about the AGB only; existing users need no new boxes
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Akzeptieren" }));
     await waitFor(() => expect(state.acceptTerms).toHaveBeenCalledWith("receipt-1"));
     expect(state.profileUpdate).not.toHaveBeenCalled();

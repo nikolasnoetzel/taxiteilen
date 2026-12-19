@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 // Marketing pages: prerendered and hydrated (src/prerender/entries.ts).
 // Imported eagerly: a prerendered page must hydrate in one pass, and a lazy
@@ -43,6 +44,15 @@ const Nachzahlung = lazyPage(() => import("./pages/Nachzahlung.tsx"));
 // Client-only app routes; the list lives in src/app-paths.ts (also used by DocumentHead and main.tsx).
 export { APP_ROUTE_PATHS } from "./app-paths";
 
+/**
+ * AGB in a fixed version under /agb/<version> (AGB § 15 Abs. 2: Checkout and
+ * the booking confirmation link the version of the ride). One page per entry
+ * of VERSIONED_TERMS_PAGES (supabase/functions/_shared/terms-pages.ts).
+ * receipt-2 is the current text of /agb; when a new version replaces AGB.tsx,
+ * receipt-2 gets a frozen copy of its own here (src/test/terms-pages.test.ts).
+ */
+export const TERMS_VERSION_PAGES: Readonly<Record<string, ComponentType>> = { "receipt-2": AGB };
+
 const AppRoutes = () => (
   <>
   <DocumentHead />
@@ -54,6 +64,9 @@ const AppRoutes = () => (
     <Route caseSensitive path="/" element={<Index />} />
     <Route caseSensitive path="/datenschutz" element={<Datenschutz />} />
     <Route caseSensitive path="/agb" element={<AGB />} />
+    {Object.entries(TERMS_VERSION_PAGES).map(([version, Page]) => (
+      <Route key={version} caseSensitive path={`/agb/${version}`} element={<Page />} />
+    ))}
     <Route caseSensitive path="/impressum" element={<Impressum />} />
     <Route caseSensitive path="/flughafen" element={<AirportsIndex />} />
     <Route caseSensitive path="/flughafen/:airport" element={<AirportPage />} />
