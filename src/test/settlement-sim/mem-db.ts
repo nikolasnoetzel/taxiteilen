@@ -59,6 +59,11 @@ const DEFAULTS: Record<string, Record<string, unknown>> = {
   initiator_receivables: { recovered_cents: 0, status: "open", created_at: NOW },
   terms_acceptances: { accepted_at: NOW },
   settlement_config: { updated_at: NOW },
+  // 20261220100000_sanctions_moderation
+  chat_messages: { created_at: NOW },
+  sanction_events: { payload: {}, created_at: NOW },
+  chat_message_reports: { status: "open", created_at: NOW },
+  chat_message_removals: { removed_at: NOW },
 };
 
 /** Primary key of tables without an `id uuid` column. */
@@ -75,6 +80,7 @@ const PK: Record<string, string[]> = {
   payment_signals: ["payment_id"],
   profile_settlement_private: ["user_id"],
   platform_funds_state: ["id"],
+  chat_message_removals: ["message_id"],
 };
 const NO_UUID = new Set(Object.keys(PK));
 
@@ -100,6 +106,7 @@ const UNIQUES: Record<string, UniqueSpec[]> = {
   disputes: [{ name: "idx_disputes_one_open_user_report", cols: ["ride_group_id", "raised_by"], where: (r) => r.status === "open" && r.source === "user" }],
   email_send_log: [{ name: "idx_email_send_log_message_sent_unique", cols: ["message_id"], where: (r) => r.status === "sent" }],
   money_waits: [{ name: "uq_money_waits_open", cols: ["item_kind", "item_id"], where: (r) => r.resolved_at == null }],
+  chat_message_reports: [{ name: "chat_message_reports_message_id_reporter_id_key", cols: ["message_id", "reporter_id"] }],
 };
 
 const SINGULAR: Record<string, string> = {
@@ -489,6 +496,10 @@ export class MemDb {
     }
   }
   private check(table: string, row: Row) {
+    // chat_messages_message_length (20261220100000_sanctions_moderation)
+    if (table === "chat_messages" && (typeof row.message !== "string" || [...row.message].length > 1000 || !row.message.trim())) {
+      throw new PgError('new row for relation "chat_messages" violates check constraint "chat_messages_message_length"', "23514");
+    }
     if (table === "payments") {
       if (row.amount_cents !== row.share_cents + row.fee_cents + (row.buffer_cents ?? 0)) {
         throw new PgError('new row for relation "payments" violates check constraint "payments_amount_parts"', "23514");
@@ -532,6 +543,7 @@ export class MemDb {
       const before = { ...r };
       Object.assign(r, nexts[i]);
       if (table === "profiles" && before.blocked_at == null && r.blocked_at != null) this.afterBlocked(r.user_id);
+      if (table === "profiles" && before.deleted_at == null && r.deleted_at != null) this.afterDeletedModeration(r.user_id);
       if (table === "memberships" && before.status !== r.status && this.find("ride_settlements", (s) => s.ride_group_id === r.ride_group_id)) {
         this.event(r.ride_group_id, "membership_change", { membership_id: r.id, role: r.role, num_persons: r.num_persons, from: before.status, to: r.status });
       }
@@ -546,12 +558,105 @@ export class MemDb {
       throw new PgError("settlement_terms_frozen", "P0001");
     }
   }
+  /** Mirror of public.active_strike_count (20261220100000): not revoked, younger than 12 months. */
+  activeStrikeCount(userId: string, at: string = nowIso()): number {
+    const end = Date.parse(at);
+    const start = new Date(end);
+    start.setUTCMonth(start.getUTCMonth() - 12);
+    return this.all("strikes", (s) => s.user_id === userId && s.revoked_at == null &&
+      Date.parse(s.created_at) <= end && Date.parse(s.created_at) > start.getTime()).length;
+  }
+  /** Mirror of trigger block_after_three_strikes (20261220100000). */
   private afterStrike(row: Row) {
+    if (row.revoked_at) return;
+    const cause = row.reason === "receipt_fraud" ? "receipt_fraud" : this.activeStrikeCount(row.user_id) >= 3 ? "warnings" : null;
+    if (!cause) return;
     const profile = this.find("profiles", (p) => p.user_id === row.user_id);
     if (!profile || profile.blocked_at) return;
-    if (row.reason === "receipt_fraud" || this.all("strikes", (s) => s.user_id === row.user_id).length >= 3) {
-      this.updateRow("profiles", profile, { blocked_at: nowIso() });
+    const at = nowIso();
+    this.updateRow("profiles", profile, { blocked_at: at });
+    this.insertRow("sanction_events", {
+      user_id: row.user_id, kind: "ban_started", strike_id: row.id, ride_group_id: row.ride_group_id ?? null,
+      payload: { cause, active_count: this.activeStrikeCount(row.user_id) }, created_at: at,
+    });
+  }
+  /** Mirror of trigger profiles_deleted_moderation_scrub (20261220100000). */
+  private afterDeletedModeration(userId: string) {
+    for (const r of this.all("chat_message_removals", (x) => x.author_id === userId)) r.original_message = null;
+    for (const r of this.all("chat_message_reports", (x) => x.reporter_id === userId)) r.note = null;
+  }
+  /** Mirror of public.revoke_strike (20261220100000). */
+  private revokeStrike(a: Row): Row {
+    const reason = typeof a.p_reason === "string" ? a.p_reason.trim() : "";
+    if (!reason) throw new PgError("reason_required", "P0001");
+    const s = this.find("strikes", (x) => x.id === a.p_strike);
+    if (!s || s.revoked_at) return { applied: false, found: Boolean(s), user_id: s?.user_id ?? null };
+    this.updateRow("strikes", s, { revoked_at: nowIso(), revoked_by: a.p_admin, revoke_reason: reason.slice(0, 1000) });
+    this.insertRow("sanction_events", {
+      user_id: s.user_id, kind: "warning_revoked", strike_id: s.id, ride_group_id: s.ride_group_id ?? null, actor_id: a.p_admin, reason,
+    });
+    const profile = this.find("profiles", (p) => p.user_id === s.user_id);
+    const blocked: string | null = profile?.blocked_at ?? null;
+    const deleted = profile?.deleted_at ?? null;
+    let basis = true;
+    let lifted = false;
+    if (profile && blocked && !deleted) {
+      basis = Boolean(this.find("strikes", (x) => x.user_id === s.user_id && x.reason === "receipt_fraud" && x.revoked_at == null &&
+        Date.parse(x.created_at) <= Date.parse(blocked))) ||
+        this.activeStrikeCount(s.user_id, blocked) >= 3 || this.activeStrikeCount(s.user_id) >= 3;
+      const triggerBan = Boolean(this.find("sanction_events", (e) => e.user_id === s.user_id && e.kind === "ban_started" &&
+        Date.parse(e.created_at) === Date.parse(blocked)));
+      if (!basis && triggerBan) {
+        this.updateRow("profiles", profile, { blocked_at: null });
+        lifted = true;
+        this.insertRow("sanction_events", {
+          user_id: s.user_id, kind: "ban_lifted", strike_id: s.id, actor_id: a.p_admin, reason,
+          payload: { blocked_at: blocked, automatic: true },
+        });
+      }
     }
+    return {
+      applied: true, user_id: s.user_id, reason: s.reason, ride_group_id: s.ride_group_id ?? null, created_at: s.created_at,
+      active_count: this.activeStrikeCount(s.user_id), blocked: blocked != null && !lifted, ban_lifted: lifted,
+      ban_basis_gone: blocked != null && !deleted && !basis && !lifted,
+    };
+  }
+  /** Mirror of public.lift_account_ban (20261220100000). */
+  private liftAccountBan(a: Row): Row {
+    const reason = typeof a.p_reason === "string" ? a.p_reason.trim() : "";
+    if (!reason) throw new PgError("reason_required", "P0001");
+    const profile = this.find("profiles", (p) => p.user_id === a.p_user);
+    if (!profile) return { applied: false, reason: "not_found" };
+    if (profile.deleted_at) return { applied: false, reason: "account_deleted" };
+    if (!profile.blocked_at) return { applied: false, reason: "not_blocked" };
+    const blocked = profile.blocked_at;
+    this.updateRow("profiles", profile, { blocked_at: null });
+    this.insertRow("sanction_events", {
+      user_id: a.p_user, kind: "ban_lifted", actor_id: a.p_admin, reason, payload: { blocked_at: blocked, automatic: false },
+    });
+    return { applied: true, blocked_at: blocked, active_count: this.activeStrikeCount(a.p_user) };
+  }
+  /** Mirror of public.remove_chat_message (20261220100000). */
+  private removeChatMessage(a: Row): Row {
+    const reason = typeof a.p_reason === "string" ? a.p_reason.trim() : "";
+    if (!reason) throw new PgError("reason_required", "P0001");
+    const m = this.find("chat_messages", (x) => x.id === a.p_message);
+    if (!m) return { applied: false, reason: "not_found" };
+    if (m.removed_at) return { applied: false, reason: "already_removed", author_id: m.user_id, ride_group_id: m.ride_group_id };
+    if (!this.find("chat_message_removals", (x) => x.message_id === m.id)) {
+      this.insertRow("chat_message_removals", {
+        message_id: m.id, ride_group_id: m.ride_group_id, author_id: m.user_id, original_message: m.message,
+        reason: reason.slice(0, 1000), removed_by: a.p_admin,
+      });
+    }
+    this.updateRow("chat_messages", m, { message: "Diese Nachricht wurde von TaxiTeilen entfernt.", removed_at: nowIso(), removed_by: a.p_admin });
+    const open = this.all("chat_message_reports", (r) => r.message_id === m.id && r.status === "open");
+    this.updateRows("chat_message_reports", open, { status: "removed", decided_by: a.p_admin, decided_at: nowIso(), decision_reason: reason.slice(0, 1000) });
+    this.insertRow("sanction_events", {
+      user_id: m.user_id, kind: "chat_message_removed", ride_group_id: m.ride_group_id, actor_id: a.p_admin, reason,
+      payload: { message_id: m.id, reports_closed: open.length },
+    });
+    return { applied: true, author_id: m.user_id, ride_group_id: m.ride_group_id, created_at: m.created_at, reports_closed: open.length };
   }
   private afterBlocked(userId: string) {
     for (const s of this.all("ride_settlements")) {
@@ -619,6 +724,10 @@ export class MemDb {
     if (PLATFORM_FUNDS_RPCS.has(fn)) return platformFundsRpc(this.mirror, fn, a);
     switch (fn) {
       case "get_app_secrets": return {};
+      case "active_strike_count": return this.activeStrikeCount(a.p_user, a.p_at ?? undefined);
+      case "revoke_strike": return this.revokeStrike(a);
+      case "lift_account_ban": return this.liftAccountBan(a);
+      case "remove_chat_message": return this.removeChatMessage(a);
       case "claim_auth_rate": return true;
       case "settlement_transition": return this.transition(a);
       case "set_settlement_refund_status": return this.setRefundStatus(a);

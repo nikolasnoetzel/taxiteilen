@@ -246,9 +246,10 @@ export async function handleTopupDisputeCreated(admin: Admin, dispute: Pick<Stri
 
 /**
  * charge.dispute.closed on a top-up charge: won -> the share transfer goes on;
- * lost -> the platform carries it (no clawback from the initiator), strike
- * topup_unpaid (once per ride) and alert; a share not transferred yet is
- * advanced like a default (cron).
+ * lost -> the platform carries it (no clawback from the initiator) and the
+ * admin is alerted; no automatic warning (AGB § 7 Abs. 5, § 12 Abs. 1: a lost
+ * chargeback is none of the cases of a warning). A share not transferred yet
+ * is advanced like a default (cron).
  */
 export async function handleTopupDisputeClosed(
   admin: Admin,
@@ -263,11 +264,10 @@ export async function handleTopupDisputeClosed(
   if (!won && !lost) return "ignored";
   await setTopupStatus(admin, topup.id, topup.status, { dispute_status: won ? "won" : "lost" }, { kind: "webhook" });
   if (lost) {
-    const { error } = await admin.from("strikes").insert({ user_id: topup.user_id, ride_group_id: topup.ride_group_id, reason: "topup_unpaid" });
-    if (error && (error as { code?: string }).code !== "23505") console.error("topup_unpaid strike failed", { topup: topup.id, error: error.message });
     await sendMoneyAlert(admin, "topup_disputed", {
       rideId: topup.ride_group_id, paymentId: topup.payment_id,
-      detail: `Rückbuchung ${dispute.id} auf die Nachbelastung verloren. Die Plattform trägt den Betrag, Strike eingetragen.`,
+      detail: `Rückbuchung ${dispute.id} auf die Nachbelastung verloren. Die Plattform trägt den Betrag. ` +
+        "Keine automatische Verwarnung (AGB § 7 Abs. 5, § 12 Abs. 1); bitte den Fall von Hand prüfen.",
     }, { marker: `alert:topup_dispute_lost:${dispute.id}` });
   }
   return "applied";

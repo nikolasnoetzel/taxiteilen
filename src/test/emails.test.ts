@@ -34,7 +34,7 @@ const all = (): [string, Rendered][] => [
   ["payout_blocked", templates.payout_blocked(ctx, 7350)],
   ["dispute_opened", templates.dispute_opened(ctx)],
   ["dispute_resolved_reporter", templates.dispute_resolved_reporter(ctx, "resolved_refund", 2450)],
-  ["dispute_resolved_initiator", templates.dispute_resolved_initiator(ctx, "resolved_dissolve", { withheldCents: 0, payout: "none", strike: true, strikeCount: 3 })],
+  ["dispute_resolved_initiator", templates.dispute_resolved_initiator(ctx, "resolved_dissolve", { withheldCents: 0, payout: "none", strike: true })],
   ["booking_cancelled_unpaid", templates.booking_cancelled_unpaid(ctx)],
   ["confirm_signup", templates.confirm_signup("Anna", LINK, "482913")],
   ["confirm_signup_set_password", templates.confirm_signup_set_password("Anna", LINK, "482913")],
@@ -111,8 +111,11 @@ describe("ride facts", () => {
     const locked = templates.ride_locked_initiator(ctx, 1, 7350);
     expect(locked.text).toContain("1 Mitfahrer ist verbindlich dabei");
     expect(locked.text).toMatch(/Auszahlung ca\. 48\sStunden nach Abfahrt/);
-    const strike = templates.dispute_resolved_initiator(ctx, "resolved_dissolve", { withheldCents: 0, payout: "none", strike: true, strikeCount: 2 });
-    expect(strike.text).toContain("(jetzt 2 von 3). Bei 3 Strikes wird das Konto gesperrt.");
+    const strike = templates.dispute_resolved_initiator(ctx, "resolved_dissolve", { withheldCents: 0, payout: "none", strike: true });
+    // § 12 Abs. 2: the warning itself (reason, consequences, objection) comes in its own mail
+    expect(strike.text).toContain("Dafür erhältst du eine Verwarnung.");
+    expect(strike.text).toContain("schicken wir dir in einer eigenen E-Mail");
+    expect(strike.text).not.toMatch(/Strike/);
   });
 
   it("promises no free cancellation to a booking under 24 hours before departure", () => {

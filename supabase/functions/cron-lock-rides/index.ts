@@ -3,6 +3,7 @@
 // 2. Lock open groups at T-24h that have paid riders; notify everyone once.
 // 3. Send the P6 "no riders yet" choice email at T-24h.
 // 4. Auto-cancel unfilled groups once departure passed (P6).
+// 0. (first) Dissolve the future rides of a blocked initiator (AGB § 12 Abs. 5).
 // Receipt rides (spec E.2, B.5): the settlement row is voided before a ride
 // is dissolved or auto-cancelled, and the lock mails carry the receipt hint
 // and the indicative payout ("voraussichtlich", at the Richtpreis). Fixed
@@ -16,6 +17,7 @@ import { loadGroup, loadProfiles } from "../_shared/rides.ts";
 import { enqueueEmail, settlementTemplates, templates } from "../_shared/emails.ts";
 import { voidSettlementFirst } from "../_shared/settlement-io.ts";
 import { alertVoidOnLiveRide } from "../_shared/settlement-flow.ts";
+import { dissolveBlockedInitiatorRides } from "../_shared/sanctions.ts";
 
 async function markEventOnce(admin: ReturnType<typeof adminClient>, groupId: string, event: string): Promise<boolean> {
   const { error } = await admin.from("ride_group_events").insert({ ride_group_id: groupId, event });
@@ -51,7 +53,18 @@ serve(handler(async (req) => {
   await requireCronSecret(req, admin);
   const nowIso = new Date().toISOString();
   const cutoffIso = new Date(Date.now() + CANCEL_CUTOFF_HOURS * 3_600_000).toISOString();
-  const results = { dissolved: 0, locked: 0, unfilled_notified: 0, auto_cancelled: 0 };
+  const results = { dissolved: 0, locked: 0, unfilled_notified: 0, auto_cancelled: 0, blocked_initiator_dissolved: 0 };
+
+  // 0. Rides of a blocked initiator that have not taken place yet → dissolve
+  //    with full refunds (AGB § 12 Abs. 5, § 8 Abs. 7). recordWarning does it
+  //    at once when a warning bans; this sweep catches every other ban (set by
+  //    hand, or a dissolve that failed) before anything is locked.
+  try {
+    const swept = await dissolveBlockedInitiatorRides(admin, await stripeClient(), { actor: { kind: "cron" } });
+    results.blocked_initiator_dissolved = swept.dissolved.length;
+  } catch (err) {
+    console.error("cron-lock-rides: blocked initiators not swept, next run retries", { error: (err as Error).message });
+  }
 
   // 1. Takeover windows that lapsed → dissolve with full refunds
   const { data: lapsed } = await admin

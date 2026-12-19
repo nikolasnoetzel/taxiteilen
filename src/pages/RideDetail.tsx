@@ -1055,7 +1055,7 @@ const RideDetail = () => {
                         <AlertDialogDescription>
                           {hoursUntil(group.departure_at) >= 24
                             ? "Deine Mitfahrer erhalten die Chance, die Fahrt zu übernehmen. Sonst wird sie aufgelöst und alle bekommen ihr Geld zurück."
-                            : "Weniger als 24 Stunden vor Abfahrt: Alle Mitfahrer werden voll erstattet und du erhältst einen Strike (3 Strikes = Konto gesperrt)."}
+                            : "Weniger als 24 Stunden vor Abfahrt: Alle Mitfahrer werden voll erstattet. Hat schon jemand bezahlt, erhältst du eine Verwarnung. Mit der dritten Verwarnung innerhalb von 12 Monaten sperren wir dein Konto."}
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>

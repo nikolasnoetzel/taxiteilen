@@ -1,5 +1,6 @@
 // Typed wrappers around the edge functions, with German error translation.
 import { supabase } from "@/integrations/supabase/client";
+import type { ChatReportReason } from "@/lib/chat";
 import { safeInternalPath } from "@/lib/redirect";
 import type {
   AdminSettlementCard,
@@ -141,7 +142,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   receipt_duty_required: "Bitte bestätige, dass du eine Quittung vom Taxameter verlangst.",
   objection_window_closed: `Die Frist ist abgelaufen. Schreib uns an ${SUPPORT_EMAIL}, wir schauen es uns trotzdem an.`,
   objection_already_open: "Du hast dich schon gemeldet. Wir melden uns.",
-  objections_suspended: `Bitte nutze „Die Fahrt hat nicht stattgefunden“ oder schreib uns an ${SUPPORT_EMAIL}.`,
+  // § 6 Abs. 7: the lock only closes the in-app path, never the objection itself.
+  objections_suspended: `Einsprüche über die App sind für dich gerade gesperrt. Du kannst aber per E-Mail an ${SUPPORT_EMAIL} Einspruch erheben. Wenn die Fahrt nicht stattgefunden hat, nutze „Die Fahrt hat nicht stattgefunden“.`,
   objection_not_found: "Diese Meldung gibt es nicht mehr.",
   objection_response_closed: "Auf diese Meldung kannst du nicht mehr antworten.",
   no_receipt_yet: "Es gibt noch keinen Beleg.",
@@ -157,13 +159,29 @@ const ERROR_MESSAGES: Record<string, string> = {
   amount_required: "Bitte gib den Betrag an.",
   amount_invalid: "Dieser Betrag passt nicht.",
   objections_unresolved: "Bitte entscheide zuerst jede offene Meldung.",
-  label_required: "Bei Betrug bitte einen Strike setzen oder begründen, warum nicht.",
+  label_required: "Bei Betrug bitte eine Verwarnung setzen oder begründen, warum nicht.",
   correction_window_closed: "Eine Korrektur geht nur bis 30 Tage nach der Abrechnung.",
   correction_failed: "Stripe hat die Erstattung abgelehnt. Bitte prüfe Betrag und Zahlung im Stripe-Dashboard.",
   correction_pending: "Für diese Zahlung ist noch eine Korrektur offen. Schick dieselbe Korrektur noch einmal, dann prüfen wir bei Stripe nach.",
   conflict_of_interest: "Diese Fahrt betrifft dich selbst. Die Prüfung macht ein anderer Admin.",
   config_invalid: "Dieser Wert passt nicht zu dieser Einstellung.",
   legal_gate_missing: "Für diesen Prüfmodus fehlt noch die rechtliche Freigabe.",
+  // Moderation (admin-moderation, report-chat-message; AGB § 6 Abs. 7, § 11, § 12)
+  reason_required: "Bitte gib eine Begründung an (mindestens 5 Zeichen).",
+  own_account: "Das betrifft dein eigenes Konto. Das entscheidet ein anderer Admin.",
+  user_not_found: "Dieses Konto gibt es nicht.",
+  warning_not_found: "Diese Verwarnung gibt es nicht.",
+  warning_already_revoked: "Diese Verwarnung ist schon zurückgenommen.",
+  account_not_blocked: "Dieses Konto ist nicht gesperrt.",
+  days_invalid: "Bitte gib 1 bis 180 Tage an.",
+  objection_warning_required: "Eine Einspruchssperre geht erst, nachdem die Warn-Mail verschickt ist.",
+  objections_not_locked: "Einsprüche sind für dieses Konto nicht gesperrt.",
+  message_not_found: "Diese Nachricht gibt es nicht mehr.",
+  message_removed: "Diese Nachricht ist schon entfernt.",
+  report_not_found: "Zu dieser Nachricht ist keine Meldung mehr offen.",
+  report_note_required: "Bitte beschreib kurz, was an der Nachricht nicht stimmt.",
+  cannot_report_own: "Eigene Nachrichten kannst du nicht melden.",
+  already_reported: "Du hast diese Nachricht schon gemeldet. Wir prüfen sie.",
   internal: GENERIC_ERROR,
 };
 
@@ -507,4 +525,76 @@ export const api = {
 
   reviewDrill: (input: { drill_id: string; decision: string; blind_read: { amount_total_cents: number }; fraud_label?: string; time_to_decision_ms?: number }) =>
     invoke<{ drill: string; correct: boolean; truth: Record<string, unknown> }>("review-receipt", input),
+
+  /** Group chat "Melden" (report-chat-message, AGB § 11 Abs. 4). */
+  reportChatMessage: (input: { message_id: string; reason_code: ChatReportReason; note?: string }) =>
+    invoke<{ ok: true }>("report-chat-message", { ...input }),
+
+  /** Admin area "Moderation" (admin-moderation, AGB § 6 Abs. 7, § 11, § 12). */
+  adminModerationLookup: (input: { email: string } | { user_id: string }) =>
+    invoke<ModerationAccount>("admin-moderation", { action: "lookup", ...input }),
+  adminModerationAction: (input: ModerationActionInput) =>
+    invoke<Record<string, unknown> & { ok: true }>("admin-moderation", { ...input }),
+  adminModerationReports: () =>
+    invoke<{ messages: ModerationReportedMessage[] }>("admin-moderation", { action: "list_reports" }),
 };
+
+
+export interface ModerationWarning {
+  id: string;
+  reason: string;
+  reason_label: string;
+  ride_group_id: string | null;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  revoke_reason: string | null;
+  /** Counts toward the ban: not revoked and younger than 12 months (§ 12 Abs. 3). */
+  active: boolean;
+}
+
+export interface ModerationAccount {
+  user: {
+    user_id: string;
+    email: string | null;
+    full_name: string | null;
+    blocked_at: string | null;
+    deleted_at: string | null;
+    is_admin: boolean;
+    own: boolean;
+  };
+  warnings: ModerationWarning[];
+  active_count: number;
+  /** Blocked, but not by three warnings that counted when the ban began (§ 12 Abs. 3): an admin decides. */
+  ban_basis_gone: boolean;
+  objections: { suspended_until: string | null; warning_sent_at: string | null; rejected_180d: number; total_180d: number };
+  future_rides: Array<{ id: string; departure_at: string; status: string; settlement_model: string | null; route_name: string | null }>;
+  events: Array<{ kind: string; reason: string | null; created_at: string; ride_group_id: string | null }>;
+}
+
+export interface ModerationReportedMessage {
+  message_id: string;
+  ride_group_id: string;
+  route_name: string | null;
+  text: string | null;
+  sent_at: string | null;
+  removed: boolean;
+  author: { user_id: string; name: string | null; email: string | null } | null;
+  reports: Array<{
+    id: string;
+    reason_code: ChatReportReason;
+    note: string | null;
+    created_at: string;
+    reporter: { user_id: string; name: string | null; email: string | null };
+  }>;
+}
+
+export type ModerationActionInput =
+  | { action: "revoke_warning"; strike_id: string; reason: string }
+  | { action: "lift_ban"; user_id: string; reason: string }
+  | { action: "objection_warning"; user_id: string }
+  | { action: "objection_lock"; user_id: string; days: number; reason: string }
+  | { action: "objection_unlock"; user_id: string; reason: string }
+  | { action: "dissolve_rides"; user_id: string; ride_group_id?: string }
+  | { action: "remove_message"; message_id: string; reason: string }
+  | { action: "keep_message"; message_id: string; reason: string };

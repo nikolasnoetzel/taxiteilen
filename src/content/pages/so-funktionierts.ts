@@ -69,7 +69,7 @@ const howItWorks: HowItWorksContent = {
       paragraphs: [
         "Stornierst du weniger als 24 Stunden vor der Abfahrt, behalten wir den Betrag ein. Dein Anteil am echten Taxipreis geht an den Initiator, die Gebühr bleibt bei uns, den übrigen Puffer bekommst du zurück. Dasselbe gilt, wenn du zur Abfahrt nicht erscheinst; das kann der Initiator bis 48 Stunden danach melden, und du kannst widersprechen.",
         "Sagt der Initiator mindestens 24 Stunden vorher ab, kann ein Mitfahrer die Fahrt innerhalb von 12 Stunden übernehmen, spätestens bis 24 Stunden vor der Abfahrt. Dafür braucht er ein eingerichtetes Auszahlungskonto; seinen eigenen Anteil bekommt er zurück. Übernimmt niemand, lösen wir die Fahrt auf und alle bekommen ihr Geld vollständig zurück.",
-        "Sagt der Initiator weniger als 24 Stunden vorher ab, bekommen alle Mitfahrer ihr Geld vollständig zurück, und der Initiator erhält einen Strike. Nach drei Strikes sperren wir das Konto.",
+        "Sagt der Initiator weniger als 24 Stunden vorher ab, bekommen alle Mitfahrer ihr Geld vollständig zurück, und der Initiator erhält eine Verwarnung. Mit der dritten Verwarnung innerhalb von 12 Monaten sperren wir das Konto.",
         "Hat 24 Stunden vor der Abfahrt noch niemand gebucht, fragen wir den Initiator per E-Mail, ob er absagen oder die Fahrt offen lassen will. Bleibt sie bis zur Abfahrt leer, sagen wir sie ab. Es kostet niemanden etwas.",
       ],
     },
