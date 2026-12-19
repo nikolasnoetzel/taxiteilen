@@ -173,8 +173,16 @@ prüfen, dass die Produktions-Domains auf dem neuen Deployment liegen (sonst
   Auftragsverarbeiter nennen: **Supabase** (Frankfurt), **Vercel**,
   **Resend**, **Stripe**. Mit allen vier einen AV-Vertrag (DPA) abschließen —
   jeweils im Dashboard unter Legal/Privacy anklickbar.
-- AGB: Datum setzen, `[BETREIBER]` füllen; 15 %-Gebühr und P1–P8 sind
-  eingearbeitet.
+- AGB: Fassung „receipt-2“ (Abrechnung nach Beleg, Regelversion 2) am
+  19.12.2026 in `src/pages/AGB.tsx` veröffentlicht (Stand: 19. Dezember 2026,
+  § 1 bis § 17, Anlage 1 Widerrufsbelehrung, Anlage 2 Muster-Widerrufsformular);
+  sie ersetzt die Festpreis-AGB vom 12.12.2026. **Die anwaltliche Prüfung steht
+  aus** (Entwurf und Fragen: `docs/drafts/agb-beleg-abrechnung.md`). Offen im
+  Text: Telefonnummer (§ 1 Abs. 1, § 16 Abs. 1, Anlage 1; heute nur E-Mail wie
+  im Impressum) und der Hinweis zur Umsatzsteuer auf die Servicegebühr (§ 5
+  Abs. 3 Buchstabe a, Steuerberater). Ändert sich der Text nach der Prüfung,
+  nachdem Nutzer `receipt-2` zugestimmt haben, die Version
+  (`settlement_config.terms_version_receipt`) erhöhen.
 - Solange ein Platzhalter sichtbar ist, sind die drei Seiten `noindex` und
   fehlen in `sitemap.xml` und `llms.txt` (`LEGAL_PAGES` → `placeholders: true`
   in `src/content/catalog.ts`). Nach dem Füllen dort auf `false` setzen;

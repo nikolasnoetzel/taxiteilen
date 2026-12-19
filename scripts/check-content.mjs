@@ -28,7 +28,10 @@
  *      needsRecheck, and clock times of routes that verified-facts marks
  *      needs_recheck, do not appear on that route's or airport's page;
  *   e) copy guards from the live audit of 12.12.2026: no formal "Sie/Ihr/
- *      Ihnen" addressing the reader (quotes in „…“ excepted), no FAQPage
+ *      Ihnen" addressing the reader (quotes in „…“ excepted; a list letter
+ *      "a)" starts a sentence; on legal pages the statutory model texts in
+ *      [data-gesetzliches-muster], i.e. Widerrufsbelehrung and
+ *      Muster-Widerrufsformular, keep the Sie-form of the law), no FAQPage
  *      question+answer pair marked up on two pages, no payout timing without
  *      "frühestens" ("48 Stunden nach der Abfahrt" alone promises a fixed
  *      date, but payouts wait while a no-show report is open), no empty
@@ -457,6 +460,8 @@ function checkRecheck() {
 /** Capitalised Sie/Ihr/Ihnen after a lower-case word or a comma: a form of address, not a sentence start. */
 const FORMAL_RE = /(?<=[a-zäöüß,;)]\s+)(Sie|Ihnen|Ihr|Ihre|Ihrem|Ihren|Ihrer|Ihres)\b/g;
 const QUOTE_RE = /„[^“”]*[“”]|“[^”]*”|"[^"]*"|»[^«]*«/g;
+/** A list letter at the start of a block ("a) Sie gilt nur für diese Fahrt"): what follows starts a sentence. */
+const LIST_LETTER_RE = /^\s*[a-z]\)\s+/;
 const BLOCK_SEL = "p, li, td, th, h1, h2, h3, h4, h5, h6, dt, dd, figcaption, caption, summary, blockquote, label, button, a";
 // Old fixed-model wording. Official or agreed taxi Festpreise (Tarifordnung,
 // Zentrale, Vorbestellung) stay allowed; only "Festpreis" as our own price is banned.
@@ -528,7 +533,11 @@ function checkCopyGuards() {
   for (const [p, pg] of pages) {
     const doc = pg.doc;
     // 1. Formal address of the reader.
-    const texts = [...doc.querySelectorAll(BLOCK_SEL)].map((el) => el.textContent ?? "");
+    // Statutory model texts on legal pages (Anlage 1 and 2 of the AGB) must keep
+    // the Sie-form of the law (Art. 246a § 1 Abs. 2 EGBGB); everything else is checked.
+    const texts = [...doc.querySelectorAll(BLOCK_SEL)]
+      .filter((el) => !(pg.entry.kind === "legal" && el.closest("[data-gesetzliches-muster]")))
+      .map((el) => (el.textContent ?? "").replace(LIST_LETTER_RE, ""));
     texts.push(doc.title, doc.querySelector('meta[name="description"]')?.getAttribute("content") ?? "");
     const formal = new Set();
     for (const raw of texts) {

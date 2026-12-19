@@ -116,7 +116,7 @@ const LEGAL_PAGES = [
     description:
       "Allgemeine Geschäftsbedingungen von TaxiTeilen: Buchung, Bezahlung, Stornierung und Auszahlung bei geteilten Taxifahrten.",
     h1: "Allgemeine Geschäftsbedingungen",
-    lastmod: "2026-12-12",
+    lastmod: "2026-12-19",
     placeholders: false,
   },
   {

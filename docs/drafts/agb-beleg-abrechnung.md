@@ -1,18 +1,37 @@
-# ENTWURF: AGB-Änderungen für die Abrechnung nach Beleg
+# UMGESETZT: AGB-Änderungen für die Abrechnung nach Beleg
 
-> **Entwurf für die anwaltliche Prüfung. Nicht veröffentlichen.**
-> Nicht in `src/pages/AGB.tsx` übernehmen, bevor der Anwalt den Text freigegeben
-> hat. Stand: 17.12.2026 (AGB-Version `receipt-2`). Grundlage: Spezifikation
+> **Umgesetzt: veröffentlicht am 19.12.2026 in `src/pages/AGB.tsx`, anwaltliche
+> Prüfung steht aus.** Veröffentlicht ist die neu gegliederte Fassung
+> „receipt-2“, Stand: 19. Dezember 2026 (§ 1 bis § 17, Anlage 1
+> Widerrufsbelehrung, Anlage 2 Muster-Widerrufsformular). Sie ersetzt die
+> Festpreis-AGB vom 12. Dezember 2026 vollständig. Maßgeblich ist der Text in
+> `src/pages/AGB.tsx`; `src/test/legal-drafts.test.ts` prüft ihn gegen die
+> Parameter im Code (15 %, 20 %, Höchstgrenze, Mindestbetrag, Fristen,
+> Beispielrechnung). Offen in der veröffentlichten Fassung: Telefonnummer (§ 1
+> Abs. 1, § 16 Abs. 1, Anlage 1; heute nur E-Mail, wie im Impressum) und der
+> Hinweis zur Umsatzsteuer auf die Servicegebühr (§ 5 Abs. 3 Buchstabe a,
+> Entscheidung des Steuerberaters). Die Fragen an den Anwalt in Abschnitt 3
+> bleiben offen und beziehen sich auf die alte Gliederung dieses Entwurfs
+> (§ 6a des Entwurfs steht in der veröffentlichten Fassung in § 6 und § 9, § 6
+> „Stornierung und Rücktritt“ des Entwurfs in § 8, die Haftung in § 13, die
+> Änderung der AGB in § 15).
+>
+> Ab hier der Entwurf in seinem ursprünglichen Stand; die Zitate unter „Bisher“,
+> „Bleibt“ und „Gestrichen“ stammen aus der Fassung vom 12. Dezember 2026, die
+> nicht mehr online ist.
+>
+> Ursprünglicher Hinweis: Entwurf für die anwaltliche Prüfung. Stand:
+> 17.12.2026 (AGB-Version `receipt-2`). Grundlage: Spezifikation
 > „Richtpreis, Puffer und Abrechnung nach Taxibeleg" und die Entscheidungen des
 > Inhabers vom 12.12.2026 und 17.12.2026 (demokratische Abrechnung: Mehrkosten
 > tragen alle zu gleichen Teilen, Puffer 20 %, Nachbelastung über der
 > Obergrenze, Beleg-Abrechnung als einziges Modell für neue Fahrten). Regeln im
 > Detail: `docs/policies.md`, Abschnitt „Beleg-Abrechnung" (P9 bis P15).
 >
-> AGB-Grundlage: „Stand: 12. Dezember 2026" (`src/pages/AGB.tsx`, Fassung nach
-> dem Live-Audit). Alle Zitate unter „Bisher", „Bleibt" und „Gestrichen" stehen
-> wörtlich in dieser Fassung (geprüft von `src/test/legal-drafts.test.ts`).
-> Ändert sich `AGB.tsx`, muss dieser Entwurf zuerst nachgezogen werden.
+> AGB-Grundlage: „Stand: 12. Dezember 2026" (`src/pages/AGB.tsx` bis zum
+> 19.12.2026, Fassung nach dem Live-Audit). Bis zur Veröffentlichung prüfte
+> `src/test/legal-drafts.test.ts`, dass die Zitate wörtlich in dieser Fassung
+> standen.
 
 Platzhalter in eckigen Klammern: `[SUPPORT-ADRESSE]` = Support-Adresse aus
 `SUPPORT_EMAIL`, `[BETREIBER]` wie in den heutigen AGB.

@@ -134,7 +134,7 @@ try {
   // 4. AGB
   await page.goto(`${BASE}/agb`, { waitUntil: "domcontentloaded" });
   await check("AGB: 15 %-Servicegebühr in §5", () =>
-    page.getByText("Servicegebühr von 15 %", { exact: false }).first().waitFor({ timeout: 10000 }));
+    page.getByText("Servicegebühr: 15 % auf den Fahrtanteil", { exact: false }).first().waitFor({ timeout: 10000 }));
   await check("AGB: Beispielrechnung 34,50 €", () =>
     page.getByText("34,50", { exact: false }).first().waitFor({ timeout: 5000 }));
   await page.screenshot({ path: `${SCREEN_DIR}/agb.png` });

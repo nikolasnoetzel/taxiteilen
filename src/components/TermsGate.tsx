@@ -9,7 +9,7 @@
 // Die neue Fassung blockiert die App nicht: "Später" schließt den Dialog, bis
 // eine Beleg-Fahrt angelegt, gebucht oder übernommen werden soll (der Server
 // antwortet dann terms_update_required und requestTermsConsent öffnet ihn
-// wieder). Bestehende Buchungen bleiben ohne Zustimmung nutzbar (AGB §2).
+// wieder). Bestehende Buchungen bleiben ohne Zustimmung nutzbar (AGB § 15 Abs. 3).
 import { useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";

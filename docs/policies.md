@@ -321,6 +321,12 @@ Betriebshandbuch: `docs/settlement.md`.
   zusätzlich ab, bei Regelversion 2 ausdrücklich auch die Einwilligung, die
   Zahlungsart für diese Fahrt zu speichern und Mehrkosten bis zum genannten
   Höchstbetrag nachzubuchen (`offsession_consent_version`, heute `topup-1`).
+  **Veröffentlicht:** Der Text der Fassung `receipt-2` steht seit 19.12.2026
+  in `src/pages/AGB.tsx` (§ 5 Abrechnung nach Beleg, § 6 Beleg und Einspruch,
+  § 8 Stornierung, § 12 Verwarnungen). Die anwaltliche Prüfung steht aus.
+  `src/test/legal-drafts.test.ts` prüft die Zahlen und Fristen der AGB gegen
+  die Parameter in `settlement.ts`, `policy.ts` und `stripe-topup.ts`; wer hier
+  eine Regel ändert, passt die AGB im selben PR an.
 
 ### Preis & Gebühren (Beleg-Fahrten)
 
