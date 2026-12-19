@@ -14,6 +14,7 @@ import {
   topupResolvedForInitiator,
   topupTransferredCents,
 } from "./settlement.ts";
+import { departureLabel } from "./emails.ts";
 import { loadGroup, loadProfiles } from "./rides.ts";
 import { type Admin, sendMoneyAlert, sendOnce } from "./stripe-settlement-notify.ts";
 import {
@@ -108,11 +109,6 @@ export function planTopupTick(
     default:
       return [];
   }
-}
-
-function berlinDateLabel(iso: string): string {
-  return new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", year: "numeric" })
-    .format(new Date(iso));
 }
 
 export async function readTopupTransfers(admin: Admin, topupIds: string[]): Promise<Map<string, TopupTransferRow[]>> {
@@ -234,7 +230,7 @@ export async function topupStep(admin: Admin, stripe: Stripe, topupId: string, c
         const n = action === "reminder_2" ? 2 : 1;
         const current = topup;
         await sendTopupMail(admin, current, `topup_reminder_${n}:${current.id}`, "topup_reminder",
-          (c) => [c, current.id, n, current.amount_cents, berlinDateLabel(current.due_at as string)]);
+          (c) => [c, current.id, n, current.amount_cents, departureLabel(current.due_at as string)]);
         await setTopupStatus(admin, current.id, current.status, { reminders_sent: n }, { kind: "cron" });
         break;
       }
@@ -271,7 +267,7 @@ export async function topupStep(admin: Admin, stripe: Stripe, topupId: string, c
     // waived or canceled the consent "für diese Fahrt" is used up.
     if (topup.status === "succeeded" || topup.status === "waived" || topup.status === "canceled") {
       try {
-        await endMandate(admin, stripe, topup.payment_id, ctx.now);
+        await endMandate(admin, stripe, topup.payment_id);
       } catch (err) {
         console.warn("Mandate not ended (the mandate sweep retries)", { topup: topup.id, error: (err as Error).message });
       }
@@ -390,7 +386,7 @@ export async function runTopupTick(
   const stripe = typeof stripeOrGetter === "function" ? await stripeOrGetter() : stripeOrGetter;
   for (const m of mandateRows) {
     try {
-      await endMandate(admin, stripe, m.payment_id, now);
+      await endMandate(admin, stripe, m.payment_id);
     } catch (err) {
       console.error("Mandate sweep: not ended, retried next run", { payment: m.payment_id, error: (err as Error).message });
     }

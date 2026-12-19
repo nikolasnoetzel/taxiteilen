@@ -46,7 +46,7 @@ describe("U4/U5: above the cap the distributed amount is min(F, R_cap)", () => {
     const p = uploadPreview({ terms: kiel, totalCents: 19000, tipCents: 0, privateExtraCents: 0, otherPersons: 3 })!;
     expect(p).toMatchObject({ sharedCents: 19000, countedCents: 16500, seatShareCents: 4125, payoutCents: 12375 });
     expect(plain(uploadPreviewText(p))).toBe(
-      "Verteilt werden 165,00 € (Beleg 190,00 €, den Rest trägst du). Pro Platz 41,25 €. Du bekommst voraussichtlich 123,75 €. Deine Mitfahrer bekommen je 0,00 € zurück.",
+      "Verteilt werden 165,00 € (Beleg 190,00 €, den Rest trägst du). Pro Platz 41,25 €. Du bekommst voraussichtlich 123,75 €. Deine Mitfahrer bekommen pro Platz 0,00 € zurück.",
     );
     const below = uploadPreview({ terms: kiel, totalCents: 12000, tipCents: 0, privateExtraCents: 0, otherPersons: 3 })!;
     expect(below.countedCents).toBe(12000);

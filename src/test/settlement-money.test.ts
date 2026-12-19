@@ -41,7 +41,8 @@ import {
   type SettlementStatus,
 } from "../../supabase/functions/_shared/settlement";
 import { riderCharge } from "../../supabase/functions/_shared/pricing";
-import { hasTemplate } from "../../supabase/functions/_shared/stripe-settlement-notify";
+import { hasTemplate, sendMoneyAlert } from "../../supabase/functions/_shared/stripe-settlement-notify";
+import { endMandate } from "../../supabase/functions/_shared/stripe-topup";
 
 // The settlement templates are written by the lifecycle stage in emails.ts.
 // The money path looks them up by key; these stand-ins are used only where
@@ -499,7 +500,10 @@ class StripeSim {
     }),
   };
   balance = {
-    retrieve: async () => ({ available: [{ currency: "eur", amount: this.availableEur }, { currency: "usd", amount: 999 }] }),
+    retrieve: async () => {
+      this.calls.push({ api: "balance.retrieve", params: null });
+      return { available: [{ currency: "eur", amount: this.availableEur }, { currency: "usd", amount: 999 }] };
+    },
   };
   refunds = {
     create: async (params: any, opts?: { idempotencyKey?: string }) => {
@@ -1154,19 +1158,89 @@ describe("resold seats and capacity (A.6)", () => {
   });
 });
 
-describe("platform balance guard (C.6)", () => {
-  it("does not start while the available balance cannot cover the refunds; alerts once per day", async () => {
+describe("platform balance guard (C.6, per transfer since the E2E fixes)", () => {
+  it("refunds and transfers with source_transaction never wait for the available balance (E2E S1)", async () => {
     withAdminAlerts();
-    seedReceiptRide();
-    stripe.availableEur = 1000; // needs 3 x 431
+    const { payIds } = seedReceiptRide();
+    stripe.availableEur = 0; // live: new card charges sit in the pending balance for days
+    const r = await run();
+    expect(r.waiting_for_balance).toBe(0);
+    expect(settlementRefunds().map((x) => x.metadata.payment_id)).toEqual(payIds);
+    expect(stripe.transferList).toHaveLength(3);
+    expect(stripe.transferList.every((t) => t.source_transaction != null)).toBe(true);
+    expect(settlement().status).toBe("settled");
+    expect(mailsOf("admin_settlement_balance_low")).toHaveLength(0);
+    expect(stripe.of("balance.retrieve")).toHaveLength(0);
+  });
+
+  it("only a transfer from the platform balance waits; one alert per day; it goes out once the balance covers it", async () => {
+    withAdminAlerts();
+    const { payIds } = seedReceiptRide();
+    stripe.dashboardRefund("ch_1", 1000); // X above the gap: transfer 3750 without source_transaction
+    stripe.availableEur = 1000;
     const r1 = await run();
     const r2 = await run();
     expect(r1.waiting_for_balance + r2.waiting_for_balance).toBe(2);
-    expect(settlement().status).toBe("approved");
-    expect(db.mails.filter((m) => m.label === "admin_settlement_balance_low")).toHaveLength(1);
-    stripe.availableEur = 2000;
-    await run();
+    // the other riders get their refunds and the initiator their transfers right away
+    expect(settlementRefunds().map((x) => x.metadata.payment_id)).toEqual([payIds[1], payIds[2]]);
+    expect(stripe.transferList.map((t) => t.metadata.payment_id)).toEqual([payIds[1], payIds[2]]);
+    expect(settlement().status).toBe("executing");
+    expect(mailsOf("admin_settlement_balance_low")).toHaveLength(1);
+    stripe.availableEur = 5000;
+    const r3 = await run();
+    expect(r3.waiting_for_balance).toBe(0);
+    expect(stripe.transferList.find((t) => t.metadata.payment_id === payIds[0])).toMatchObject({ amount: 3750, source_transaction: null });
     expect(settlement().status).toBe("settled");
+    assertMoneyInvariants(3750, 3);
+  });
+
+  it("without ADMIN_ALERT_EMAIL the balance alert is logged once, not on every run", async () => {
+    const errors = vi.mocked(console.error);
+    seedReceiptRide();
+    stripe.dashboardRefund("ch_1", 1000);
+    stripe.availableEur = 1000;
+    await run();
+    await run();
+    await run();
+    const logged = errors.mock.calls.filter((c) => String(c[0]).startsWith("settlement alert balance_low"));
+    expect(logged).toHaveLength(1);
+    expect(db.table("ride_group_events").filter((e) => String(e.event).startsWith("alert:balance_low:"))
+      .map((e) => String(e.event).endsWith(":logged"))).toEqual([true]);
+  });
+});
+
+describe("money alerts without ADMIN_ALERT_EMAIL (E2E: the same alert logged on every cron run)", () => {
+  it("are logged once per marker and mailed once the address is set", async () => {
+    seedReceiptRide();
+    const errors = vi.mocked(console.error);
+    const alert = () => sendMoneyAlert(admin(), "topup_failed", { rideId: RIDE, detail: "x" }, { marker: "alert:topup_failed:t1" });
+    for (let i = 0; i < 3; i++) expect(await alert()).toBe(false);
+    expect(errors.mock.calls.filter((c) => c[0] === "settlement alert topup_failed")).toHaveLength(1);
+    expect(db.mails).toHaveLength(0);
+    withAdminAlerts();
+    expect(await alert()).toBe(true);
+    expect(await alert()).toBe(false);
+    expect(mailsOf("admin_settlement_topup_failed")).toHaveLength(1);
+  });
+
+  it("without a marker every call is logged (nothing to remember it by)", async () => {
+    const errors = vi.mocked(console.error);
+    await sendMoneyAlert(admin(), "topup_error", { detail: "x" });
+    await sendMoneyAlert(admin(), "topup_error", { detail: "x" });
+    expect(errors.mock.calls.filter((c) => c[0] === "settlement alert topup_error")).toHaveLength(2);
+  });
+});
+
+describe("mandate end (E2E: ended_at before the top-up succeeded)", () => {
+  it("stamps the time of the write, detach after the end", async () => {
+    db.table("payment_mandates").push({ payment_id: "pay-m", stripe_payment_method_id: "pm_1", pm_saved_before: false, ended_at: null, detached_at: null });
+    const before = Date.now();
+    await endMandate(admin(), { paymentMethods: { detach: async () => ({}) } } as any, "pay-m");
+    const m = db.one("payment_mandates", (r) => r.payment_id === "pay-m");
+    expect(Date.parse(m.ended_at)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(m.detached_at)).toBeGreaterThanOrEqual(Date.parse(m.ended_at));
+    // the signature has no run-start clock any more
+    expect(endMandate.length).toBe(3);
   });
 });
 
@@ -1232,7 +1306,10 @@ describe("with the real templates of emails.ts (lifecycle stage)", () => {
     TEMPLATE_CALLS.length = 0;
     seedReceiptRide({ riders: [{}, {}, { status: "cancelled_late", paymentStatus: "retained", cancelledAt: "2026-12-13T20:00:00Z" }, {}] });
     db.table("initiator_receivables").push({ id: "rcv-1", user_id: INITIATOR, source_ride_group_id: "old", amount_cents: 500, recovered_cents: 0, status: "open", created_at: "2026-11-01T00:00:00Z" });
-    stripe.availableEur = 100; // balance_low alert through admin_settlement_urgent (or the fallback)
+    // Rider 1 was refunded 10 EUR by hand: that base transfer comes from the platform
+    // balance and waits for it (balance_low through admin_settlement_urgent or the fallback).
+    stripe.dashboardRefund("ch_1", 1000);
+    stripe.availableEur = 100;
     await run();
     stripe.availableEur = 10_000_000;
     await run();

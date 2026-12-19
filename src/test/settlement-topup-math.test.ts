@@ -249,9 +249,13 @@ describe("off-session charge helpers (C.2)", () => {
     expect(topupStatusOfIntent({ status: "canceled" })).toBeNull();
     expect(offSessionKey("t1", 1)).toBe("topup-t1-offsession-1");
     expect(offSessionKey("t1", 0)).toBe("topup-t1-offsession-1");
-    expect(descriptorSuffix(null)).toBeNull();
-    expect(descriptorSuffix("A".repeat(20))).toBeNull();
-    expect((descriptorSuffix("TAXITEILEN") ?? "").length).toBeGreaterThan(0);
+    // E2E fix: the suffix no longer depends on an account prefix no caller
+    // knew (it was never sent); every card top-up carries it.
+    expect(descriptorSuffix()).toBe("NACHZAHLUNG");
+    expect(descriptorSuffix("card")).toBe("NACHZAHLUNG");
+    expect(descriptorSuffix(null)).toBe("NACHZAHLUNG");
+    expect(descriptorSuffix("sepa_debit")).toBeNull();
+    expect(descriptorSuffix("link")).toBeNull();
   });
 
   it("recognizes our top-up objects by metadata", () => {

@@ -13,7 +13,7 @@ import { createStripeCustomer, isMissingCustomerError, type Stripe, stripeClient
 import { CHECKOUT_SESSION_MINUTES } from "../_shared/policy.ts";
 import { loadGroup } from "../_shared/rides.ts";
 import { formatEuro } from "../_shared/pricing.ts";
-import { readTopup, recordTopupIntent, type TopupRow, withTopupLease } from "../_shared/stripe-topup.ts";
+import { descriptorSuffix, readTopup, recordTopupIntent, type TopupRow, withTopupLease } from "../_shared/stripe-topup.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Sessions per top-up (abuse guard; an open one is reused anyway). */
@@ -102,6 +102,8 @@ async function openCheckout(
     }],
     payment_intent_data: {
       transfer_group: topup.ride_group_id,
+      // Card only (payment_method_types above): "NACHZAHLUNG" on the statement
+      statement_descriptor_suffix: descriptorSuffix("card")!,
       metadata: {
         kind: "settlement_topup", topup_id: topup.id, topup_payment_id: topup.payment_id,
         ride_group_id: topup.ride_group_id, via: "checkout",

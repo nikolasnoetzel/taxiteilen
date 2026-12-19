@@ -483,9 +483,14 @@ prüfen. Eine Fahrt lässt sich nicht nachträglich auf Festpreis umstellen.
 - **Abrechnung hängt** (`executing` seit 24 h): meist fehlt das
   Auszahlungskonto des Initiators (Mail `payout_blocked` ging raus) oder ein
   Fall ist offen. Erstattungen an die Mitfahrer laufen trotzdem.
-- **Guthaben reicht nicht:** Plattform-Auszahlung an die eigene Bank kleiner
-  halten. Gebühren werden von Hand ausgezahlt (Stripe-Auszahlungen stehen auf
-  manuell); dabei immer das Geld der laufenden Fahrten auf dem Konto lassen.
+- **Guthaben reicht nicht** (Hinweis `balance_low`): Abrechnung und
+  Erstattungen laufen trotzdem (Erstattungen bleiben bei Stripe `pending`, bis
+  Guthaben da ist). Warten muss nur ein Transfer, den die Plattform aus dem
+  eigenen Guthaben vorstreckt (Charge schon von Hand erstattet, erlassene oder
+  gedeckelte Nachbelastung); er geht im nächsten Lauf mit Guthaben raus.
+  Plattform-Auszahlung an die eigene Bank kleiner halten. Gebühren werden von
+  Hand ausgezahlt (Stripe-Auszahlungen stehen auf manuell); dabei immer das
+  Geld der laufenden Fahrten auf dem Konto lassen.
 
 **Nach der Abrechnung** (bis 30 Tage nach `settled_at`): Überzahlung aus
 später Meldung, Duplikat oder Fälschung über `settlement-correction`

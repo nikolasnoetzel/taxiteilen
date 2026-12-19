@@ -54,6 +54,7 @@ import {
   settlementBadge,
 } from "@/lib/settlement-view";
 import { riderCharge } from "@/lib/pricing";
+import { showFreeSeats, showTaxiOrderCard } from "@/lib/ride-visibility";
 import { formatDate, formatDepartureLong, formatEuro, formatPhoneDisplay, formatPhoneHref, formatTime, hoursUntil } from "@/lib/format";
 
 const statusBadge: Record<string, { label: string; cls: string }> = {
@@ -415,7 +416,7 @@ const RideDetail = () => {
                 ? "Die Fahrt wurde abgesagt."
                 : "Du hast deine Buchung storniert.";
     // Receipt rides: late cancel / no-show pay the share after the receipt (F.9)
-    const receiptMoney = receiptRide ? receiptPastBookingText(myMembership.status, myPayment) : null;
+    const receiptMoney = receiptRide ? receiptPastBookingText(myMembership.status, myPayment, receiptView?.my?.topup) : null;
     if (receiptMoney) return `${what} ${receiptMoney}`;
     const outcome = moneyOutcome(myMembership.status, myPayment);
     const money =
@@ -666,7 +667,7 @@ const RideDetail = () => {
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
                             <Button variant="ghost" size="sm" className="ml-9 h-10 text-destructive sm:ml-0 sm:h-9">
-                              <UserX /> Nicht erschienen
+                              <UserX /> Als nicht erschienen markieren
                             </Button>
                           </AlertDialogTrigger>
                           <AlertDialogContent>
@@ -699,7 +700,7 @@ const RideDetail = () => {
                     </li>
                     );
                   })}
-                  {seatsLeft > 0 && (
+                  {showFreeSeats({ status: group.status, departureAt: group.departure_at, seatsLeft }) && (
                     <li className="flex items-center gap-3 text-muted-foreground">
                       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-border">
                         <Plus className="h-4 w-4" />
@@ -724,7 +725,12 @@ const RideDetail = () => {
               )}
 
               {/* Taxi companies (visible to members; the initiator orders) */}
-              {isActiveMember && (taxiCompanies?.length ?? 0) > 0 && (
+              {showTaxiOrderCard({
+                status: group.status,
+                departureAt: group.departure_at,
+                activeMember: isActiveMember,
+                hasCompanies: (taxiCompanies?.length ?? 0) > 0,
+              }) && (
                 <div className={card}>
                   <h2 className="mb-1 font-display text-lg font-bold">Taxi bestellen</h2>
                   <p className="mb-4 text-sm text-muted-foreground">

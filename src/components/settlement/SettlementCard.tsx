@@ -27,8 +27,12 @@ import {
   noReceiptCapCents,
   parseEuroInput,
   payoutSplitAt,
+  endSentence,
+  riderPriceLine,
+  riderRefundLine,
   riderStatusText,
   riderTopupState,
+  settledWithoutReceipt,
   topupLimitLabel,
   topupPath,
   type SettlementExtra,
@@ -462,7 +466,12 @@ function RiderView(props: SettlementCardProps) {
     refundedCents: my.refunded_cents ?? my.expected_refund_cents,
     refundStatus: my.refunded_cents != null ? (my.refund_status ?? "succeeded") : my.refund_status,
     noReceiptHold: hold,
+    finalCents: my.expected_share_cents != null && my.expected_fee_cents != null
+      ? my.expected_share_cents + my.expected_fee_cents
+      : null,
+    topup: my.topup,
   });
+  const withoutReceipt = settledWithoutReceipt(extra, view.receipts);
   const showReceipt = !hold && ["extracting", "in_review", "approved", "escalated"].includes(status ?? "");
   const answered = my.attestation?.receipt_answer != null;
   const askReceipt = showReceipt && witness && !answered && (view.receipts ?? []).length > 0;
@@ -497,18 +506,22 @@ function RiderView(props: SettlementCardProps) {
       {showReceipt && amountKnown && (
         <div className="space-y-1 text-sm">
           <p>
-            {capped || (extra?.receipt_total_cents != null && extra.receipt_total_cents !== view.shared_amount_cents)
-              ? `Taxipreis laut Beleg: ${formatEuro(extra?.receipt_total_cents ?? view.shared_amount_cents!)}, verteilt: ${formatEuro(capped ? counted! : view.shared_amount_cents!)}`
-              : `Taxipreis laut Beleg: ${formatEuro(view.shared_amount_cents!)}`}
+            {riderPriceLine({
+              withoutReceipt,
+              receiptTotalCents: extra?.receipt_total_cents,
+              sharedCents: view.shared_amount_cents!,
+              countedCents: counted,
+              capped,
+            })}
           </p>
-          {capped &&
+          {capped && !withoutReceipt &&
             (rMax != null ? (
               <p>
-                Verteilt werden höchstens {formatEuro(counted!)} ({topupLimitLabel(terms.topupMaxPct)}). Den Rest trägt {initiatorName}.
+                Verteilt werden höchstens {formatEuro(counted!)} ({topupLimitLabel(terms.topupMaxPct)}). Den Rest trägt {endSentence(initiatorName)}
               </p>
             ) : (
               <p>
-                Verteilt werden höchstens {formatEuro(counted!)} (Richtpreis plus 10 %). Den Rest trägt {initiatorName}.
+                Verteilt werden höchstens {formatEuro(counted!)} (Richtpreis plus 10 %). Den Rest trägt {endSentence(initiatorName)}
               </p>
             ))}
           {my.expected_share_cents != null && my.expected_fee_cents != null && (
@@ -517,7 +530,7 @@ function RiderView(props: SettlementCardProps) {
             </p>
           )}
           {my.expected_refund_cents != null && !(rMax != null && (my.expected_topup_cents ?? 0) > 0) && (
-            <p className="font-semibold">Du bekommst voraussichtlich {formatEuro(my.expected_refund_cents)} zurück</p>
+            <p className="font-semibold">{riderRefundLine(my.expected_refund_cents)}</p>
           )}
         </div>
       )}
